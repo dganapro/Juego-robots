@@ -8,6 +8,8 @@ extends CanvasLayer
 ##             guardan en user://settings.cfg vía el autoload Settings)
 ##   BUILD   → piezas equipadas por ranura (color de rareza), bonificaciones
 ##             totales, mejoras de oleada y récord de cadena BREAK.
+##   ESTADÍSTICAS → resumen de MatchStats (tiempo por oleada, golpes más usados,
+##             muertes…) con botón Copiar para compartir la prueba de juego.
 ## Navegable con ratón, táctil y mando (foco en el primer botón al abrir).
 ## Salir se oculta en web (el navegador no deja cerrar la pestaña).
 
@@ -21,6 +23,8 @@ const C_OK := Color(0.45, 1.0, 0.6)
 var mecha: MechaController
 var hud: HUD
 var director: WaveDirector
+var stats: MatchStats
+var _stats_label: Label
 
 var _dim: ColorRect
 var _panel: Panel
@@ -50,6 +54,7 @@ func _bind() -> void:
 	if root != null:
 		hud = root.find_child("HUD", true, false) as HUD
 		director = root.find_child("WaveDirector", true, false) as WaveDirector
+		stats = root.find_child("MatchStats", true, false) as MatchStats
 	# Ajustes que dependen de la escena (sol, entorno) ahora que existe.
 	Settings._apply_to_scene()
 
@@ -111,6 +116,8 @@ func open_hangar() -> void:
 
 func quit_game() -> void:
 	Settings.save_settings()
+	if stats != null:
+		stats.finish("salir")
 	if OS.has_feature("web"):
 		return
 	get_tree().paused = false
@@ -153,13 +160,16 @@ func _build() -> void:
 	_pages["main"] = _build_main(area)
 	_pages["settings"] = _build_settings(area)
 	_pages["build"] = _build_build(area)
+	_pages["stats"] = _build_stats(area)
 
 func _show_page(page: String) -> void:
 	for k: String in _pages:
 		(_pages[k] as Control).visible = k == page
-	_title.text = {"main": "PAUSA", "settings": "AJUSTES", "build": "BUILD"}[page]
+	_title.text = {"main": "PAUSA", "settings": "AJUSTES", "build": "BUILD", "stats": "ESTADÍSTICAS DE LA PARTIDA"}[page]
 	if page == "build":
 		_refresh_build()
+	if page == "stats" and stats != null:
+		_stats_label.text = stats.summary_text()
 	var f: Control = _first_focus.get(page)
 	if f != null and f.is_inside_tree():
 		f.grab_focus()
@@ -177,6 +187,7 @@ func _build_main(area: Control) -> Control:
 	_first_focus["main"] = resume
 	_button(col, "Ajustes", func() -> void: _show_page("settings"))
 	_button(col, "Build y piezas", func() -> void: _show_page("build"))
+	_button(col, "Estadísticas", func() -> void: _show_page("stats"))
 	_restart_btn = _button(col, "Reiniciar oleada", restart_wave)
 	_hangar_btn = _button(col, "Hangar", open_hangar)
 	_quit_btn = _button(col, "Salir del juego", quit_game)
@@ -320,6 +331,37 @@ func _refresh_build() -> void:
 				up_lines.append("%s ×%d" % [u.display_name, ups.level_of(u.id)])
 	_label(_build_box, "Mejoras de oleada: " + (", ".join(up_lines) if not up_lines.is_empty() else "ninguna"), 15, C_HUD).autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_label(_build_box, "Cadena BREAK: rompe otro enemigo en < 6 s para subirla (+20 %% de botín por nivel). Récord: ×%d" % GameFeelManager.best_break_chain, 15, C_DIM).autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+
+# ---------------------------------------------------------------------
+func _build_stats(area: Control) -> Control:
+	var page := VBoxContainer.new()
+	page.set_anchors_preset(Control.PRESET_FULL_RECT)
+	page.add_theme_constant_override(&"separation", 10)
+	area.add_child(page)
+	var scroll := ScrollContainer.new()
+	scroll.custom_minimum_size = Vector2(876, 440)
+	page.add_child(scroll)
+	_stats_label = _label(scroll, "", 17, Color(0.88, 0.95, 1.0))
+	_stats_label.custom_minimum_size = Vector2(850, 0)
+	_stats_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override(&"separation", 12)
+	page.add_child(row)
+	var copy := _button(row, "Copiar resumen", copy_summary)
+	copy.custom_minimum_size = Vector2(260, 50)
+	_first_focus["stats"] = copy
+	var back := _button(row, "Volver", func() -> void: _show_page("main"))
+	back.custom_minimum_size = Vector2(200, 50)
+	_label(page, "También se guarda en user://stats/ (última partida e historial) al pasar cada oleada y al salir.", 14, C_DIM)
+	return page
+
+## Copia el resumen + JSON al portapapeles (para pegarlo en un chat o un documento).
+func copy_summary() -> String:
+	if stats == null:
+		return ""
+	var text: String = stats.summary_text() + "\n\n" + JSON.stringify(stats.to_dict())
+	DisplayServer.clipboard_set(text)
+	return text
 
 # =====================================================================
 # Helpers de widgets

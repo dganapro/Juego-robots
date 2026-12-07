@@ -59,6 +59,9 @@ func _run() -> void:
 	await _test_settings_persist()
 	await _test_ignis_fighter()
 	await _test_combo_flow()
+	# --- Vertical slice · Etapa 1: métricas de partida ---
+	await _test_match_stats()
+	await _test_stats_persist()
 	await _test_stress()
 	await _test_touch_controls()
 
@@ -1279,3 +1282,87 @@ func _test_combo_flow() -> void:
 	_check("Combos GB4: búfer largo, ligero tras pesado reinicia el combo antes de tiempo y cancelación temprana al acertar",
 		buffer_ok and restarted and early and boosted,
 		"búfer %s · reinicio %s (a %.2f s de %.2f) · boost al acertar %s" % [buffer_ok, restarted, t, heavy_total, boosted])
+
+# =====================================================================
+# Vertical slice · Etapa 1 · Métricas de partida
+# =====================================================================
+func _test_match_stats() -> void:
+	var st := main.get_node("MatchStats") as MatchStats
+	var d := main.get_node("WaveDirector") as WaveDirector
+	await _reset_gv3(Vector3(-80.0, 0.0, 95.0))
+	st.reset()
+	var e := _activate("Enemy_Static", Vector3(-80.0, 0.0, 86.0))
+	e.max_health = 9000.0
+	e.health = 9000.0
+	d.wave_started.emit(1)                       # oleada abierta
+	for k: int in 3:
+		await _tap(IN.MELEE)
+		await _seconds(0.2)
+	await _seconds(0.4)
+	await _tap(IN.HEAVY)
+	await _seconds(0.9)
+	Input.action_press(IN.FIRE_PRIMARY)
+	await _seconds(0.4)
+	Input.action_release(IN.FIRE_PRIMARY)
+	await _tap(IN.QUICK_BOOST)
+	await _seconds(0.5)
+	await _tap(IN.TRANSFORM)
+	await _seconds(gv3.transform_duration + 0.2)
+	await _tap(IN.TRANSFORM)
+	await _seconds(gv3.transform_duration + 0.2)
+	var z: Zombie = await _spawn_zombie("brute", Vector3(-60.0, 0.0, 60.0))
+	d.zombie_killed.emit(z)
+	gv3.died.emit()                              # muerte simulada (sin matar al mecha)
+	GameFeelManager.report_break(Vector3.ZERO, false)
+	await _seconds(0.5)
+	d.wave_cleared.emit(1)
+	await _frames(2)
+	z.queue_free()
+	_park(e)
+	var top: Array = st.top_attacks(1)
+	var w: Dictionary = st.waves[0] if not st.waves.is_empty() else {}
+	# El pesado justo tras 3 ligeros se resuelve como remate (contexto GB4): cuenta como su tipo real.
+	var heavy_family: int = int(st.attacks.get("heavy", 0)) + int(st.attacks.get("finisher", 0)) + int(st.attacks.get("launcher", 0))
+	var ok_attacks: bool = int(st.attacks.get("combo", 0)) >= 3 and heavy_family >= 1 \
+		and not top.is_empty() and top[0][0] == "combo" and int(st.hits.get("combo", 0)) >= 3
+	var ok_misc: bool = int(st.shots.rafaga) > 0 and st.quick_boosts >= 1 and st.transforms >= 2 and st.deaths == 1 \
+		and int(st.kills_by_type.get("brute", 0)) == 1 and st.breaks >= 1 and st.damage_dealt > 0.0
+	var ok_wave: bool = not w.is_empty() and int(w.wave) == 1 and float(w.time) > 3.0 and int(w.deaths) == 1 and int(w.kills) == 1 and bool(w.cleared)
+	var text: String = st.summary_text()
+	var ok_text: bool = text.contains("Golpes más usados: Combo ligero") and text.contains("Oleada 1")
+	var pm := main.get_node("PauseMenu") as PauseMenu
+	pm.open()
+	pm._show_page("stats")
+	await _frames(2)
+	var ok_menu: bool = pm._stats_label.text == text and pm.copy_summary().contains("\"golpes_top\"")
+	pm.close()
+	_check("Métricas: golpes por tipo (más usados), disparos, boost, transformaciones, muertes, bajas, rupturas y tiempo por oleada; resumen en la pausa",
+		ok_attacks and ok_misc and ok_wave and ok_text and ok_menu,
+		"golpes %s · top %s · ráfaga %d · boost %d · transf. %d · muertes %d · bajas %s · rupturas %d · oleada %s · resumen %s · menú %s" % [
+			st.attacks, top, int(st.shots.rafaga), st.quick_boosts, st.transforms, st.deaths, st.kills_by_type, st.breaks, w, ok_text, ok_menu])
+
+func _test_stats_persist() -> void:
+	var st := main.get_node("MatchStats") as MatchStats
+	var real_dir: String = st.out_dir
+	st.out_dir = "user://stats_test/"
+	for f: String in [MatchStats.LAST_FILE, MatchStats.HISTORY_FILE]:
+		DirAccess.remove_absolute(ProjectSettings.globalize_path(st.out_dir + f))
+	st.finished_reason = ""
+	st.finish("prueba")
+	var last: Variant = JSON.parse_string(FileAccess.get_file_as_string(st.out_dir + MatchStats.LAST_FILE))
+	var hist1: int = st.load_history().size()
+	st.finished_reason = ""
+	st.finish("prueba 2")
+	var hist2: int = st.load_history().size()
+	var ok_last: bool = last is Dictionary and (last as Dictionary).get("fin") == "prueba" and (last as Dictionary).has("oleadas") \
+		and (last as Dictionary).has("golpes_top") and (last as Dictionary).has("tiempo_por_forma_s")
+	var once: bool = true
+	st.finish("ignorado")  # una partida terminada no se vuelve a cerrar
+	once = st.load_history().size() == hist2
+	for f: String in [MatchStats.LAST_FILE, MatchStats.HISTORY_FILE]:
+		DirAccess.remove_absolute(ProjectSettings.globalize_path(st.out_dir + f))
+	DirAccess.remove_absolute(ProjectSettings.globalize_path(st.out_dir))
+	st.out_dir = real_dir
+	st.reset()
+	_check("Métricas: al terminar guarda la última partida (JSON) y la añade al historial una sola vez",
+		ok_last and hist1 == 1 and hist2 == 2 and once, "última %s · historial %d→%d · sin duplicar %s" % [ok_last, hist1, hist2, once])

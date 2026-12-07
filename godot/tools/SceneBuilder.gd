@@ -265,6 +265,12 @@ static func build_main() -> Node3D:
 	director.set_script(load("res://scripts/zombies/WaveDirector.gd"))
 	root.add_child(director)
 
+	# Métricas de partida (vertical slice · Etapa 1): solo escucha señales existentes.
+	var stats := Node.new()
+	stats.name = "MatchStats"
+	stats.set_script(load("res://scripts/progression/MatchStats.gd"))
+	root.add_child(stats)
+
 	var hud: Node = hud_scene.instantiate(PackedScene.GEN_EDIT_STATE_INSTANCE)
 	root.add_child(hud)
 

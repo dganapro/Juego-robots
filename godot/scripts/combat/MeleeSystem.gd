@@ -15,6 +15,9 @@ signal swing_hit(target: Node3D, damage: float)
 signal hit_landed(target: Node3D, damage: float, broke: bool)
 ## Carga del golpe pesado: ratio 0..1 y nivel (−1 = terminó).
 signal charge_changed(ratio: float, level: int)
+## Inicio de cada golpe ya resuelto ("combo", "heavy", "launcher", "finisher",
+## "aerial", "plunge", "charged", "special"). Lo usan las métricas de partida.
+signal attack_started(label: String)
 
 ## Multiplicadores (los ajustan las mejoras vía StatBlock).
 @export var melee_damage_mult: float = 1.0

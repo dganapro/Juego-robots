@@ -286,3 +286,15 @@ Peso: 0 texturas y 0 luces nuevas. El IGNIS-01 es procedural con materiales comp
 | Pausa | «Pausa…», «Ajustes…», «HUD v3.2» |
 | IGNIS-01 | «IGNIS-01…», «Chasis: los 5…», «Especiales de los 5…», «Vehículos: los 5…» |
 | Combos | «Combos GB4…», «GB4: pesado…», «GB4: golpe pesado cargado…», «Cancelación…» |
+
+## Vertical slice · Etapa 1 — Métricas de partida
+
+- Nuevo `MatchStats` (hijo de `Main`): tiempo por oleada, golpes más usados, muertes, bajas, daño, formas y chasis. Resumen al terminar y al cerrar la ventana. Detalle en `docs/METRICAS.md`.
+- Nueva página **Pausa → Estadísticas** con «Copiar resumen».
+- Única señal nueva: `MeleeSystem.attack_started(label)`. Sin cambios en firmas, capas, `EnemyRegistry` ni pools.
+- CI: `.github/workflows/godot-tests.yml` corre las 36 pruebas en headless en cada push o PR.
+- Pruebas: 34 → 36 (`Métricas: golpes por tipo…`, `Métricas: al terminar guarda…`).
+
+| Si tocas… | Revisa |
+|---|---|
+| Métricas / pausa | «Métricas: …», «Pausa…» |

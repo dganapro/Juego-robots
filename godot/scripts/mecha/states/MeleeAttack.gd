@@ -71,6 +71,7 @@ func _start_swing(resolved: Array) -> void:
 	_active_started = false
 	_melee.begin_swing(_step, _index, _special, _charge_level)
 	_melee.last_label = _label
+	_melee.attack_started.emit(_label)
 	_pick_lunge()
 	if _step.lunge_speed > 0.0:
 		var v: Vector3 = _lunge_dir * _step.lunge_speed
