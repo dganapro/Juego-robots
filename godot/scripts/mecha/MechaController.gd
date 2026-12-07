@@ -853,9 +853,12 @@ func _rot_x(pivot: StringName, angle: float, k: float) -> void:
 
 func _update_flames() -> void:
 	var flicker: float = 0.85 + randf() * 0.3
+	# El ancho crece con el empuje: con poco empuje el cono visto desde atrás era un
+	# disco blanco que tapaba la silueta del GV-3 (lectura de espalda en combate).
+	var rw: float = 0.25 + _thrust * 0.85
 	for f: Node3D in _flames_robot:
-		f.visible = _thrust > 0.03
-		f.scale = Vector3(0.6 + _thrust * 0.5, maxf(_thrust * flicker * 1.4, 0.001), 0.6 + _thrust * 0.5)
+		f.visible = _thrust > 0.08
+		f.scale = Vector3(rw, maxf(_thrust * flicker * 1.4, 0.001), rw)
 	var jet_level: float = (maxf(_thrust, 0.25) if vehicle_flies() else _thrust) if mode == Mode.JET else _thrust
 	for f: Node3D in _flames_jet:
 		f.visible = jet_level > 0.03

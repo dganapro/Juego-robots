@@ -114,8 +114,12 @@ func _gv3_backpack() -> Node3D:
 		_box(Vector3(0.3, 0.5, 0.08), Vector3(0.0, 0.25, 0.76), "glow"),
 		_cyl(0.42, 0.9, Vector3(-0.6, -0.55, 0.75), "joint", Vector3(90.0, 0.0, 0.0)),
 		_cyl(0.42, 0.9, Vector3(0.6, -0.55, 0.75), "joint", Vector3(90.0, 0.0, 0.0)),
-		_cyl(0.3, 0.1, Vector3(-0.6, -0.55, 1.22), "glow", Vector3(90.0, 0.0, 0.0)),
-		_cyl(0.3, 0.1, Vector3(0.6, -0.55, 1.22), "glow", Vector3(90.0, 0.0, 0.0)),
+		# Boca de tobera oscura con núcleo pequeño: el disco "glow" de 0,3 m se veía
+		# como dos focos blancos que tapaban la silueta de espaldas.
+		_cyl(0.34, 0.04, Vector3(-0.6, -0.55, 1.21), "dark", Vector3(90.0, 0.0, 0.0)),
+		_cyl(0.34, 0.04, Vector3(0.6, -0.55, 1.21), "dark", Vector3(90.0, 0.0, 0.0)),
+		_cyl(0.11, 0.03, Vector3(-0.6, -0.55, 1.235), "glow", Vector3(90.0, 0.0, 0.0)),
+		_cyl(0.11, 0.03, Vector3(0.6, -0.55, 1.235), "glow", Vector3(90.0, 0.0, 0.0)),
 		_box(Vector3(0.22, 2.5, 1.4), Vector3(-1.2, 0.5, 0.35), "primary", Vector3(0.0, 0.0, 16.0)),
 		_box(Vector3(0.22, 2.5, 1.4), Vector3(1.2, 0.5, 0.35), "primary", Vector3(0.0, 0.0, -16.0)),
 		_box(Vector3(0.24, 1.2, 0.3), Vector3(-1.3, 1.0, 0.95), "accent", Vector3(0.0, 0.0, 16.0)),

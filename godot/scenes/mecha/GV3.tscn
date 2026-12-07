@@ -841,7 +841,7 @@ radial_segments = 12
 [sub_resource type="SphereShape3D" id="SphereShape3D_xf5qe"]
 radius = 0.6
 
-[node name="GV3" type="CharacterBody3D" unique_id=862046609 groups=["player"]]
+[node name="GV3" type="CharacterBody3D" unique_id=323420862 groups=["player"]]
 collision_layer = 2
 collision_mask = 5
 floor_max_angle = 0.6981317
@@ -849,780 +849,780 @@ floor_snap_length = 0.6
 script = ExtResource("1_ndvi3")
 chassis = ExtResource("2_51e6c")
 
-[node name="CollisionShape3D" type="CollisionShape3D" parent="." unique_id=175796780]
+[node name="CollisionShape3D" type="CollisionShape3D" parent="." unique_id=1365044976]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 4, 0)
 shape = SubResource("CapsuleShape3D_cibdm")
 
-[node name="Visual" type="Node3D" parent="." unique_id=685666015]
+[node name="Visual" type="Node3D" parent="." unique_id=1505476554]
 
-[node name="RobotForm" type="Node3D" parent="Visual" unique_id=1068535677]
+[node name="RobotForm" type="Node3D" parent="Visual" unique_id=230811478]
 
-[node name="Rig" type="Node3D" parent="Visual/RobotForm" unique_id=1968902113]
+[node name="Rig" type="Node3D" parent="Visual/RobotForm" unique_id=2080134416]
 
-[node name="Pelvis" type="Node3D" parent="Visual/RobotForm/Rig" unique_id=1004685812]
+[node name="Pelvis" type="Node3D" parent="Visual/RobotForm/Rig" unique_id=1416553057]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 3.7, 0)
 
-[node name="PelvisBlock" type="MeshInstance3D" parent="Visual/RobotForm/Rig/Pelvis" unique_id=822269366]
+[node name="PelvisBlock" type="MeshInstance3D" parent="Visual/RobotForm/Rig/Pelvis" unique_id=1881608543]
 material_override = SubResource("ShaderMaterial_dtvkl")
 mesh = SubResource("ArrayMesh_f36nk")
 
-[node name="Hip_L" type="Node3D" parent="Visual/RobotForm/Rig/Pelvis" unique_id=1282137390]
+[node name="Hip_L" type="Node3D" parent="Visual/RobotForm/Rig/Pelvis" unique_id=1305982531]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -0.95, -0.2, 0)
 
-[node name="HipJoint" type="MeshInstance3D" parent="Visual/RobotForm/Rig/Pelvis/Hip_L" unique_id=1845394941]
+[node name="HipJoint" type="MeshInstance3D" parent="Visual/RobotForm/Rig/Pelvis/Hip_L" unique_id=956833913]
 transform = Transform3D(-4.371139e-08, -1, 0, 1, -4.371139e-08, 0, 0, 0, 1, 0, 0, 0)
 material_override = SubResource("ShaderMaterial_cf3bb")
 mesh = SubResource("CylinderMesh_jhc4y")
 
-[node name="Thigh" type="MeshInstance3D" parent="Visual/RobotForm/Rig/Pelvis/Hip_L" unique_id=133347001]
+[node name="Thigh" type="MeshInstance3D" parent="Visual/RobotForm/Rig/Pelvis/Hip_L" unique_id=978517193]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, -0.8, 0)
 material_override = SubResource("ShaderMaterial_o85vq")
 mesh = SubResource("ArrayMesh_d2l1m")
 
-[node name="Knee_L" type="Node3D" parent="Visual/RobotForm/Rig/Pelvis/Hip_L" unique_id=382654251]
+[node name="Knee_L" type="Node3D" parent="Visual/RobotForm/Rig/Pelvis/Hip_L" unique_id=818844539]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, -1.6, 0)
 
-[node name="KneeJoint" type="MeshInstance3D" parent="Visual/RobotForm/Rig/Pelvis/Hip_L/Knee_L" unique_id=1538550801]
+[node name="KneeJoint" type="MeshInstance3D" parent="Visual/RobotForm/Rig/Pelvis/Hip_L/Knee_L" unique_id=1680153546]
 transform = Transform3D(-4.371139e-08, -1, 0, 1, -4.371139e-08, 0, 0, 0, 1, 0, 0, 0)
 material_override = SubResource("ShaderMaterial_cf3bb")
 mesh = SubResource("CylinderMesh_bg2l4")
 
-[node name="Shin" type="MeshInstance3D" parent="Visual/RobotForm/Rig/Pelvis/Hip_L/Knee_L" unique_id=112138481]
+[node name="Shin" type="MeshInstance3D" parent="Visual/RobotForm/Rig/Pelvis/Hip_L/Knee_L" unique_id=93363098]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, -0.775, 0.06)
 material_override = SubResource("ShaderMaterial_o85vq")
 mesh = SubResource("ArrayMesh_sbim8")
 
-[node name="Ankle_L" type="Node3D" parent="Visual/RobotForm/Rig/Pelvis/Hip_L/Knee_L" unique_id=1024162372]
+[node name="Ankle_L" type="Node3D" parent="Visual/RobotForm/Rig/Pelvis/Hip_L/Knee_L" unique_id=919621706]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, -1.55, 0)
 
-[node name="Foot" type="MeshInstance3D" parent="Visual/RobotForm/Rig/Pelvis/Hip_L/Knee_L/Ankle_L" unique_id=1796579440]
+[node name="Foot" type="MeshInstance3D" parent="Visual/RobotForm/Rig/Pelvis/Hip_L/Knee_L/Ankle_L" unique_id=833393437]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, -0.175, -0.315)
 material_override = SubResource("ShaderMaterial_dtvkl")
 mesh = SubResource("ArrayMesh_sy0cn")
 
-[node name="FootFX_L" type="Marker3D" parent="Visual/RobotForm/Rig/Pelvis/Hip_L/Knee_L/Ankle_L" unique_id=1986105074]
+[node name="FootFX_L" type="Marker3D" parent="Visual/RobotForm/Rig/Pelvis/Hip_L/Knee_L/Ankle_L" unique_id=955789078]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, -0.35, 0)
 
-[node name="Toe" type="MeshInstance3D" parent="Visual/RobotForm/Rig/Pelvis/Hip_L/Knee_L/Ankle_L" unique_id=331157650]
+[node name="Toe" type="MeshInstance3D" parent="Visual/RobotForm/Rig/Pelvis/Hip_L/Knee_L/Ankle_L" unique_id=1891353812]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, -0.22, -1.45)
 material_override = SubResource("ShaderMaterial_tbhnd")
 mesh = SubResource("ArrayMesh_smaqq")
 
-[node name="KneeGuard" type="MeshInstance3D" parent="Visual/RobotForm/Rig/Pelvis/Hip_L/Knee_L" unique_id=1725956799]
+[node name="KneeGuard" type="MeshInstance3D" parent="Visual/RobotForm/Rig/Pelvis/Hip_L/Knee_L" unique_id=1665979128]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.05, -0.6)
 material_override = SubResource("ShaderMaterial_o85vq")
 mesh = SubResource("ArrayMesh_e5hut")
 
-[node name="CalfThruster" type="MeshInstance3D" parent="Visual/RobotForm/Rig/Pelvis/Hip_L/Knee_L" unique_id=2138765730]
+[node name="CalfThruster" type="MeshInstance3D" parent="Visual/RobotForm/Rig/Pelvis/Hip_L/Knee_L" unique_id=1838392080]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, -0.6, 0.85)
-material_override = SubResource("ShaderMaterial_dtvkl")
+material_override = SubResource("ShaderMaterial_cf3bb")
 mesh = SubResource("ArrayMesh_uajlp")
 
-[node name="ThighArmor" type="MeshInstance3D" parent="Visual/RobotForm/Rig/Pelvis/Hip_L" unique_id=1454343527]
+[node name="ThighArmor" type="MeshInstance3D" parent="Visual/RobotForm/Rig/Pelvis/Hip_L" unique_id=362067541]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, -0.7, -0.62)
 material_override = SubResource("ShaderMaterial_tbhnd")
 mesh = SubResource("ArrayMesh_ibrud")
 
-[node name="Hip_R" type="Node3D" parent="Visual/RobotForm/Rig/Pelvis" unique_id=1641298686]
+[node name="Hip_R" type="Node3D" parent="Visual/RobotForm/Rig/Pelvis" unique_id=1830983430]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0.95, -0.2, 0)
 
-[node name="HipJoint" type="MeshInstance3D" parent="Visual/RobotForm/Rig/Pelvis/Hip_R" unique_id=2070242375]
+[node name="HipJoint" type="MeshInstance3D" parent="Visual/RobotForm/Rig/Pelvis/Hip_R" unique_id=1066614394]
 transform = Transform3D(-4.371139e-08, -1, 0, 1, -4.371139e-08, 0, 0, 0, 1, 0, 0, 0)
 material_override = SubResource("ShaderMaterial_cf3bb")
 mesh = SubResource("CylinderMesh_k2cfv")
 
-[node name="Thigh" type="MeshInstance3D" parent="Visual/RobotForm/Rig/Pelvis/Hip_R" unique_id=938912164]
+[node name="Thigh" type="MeshInstance3D" parent="Visual/RobotForm/Rig/Pelvis/Hip_R" unique_id=1117000569]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, -0.8, 0)
 material_override = SubResource("ShaderMaterial_o85vq")
 mesh = SubResource("ArrayMesh_d2l1m")
 
-[node name="Knee_R" type="Node3D" parent="Visual/RobotForm/Rig/Pelvis/Hip_R" unique_id=495918093]
+[node name="Knee_R" type="Node3D" parent="Visual/RobotForm/Rig/Pelvis/Hip_R" unique_id=1670343384]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, -1.6, 0)
 
-[node name="KneeJoint" type="MeshInstance3D" parent="Visual/RobotForm/Rig/Pelvis/Hip_R/Knee_R" unique_id=1502751090]
+[node name="KneeJoint" type="MeshInstance3D" parent="Visual/RobotForm/Rig/Pelvis/Hip_R/Knee_R" unique_id=1879781082]
 transform = Transform3D(-4.371139e-08, -1, 0, 1, -4.371139e-08, 0, 0, 0, 1, 0, 0, 0)
 material_override = SubResource("ShaderMaterial_cf3bb")
 mesh = SubResource("CylinderMesh_3da5p")
 
-[node name="Shin" type="MeshInstance3D" parent="Visual/RobotForm/Rig/Pelvis/Hip_R/Knee_R" unique_id=83188333]
+[node name="Shin" type="MeshInstance3D" parent="Visual/RobotForm/Rig/Pelvis/Hip_R/Knee_R" unique_id=1156986317]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, -0.775, 0.06)
 material_override = SubResource("ShaderMaterial_o85vq")
 mesh = SubResource("ArrayMesh_sbim8")
 
-[node name="Ankle_R" type="Node3D" parent="Visual/RobotForm/Rig/Pelvis/Hip_R/Knee_R" unique_id=1561435645]
+[node name="Ankle_R" type="Node3D" parent="Visual/RobotForm/Rig/Pelvis/Hip_R/Knee_R" unique_id=1975284846]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, -1.55, 0)
 
-[node name="Foot" type="MeshInstance3D" parent="Visual/RobotForm/Rig/Pelvis/Hip_R/Knee_R/Ankle_R" unique_id=1633102170]
+[node name="Foot" type="MeshInstance3D" parent="Visual/RobotForm/Rig/Pelvis/Hip_R/Knee_R/Ankle_R" unique_id=613917254]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, -0.175, -0.315)
 material_override = SubResource("ShaderMaterial_dtvkl")
 mesh = SubResource("ArrayMesh_sy0cn")
 
-[node name="FootFX_R" type="Marker3D" parent="Visual/RobotForm/Rig/Pelvis/Hip_R/Knee_R/Ankle_R" unique_id=974661385]
+[node name="FootFX_R" type="Marker3D" parent="Visual/RobotForm/Rig/Pelvis/Hip_R/Knee_R/Ankle_R" unique_id=539157803]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, -0.35, 0)
 
-[node name="Toe" type="MeshInstance3D" parent="Visual/RobotForm/Rig/Pelvis/Hip_R/Knee_R/Ankle_R" unique_id=1428549331]
+[node name="Toe" type="MeshInstance3D" parent="Visual/RobotForm/Rig/Pelvis/Hip_R/Knee_R/Ankle_R" unique_id=2139356742]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, -0.22, -1.45)
 material_override = SubResource("ShaderMaterial_tbhnd")
 mesh = SubResource("ArrayMesh_smaqq")
 
-[node name="KneeGuard" type="MeshInstance3D" parent="Visual/RobotForm/Rig/Pelvis/Hip_R/Knee_R" unique_id=1815412971]
+[node name="KneeGuard" type="MeshInstance3D" parent="Visual/RobotForm/Rig/Pelvis/Hip_R/Knee_R" unique_id=2076056197]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.05, -0.6)
 material_override = SubResource("ShaderMaterial_o85vq")
 mesh = SubResource("ArrayMesh_e5hut")
 
-[node name="CalfThruster" type="MeshInstance3D" parent="Visual/RobotForm/Rig/Pelvis/Hip_R/Knee_R" unique_id=264149149]
+[node name="CalfThruster" type="MeshInstance3D" parent="Visual/RobotForm/Rig/Pelvis/Hip_R/Knee_R" unique_id=855763939]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, -0.6, 0.85)
-material_override = SubResource("ShaderMaterial_dtvkl")
+material_override = SubResource("ShaderMaterial_cf3bb")
 mesh = SubResource("ArrayMesh_uajlp")
 
-[node name="ThighArmor" type="MeshInstance3D" parent="Visual/RobotForm/Rig/Pelvis/Hip_R" unique_id=1590971863]
+[node name="ThighArmor" type="MeshInstance3D" parent="Visual/RobotForm/Rig/Pelvis/Hip_R" unique_id=1861703611]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, -0.7, -0.62)
 material_override = SubResource("ShaderMaterial_tbhnd")
 mesh = SubResource("ArrayMesh_ibrud")
 
-[node name="FrontSkirt" type="MeshInstance3D" parent="Visual/RobotForm/Rig/Pelvis" unique_id=1760814741]
+[node name="FrontSkirt" type="MeshInstance3D" parent="Visual/RobotForm/Rig/Pelvis" unique_id=1403194806]
 transform = Transform3D(1, 0, 0, 0, 0.9781476, 0.2079117, 0, -0.2079117, 0.9781476, -0.6, -0.315, -0.896)
 material_override = SubResource("ShaderMaterial_o85vq")
 mesh = SubResource("ArrayMesh_f1oly")
 
-[node name="SideSkirt" type="MeshInstance3D" parent="Visual/RobotForm/Rig/Pelvis" unique_id=758064710]
+[node name="SideSkirt" type="MeshInstance3D" parent="Visual/RobotForm/Rig/Pelvis" unique_id=932657974]
 transform = Transform3D(0.99026805, 0.1391731, 0, -0.1391731, 0.99026805, 0, 0, 0, 1, -1.3440001, -0.26999998, 0)
 material_override = SubResource("ShaderMaterial_syo6a")
 mesh = SubResource("ArrayMesh_oc22l")
 
-[node name="@MeshInstance3D@56" type="MeshInstance3D" parent="Visual/RobotForm/Rig/Pelvis" unique_id=752860154]
+[node name="@MeshInstance3D@56" type="MeshInstance3D" parent="Visual/RobotForm/Rig/Pelvis" unique_id=388472542]
 transform = Transform3D(1, 0, 0, 0, 0.9781476, 0.2079117, 0, -0.2079117, 0.9781476, 0.6, -0.315, -0.896)
 material_override = SubResource("ShaderMaterial_o85vq")
 mesh = SubResource("ArrayMesh_f1oly")
 
-[node name="@MeshInstance3D@57" type="MeshInstance3D" parent="Visual/RobotForm/Rig/Pelvis" unique_id=1075082106]
+[node name="@MeshInstance3D@57" type="MeshInstance3D" parent="Visual/RobotForm/Rig/Pelvis" unique_id=1341809852]
 transform = Transform3D(0.99026805, -0.1391731, 0, 0.1391731, 0.99026805, 0, 0, 0, 1, 1.3440001, -0.26999998, 0)
 material_override = SubResource("ShaderMaterial_syo6a")
 mesh = SubResource("ArrayMesh_oc22l")
 
-[node name="Codpiece" type="MeshInstance3D" parent="Visual/RobotForm/Rig/Pelvis" unique_id=1185340723]
+[node name="Codpiece" type="MeshInstance3D" parent="Visual/RobotForm/Rig/Pelvis" unique_id=1775045840]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, -0.2, -0.85)
 material_override = SubResource("ShaderMaterial_tbhnd")
 mesh = SubResource("ArrayMesh_5f0xk")
 
-[node name="Spine" type="Node3D" parent="Visual/RobotForm/Rig" unique_id=299413561]
+[node name="Spine" type="Node3D" parent="Visual/RobotForm/Rig" unique_id=280457168]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 4.1, 0)
 
-[node name="Waist" type="MeshInstance3D" parent="Visual/RobotForm/Rig/Spine" unique_id=552608751]
+[node name="Waist" type="MeshInstance3D" parent="Visual/RobotForm/Rig/Spine" unique_id=611895862]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.32, 0)
 material_override = SubResource("ShaderMaterial_cf3bb")
 mesh = SubResource("ArrayMesh_8te43")
 
-[node name="Chest" type="MeshInstance3D" parent="Visual/RobotForm/Rig/Spine" unique_id=1534878285]
+[node name="Chest" type="MeshInstance3D" parent="Visual/RobotForm/Rig/Spine" unique_id=276764209]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 1.45, 0)
 material_override = SubResource("ShaderMaterial_o85vq")
 mesh = SubResource("ArrayMesh_ddd0w")
 
-[node name="ChestVent" type="MeshInstance3D" parent="Visual/RobotForm/Rig/Spine" unique_id=1995960038]
+[node name="ChestVent" type="MeshInstance3D" parent="Visual/RobotForm/Rig/Spine" unique_id=1472434303]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -0.9, 1.618, -0.988)
 material_override = SubResource("ShaderMaterial_dtvkl")
 cast_shadow = 0
 mesh = SubResource("ArrayMesh_hitlh")
 
-[node name="@MeshInstance3D@53" type="MeshInstance3D" parent="Visual/RobotForm/Rig/Spine" unique_id=743911361]
+[node name="@MeshInstance3D@53" type="MeshInstance3D" parent="Visual/RobotForm/Rig/Spine" unique_id=692272184]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0.9, 1.618, -0.988)
 material_override = SubResource("ShaderMaterial_dtvkl")
 cast_shadow = 0
 mesh = SubResource("ArrayMesh_hitlh")
 
-[node name="Hatch" type="MeshInstance3D" parent="Visual/RobotForm/Rig/Spine" unique_id=102638877]
+[node name="Hatch" type="MeshInstance3D" parent="Visual/RobotForm/Rig/Spine" unique_id=946472498]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 1.198, -0.988)
 material_override = SubResource("ShaderMaterial_syo6a")
 mesh = SubResource("ArrayMesh_fm8q6")
 
-[node name="Neck" type="Node3D" parent="Visual/RobotForm/Rig/Spine" unique_id=300274237]
+[node name="Neck" type="Node3D" parent="Visual/RobotForm/Rig/Spine" unique_id=1800886298]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 2.45, 0)
 
-[node name="Head" type="MeshInstance3D" parent="Visual/RobotForm/Rig/Spine/Neck" unique_id=1031871547]
+[node name="Head" type="MeshInstance3D" parent="Visual/RobotForm/Rig/Spine/Neck" unique_id=818295010]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.4125, 0)
 material_override = SubResource("ShaderMaterial_o85vq")
 mesh = SubResource("ArrayMesh_fh61b")
 
-[node name="Visor" type="MeshInstance3D" parent="Visual/RobotForm/Rig/Spine/Neck" unique_id=1157938852]
+[node name="Visor" type="MeshInstance3D" parent="Visual/RobotForm/Rig/Spine/Neck" unique_id=234942990]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.465, -0.546)
 material_override = SubResource("StandardMaterial3D_6wco5")
 cast_shadow = 0
 mesh = SubResource("ArrayMesh_x2u2l")
 
-[node name="Faceplate" type="MeshInstance3D" parent="Visual/RobotForm/Rig/Spine/Neck" unique_id=1391722879]
+[node name="Faceplate" type="MeshInstance3D" parent="Visual/RobotForm/Rig/Spine/Neck" unique_id=1035286731]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.21, -0.525)
 material_override = SubResource("ShaderMaterial_syo6a")
 cast_shadow = 0
 mesh = SubResource("ArrayMesh_h860g")
 
-[node name="Brow" type="MeshInstance3D" parent="Visual/RobotForm/Rig/Spine/Neck" unique_id=1520889538]
+[node name="Brow" type="MeshInstance3D" parent="Visual/RobotForm/Rig/Spine/Neck" unique_id=528860796]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.615, -0.399)
 material_override = SubResource("ShaderMaterial_o85vq")
 mesh = SubResource("ArrayMesh_3grxr")
 
-[node name="Cheek" type="MeshInstance3D" parent="Visual/RobotForm/Rig/Spine/Neck" unique_id=1395471155]
+[node name="Cheek" type="MeshInstance3D" parent="Visual/RobotForm/Rig/Spine/Neck" unique_id=1080625800]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -0.494, 0.3375, -0.0525)
 material_override = SubResource("ShaderMaterial_dtvkl")
 cast_shadow = 0
 mesh = SubResource("ArrayMesh_0irde")
 
-[node name="@MeshInstance3D@54" type="MeshInstance3D" parent="Visual/RobotForm/Rig/Spine/Neck" unique_id=1268769507]
+[node name="@MeshInstance3D@54" type="MeshInstance3D" parent="Visual/RobotForm/Rig/Spine/Neck" unique_id=1919791518]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0.494, 0.3375, -0.0525)
 material_override = SubResource("ShaderMaterial_dtvkl")
 cast_shadow = 0
 mesh = SubResource("ArrayMesh_0irde")
 
-[node name="Crest" type="MeshInstance3D" parent="Visual/RobotForm/Rig/Spine/Neck" unique_id=1369701414]
+[node name="Crest" type="MeshInstance3D" parent="Visual/RobotForm/Rig/Spine/Neck" unique_id=160988860]
 transform = Transform3D(1, 0, 0, 0, 0.95105654, 0.309017, 0, -0.309017, 0.95105654, 0, 0.95, 0.05)
 material_override = SubResource("ShaderMaterial_tbhnd")
 mesh = SubResource("ArrayMesh_bbmbt")
 
-[node name="Antenna_L" type="MeshInstance3D" parent="Visual/RobotForm/Rig/Spine/Neck" unique_id=237742580]
+[node name="Antenna_L" type="MeshInstance3D" parent="Visual/RobotForm/Rig/Spine/Neck" unique_id=1389079574]
 transform = Transform3D(0.92718387, -0.3746066, 0, 0.3746066, 0.92718387, 0, 0, 0, 1, -0.42, 1.05, 0.15)
 material_override = SubResource("ShaderMaterial_dtvkl")
 mesh = SubResource("ArrayMesh_frpdf")
 
-[node name="Antenna_R" type="MeshInstance3D" parent="Visual/RobotForm/Rig/Spine/Neck" unique_id=2122611419]
+[node name="Antenna_R" type="MeshInstance3D" parent="Visual/RobotForm/Rig/Spine/Neck" unique_id=592818169]
 transform = Transform3D(0.92718387, 0.3746066, 0, -0.3746066, 0.92718387, 0, 0, 0, 1, 0.42, 1.05, 0.15)
 material_override = SubResource("ShaderMaterial_dtvkl")
 mesh = SubResource("ArrayMesh_frpdf")
 
-[node name="Backpack" type="Node3D" parent="Visual/RobotForm/Rig/Spine" unique_id=317257260]
+[node name="Backpack" type="Node3D" parent="Visual/RobotForm/Rig/Spine" unique_id=366300072]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 1.45, 1.31)
 
-[node name="PackBody" type="MeshInstance3D" parent="Visual/RobotForm/Rig/Spine/Backpack" unique_id=1656922905]
+[node name="PackBody" type="MeshInstance3D" parent="Visual/RobotForm/Rig/Spine/Backpack" unique_id=1705960910]
 material_override = SubResource("ShaderMaterial_dtvkl")
 mesh = SubResource("ArrayMesh_g2kvo")
 
-[node name="PackCore" type="MeshInstance3D" parent="Visual/RobotForm/Rig/Spine/Backpack" unique_id=1806705796]
+[node name="PackCore" type="MeshInstance3D" parent="Visual/RobotForm/Rig/Spine/Backpack" unique_id=681858883]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.1, 0.468)
 material_override = SubResource("StandardMaterial3D_6wco5")
 cast_shadow = 0
 mesh = SubResource("ArrayMesh_sahbs")
 
-[node name="Vernier" type="MeshInstance3D" parent="Visual/RobotForm/Rig/Spine/Backpack" unique_id=192490223]
+[node name="Vernier" type="MeshInstance3D" parent="Visual/RobotForm/Rig/Spine/Backpack" unique_id=2006602578]
 transform = Transform3D(1, 0, 0, 0, -4.371139e-08, -1, 0, 1, -4.371139e-08, -0.84, 0.672, 0.405)
 material_override = SubResource("ShaderMaterial_cf3bb")
 cast_shadow = 0
 mesh = SubResource("CylinderMesh_dcv88")
 
-[node name="@MeshInstance3D@55" type="MeshInstance3D" parent="Visual/RobotForm/Rig/Spine/Backpack" unique_id=1368277681]
+[node name="@MeshInstance3D@55" type="MeshInstance3D" parent="Visual/RobotForm/Rig/Spine/Backpack" unique_id=870309544]
 transform = Transform3D(1, 0, 0, 0, -4.371139e-08, -1, 0, 1, -4.371139e-08, 0.84, 0.672, 0.405)
 material_override = SubResource("ShaderMaterial_cf3bb")
 cast_shadow = 0
 mesh = SubResource("CylinderMesh_fepf5")
 
-[node name="FoldedWing_L" type="MeshInstance3D" parent="Visual/RobotForm/Rig/Spine/Backpack" unique_id=621285042]
+[node name="FoldedWing_L" type="MeshInstance3D" parent="Visual/RobotForm/Rig/Spine/Backpack" unique_id=2119638751]
 transform = Transform3D(0.9702957, -0.2419219, 0, 0.2419219, 0.9702957, 0, 0, 0, 1, -1.15, 0.4, 0.35)
 material_override = SubResource("ShaderMaterial_o85vq")
 mesh = SubResource("ArrayMesh_ddv3v")
 
-[node name="Thruster_L" type="MeshInstance3D" parent="Visual/RobotForm/Rig/Spine/Backpack" unique_id=1475161680]
+[node name="Thruster_L" type="MeshInstance3D" parent="Visual/RobotForm/Rig/Spine/Backpack" unique_id=499830608]
 transform = Transform3D(1, 0, 0, 0, -4.371139e-08, -1, 0, 1, -4.371139e-08, -0.55, -0.45, 0.6)
-material_override = SubResource("ShaderMaterial_dtvkl")
+material_override = SubResource("ShaderMaterial_cf3bb")
 mesh = SubResource("CylinderMesh_kjuuf")
 
-[node name="ThrusterFX_L" type="Marker3D" parent="Visual/RobotForm/Rig/Spine/Backpack" unique_id=1803332846]
+[node name="ThrusterFX_L" type="Marker3D" parent="Visual/RobotForm/Rig/Spine/Backpack" unique_id=1472670190]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -0.55, -0.45, 1)
 
-[node name="Flame" type="Node3D" parent="Visual/RobotForm/Rig/Spine/Backpack/ThrusterFX_L" unique_id=286414518]
+[node name="Flame" type="Node3D" parent="Visual/RobotForm/Rig/Spine/Backpack/ThrusterFX_L" unique_id=1971938192]
 transform = Transform3D(1, 0, 0, 0, -4.371139e-08, -1, 0, 1, -4.371139e-08, 0, 0, 0)
 visible = false
 
-[node name="Core" type="MeshInstance3D" parent="Visual/RobotForm/Rig/Spine/Backpack/ThrusterFX_L/Flame" unique_id=1255478132]
+[node name="Core" type="MeshInstance3D" parent="Visual/RobotForm/Rig/Spine/Backpack/ThrusterFX_L/Flame" unique_id=1510066987]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.8, 0)
 material_override = SubResource("StandardMaterial3D_4yx07")
 cast_shadow = 0
 mesh = SubResource("CylinderMesh_jxi6u")
 
-[node name="FoldedWing_R" type="MeshInstance3D" parent="Visual/RobotForm/Rig/Spine/Backpack" unique_id=969529212]
+[node name="FoldedWing_R" type="MeshInstance3D" parent="Visual/RobotForm/Rig/Spine/Backpack" unique_id=1281253537]
 transform = Transform3D(0.9702957, 0.2419219, 0, -0.2419219, 0.9702957, 0, 0, 0, 1, 1.15, 0.4, 0.35)
 material_override = SubResource("ShaderMaterial_o85vq")
 mesh = SubResource("ArrayMesh_ddv3v")
 
-[node name="Thruster_R" type="MeshInstance3D" parent="Visual/RobotForm/Rig/Spine/Backpack" unique_id=1254222716]
+[node name="Thruster_R" type="MeshInstance3D" parent="Visual/RobotForm/Rig/Spine/Backpack" unique_id=1387858631]
 transform = Transform3D(1, 0, 0, 0, -4.371139e-08, -1, 0, 1, -4.371139e-08, 0.55, -0.45, 0.6)
-material_override = SubResource("ShaderMaterial_dtvkl")
+material_override = SubResource("ShaderMaterial_cf3bb")
 mesh = SubResource("CylinderMesh_jk6ly")
 
-[node name="ThrusterFX_R" type="Marker3D" parent="Visual/RobotForm/Rig/Spine/Backpack" unique_id=1395855638]
+[node name="ThrusterFX_R" type="Marker3D" parent="Visual/RobotForm/Rig/Spine/Backpack" unique_id=1765020160]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0.55, -0.45, 1)
 
-[node name="Flame" type="Node3D" parent="Visual/RobotForm/Rig/Spine/Backpack/ThrusterFX_R" unique_id=1227994364]
+[node name="Flame" type="Node3D" parent="Visual/RobotForm/Rig/Spine/Backpack/ThrusterFX_R" unique_id=426892324]
 transform = Transform3D(1, 0, 0, 0, -4.371139e-08, -1, 0, 1, -4.371139e-08, 0, 0, 0)
 visible = false
 
-[node name="Core" type="MeshInstance3D" parent="Visual/RobotForm/Rig/Spine/Backpack/ThrusterFX_R/Flame" unique_id=439415912]
+[node name="Core" type="MeshInstance3D" parent="Visual/RobotForm/Rig/Spine/Backpack/ThrusterFX_R/Flame" unique_id=1008361724]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.8, 0)
 material_override = SubResource("StandardMaterial3D_4yx07")
 cast_shadow = 0
 mesh = SubResource("CylinderMesh_5ynl5")
 
-[node name="Shoulder_L" type="Node3D" parent="Visual/RobotForm/Rig/Spine" unique_id=1825830492]
+[node name="Shoulder_L" type="Node3D" parent="Visual/RobotForm/Rig/Spine" unique_id=1255996568]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -2.15, 1.75, 0)
 
-[node name="ShoulderJoint" type="MeshInstance3D" parent="Visual/RobotForm/Rig/Spine/Shoulder_L" unique_id=1749127460]
+[node name="ShoulderJoint" type="MeshInstance3D" parent="Visual/RobotForm/Rig/Spine/Shoulder_L" unique_id=2008045036]
 transform = Transform3D(-4.371139e-08, -1, 0, 1, -4.371139e-08, 0, 0, 0, 1, 0, 0, 0)
 material_override = SubResource("ShaderMaterial_cf3bb")
 mesh = SubResource("CylinderMesh_im6hu")
 
-[node name="UpperArm" type="MeshInstance3D" parent="Visual/RobotForm/Rig/Spine/Shoulder_L" unique_id=1812932166]
+[node name="UpperArm" type="MeshInstance3D" parent="Visual/RobotForm/Rig/Spine/Shoulder_L" unique_id=1696905166]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, -0.8, 0)
 material_override = SubResource("ShaderMaterial_o85vq")
 mesh = SubResource("ArrayMesh_ofmgm")
 
-[node name="Elbow_L" type="Node3D" parent="Visual/RobotForm/Rig/Spine/Shoulder_L" unique_id=955807109]
+[node name="Elbow_L" type="Node3D" parent="Visual/RobotForm/Rig/Spine/Shoulder_L" unique_id=184228673]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, -1.6, 0)
 
-[node name="ElbowJoint" type="MeshInstance3D" parent="Visual/RobotForm/Rig/Spine/Shoulder_L/Elbow_L" unique_id=326016605]
+[node name="ElbowJoint" type="MeshInstance3D" parent="Visual/RobotForm/Rig/Spine/Shoulder_L/Elbow_L" unique_id=246455506]
 transform = Transform3D(-4.371139e-08, -1, 0, 1, -4.371139e-08, 0, 0, 0, 1, 0, 0, 0)
 material_override = SubResource("ShaderMaterial_cf3bb")
 mesh = SubResource("CylinderMesh_kijop")
 
-[node name="Forearm" type="MeshInstance3D" parent="Visual/RobotForm/Rig/Spine/Shoulder_L/Elbow_L" unique_id=181448131]
+[node name="Forearm" type="MeshInstance3D" parent="Visual/RobotForm/Rig/Spine/Shoulder_L/Elbow_L" unique_id=1470951743]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, -0.675, -0.05)
 material_override = SubResource("ShaderMaterial_o85vq")
 mesh = SubResource("ArrayMesh_u83si")
 
-[node name="Hand" type="MeshInstance3D" parent="Visual/RobotForm/Rig/Spine/Shoulder_L/Elbow_L" unique_id=991316381]
+[node name="Hand" type="MeshInstance3D" parent="Visual/RobotForm/Rig/Spine/Shoulder_L/Elbow_L" unique_id=64266469]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, -1.55, 0)
 material_override = SubResource("ShaderMaterial_dtvkl")
 mesh = SubResource("ArrayMesh_shwkh")
 
-[node name="WeaponMount_L" type="Marker3D" parent="Visual/RobotForm/Rig/Spine/Shoulder_L/Elbow_L" unique_id=1214332977]
+[node name="WeaponMount_L" type="Marker3D" parent="Visual/RobotForm/Rig/Spine/Shoulder_L/Elbow_L" unique_id=239062643]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -0.6, -0.7425, -0.35)
 
-[node name="Cannon" type="MeshInstance3D" parent="Visual/RobotForm/Rig/Spine/Shoulder_L/Elbow_L/WeaponMount_L" unique_id=343826069]
+[node name="Cannon" type="MeshInstance3D" parent="Visual/RobotForm/Rig/Spine/Shoulder_L/Elbow_L/WeaponMount_L" unique_id=1475366430]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, -1.2, 0)
 material_override = SubResource("ShaderMaterial_dtvkl")
 mesh = SubResource("CylinderMesh_dc0hb")
 
-[node name="CannonRing" type="MeshInstance3D" parent="Visual/RobotForm/Rig/Spine/Shoulder_L/Elbow_L/WeaponMount_L" unique_id=480899126]
+[node name="CannonRing" type="MeshInstance3D" parent="Visual/RobotForm/Rig/Spine/Shoulder_L/Elbow_L/WeaponMount_L" unique_id=623152911]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, -0.3, 0)
 material_override = SubResource("ShaderMaterial_tbhnd")
 mesh = SubResource("CylinderMesh_qutfe")
 
-[node name="Muzzle_Secondary" type="Marker3D" parent="Visual/RobotForm/Rig/Spine/Shoulder_L/Elbow_L/WeaponMount_L" unique_id=610227181]
+[node name="Muzzle_Secondary" type="Marker3D" parent="Visual/RobotForm/Rig/Spine/Shoulder_L/Elbow_L/WeaponMount_L" unique_id=918563198]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, -3, 0)
 
-[node name="ShoulderPad" type="MeshInstance3D" parent="Visual/RobotForm/Rig/Spine/Shoulder_L" unique_id=1954425238]
+[node name="ShoulderPad" type="MeshInstance3D" parent="Visual/RobotForm/Rig/Spine/Shoulder_L" unique_id=1304511898]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -0.3, 0.2, 0)
 material_override = SubResource("ShaderMaterial_tbhnd")
 mesh = SubResource("ArrayMesh_vmkh2")
 
-[node name="Shoulder_R" type="Node3D" parent="Visual/RobotForm/Rig/Spine" unique_id=1223819882]
+[node name="Shoulder_R" type="Node3D" parent="Visual/RobotForm/Rig/Spine" unique_id=1678868613]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 2.15, 1.75, 0)
 
-[node name="ShoulderJoint" type="MeshInstance3D" parent="Visual/RobotForm/Rig/Spine/Shoulder_R" unique_id=1008484939]
+[node name="ShoulderJoint" type="MeshInstance3D" parent="Visual/RobotForm/Rig/Spine/Shoulder_R" unique_id=1277185866]
 transform = Transform3D(-4.371139e-08, -1, 0, 1, -4.371139e-08, 0, 0, 0, 1, 0, 0, 0)
 material_override = SubResource("ShaderMaterial_cf3bb")
 mesh = SubResource("CylinderMesh_6aid4")
 
-[node name="UpperArm" type="MeshInstance3D" parent="Visual/RobotForm/Rig/Spine/Shoulder_R" unique_id=521067077]
+[node name="UpperArm" type="MeshInstance3D" parent="Visual/RobotForm/Rig/Spine/Shoulder_R" unique_id=494394696]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, -0.8, 0)
 material_override = SubResource("ShaderMaterial_o85vq")
 mesh = SubResource("ArrayMesh_ofmgm")
 
-[node name="Elbow_R" type="Node3D" parent="Visual/RobotForm/Rig/Spine/Shoulder_R" unique_id=1506182047]
+[node name="Elbow_R" type="Node3D" parent="Visual/RobotForm/Rig/Spine/Shoulder_R" unique_id=1532769522]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, -1.6, 0)
 
-[node name="ElbowJoint" type="MeshInstance3D" parent="Visual/RobotForm/Rig/Spine/Shoulder_R/Elbow_R" unique_id=648882611]
+[node name="ElbowJoint" type="MeshInstance3D" parent="Visual/RobotForm/Rig/Spine/Shoulder_R/Elbow_R" unique_id=848276002]
 transform = Transform3D(-4.371139e-08, -1, 0, 1, -4.371139e-08, 0, 0, 0, 1, 0, 0, 0)
 material_override = SubResource("ShaderMaterial_cf3bb")
 mesh = SubResource("CylinderMesh_4ao3a")
 
-[node name="Forearm" type="MeshInstance3D" parent="Visual/RobotForm/Rig/Spine/Shoulder_R/Elbow_R" unique_id=171404797]
+[node name="Forearm" type="MeshInstance3D" parent="Visual/RobotForm/Rig/Spine/Shoulder_R/Elbow_R" unique_id=388962064]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, -0.675, -0.05)
 material_override = SubResource("ShaderMaterial_o85vq")
 mesh = SubResource("ArrayMesh_u83si")
 
-[node name="Hand" type="MeshInstance3D" parent="Visual/RobotForm/Rig/Spine/Shoulder_R/Elbow_R" unique_id=2033290612]
+[node name="Hand" type="MeshInstance3D" parent="Visual/RobotForm/Rig/Spine/Shoulder_R/Elbow_R" unique_id=1485590133]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, -1.55, 0)
 material_override = SubResource("ShaderMaterial_dtvkl")
 mesh = SubResource("ArrayMesh_shwkh")
 
-[node name="WeaponMount_R" type="Marker3D" parent="Visual/RobotForm/Rig/Spine/Shoulder_R/Elbow_R" unique_id=1444793664]
+[node name="WeaponMount_R" type="Marker3D" parent="Visual/RobotForm/Rig/Spine/Shoulder_R/Elbow_R" unique_id=116039758]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0.6, -0.7425, -0.35)
 
-[node name="Rifle" type="MeshInstance3D" parent="Visual/RobotForm/Rig/Spine/Shoulder_R/Elbow_R/WeaponMount_R" unique_id=1097951612]
+[node name="Rifle" type="MeshInstance3D" parent="Visual/RobotForm/Rig/Spine/Shoulder_R/Elbow_R/WeaponMount_R" unique_id=73876967]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, -1, -0.1)
 material_override = SubResource("ShaderMaterial_dtvkl")
 mesh = SubResource("ArrayMesh_8c8ru")
 
-[node name="RifleStripe" type="MeshInstance3D" parent="Visual/RobotForm/Rig/Spine/Shoulder_R/Elbow_R/WeaponMount_R" unique_id=1396702056]
+[node name="RifleStripe" type="MeshInstance3D" parent="Visual/RobotForm/Rig/Spine/Shoulder_R/Elbow_R/WeaponMount_R" unique_id=1194851765]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, -0.3, -0.1)
 material_override = SubResource("ShaderMaterial_tbhnd")
 mesh = SubResource("ArrayMesh_i1jm2")
 
-[node name="Muzzle_Primary" type="Marker3D" parent="Visual/RobotForm/Rig/Spine/Shoulder_R/Elbow_R/WeaponMount_R" unique_id=1354246487]
+[node name="Muzzle_Primary" type="Marker3D" parent="Visual/RobotForm/Rig/Spine/Shoulder_R/Elbow_R/WeaponMount_R" unique_id=747373200]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, -2.4, -0.1)
 
-[node name="ShoulderPad" type="MeshInstance3D" parent="Visual/RobotForm/Rig/Spine/Shoulder_R" unique_id=760843181]
+[node name="ShoulderPad" type="MeshInstance3D" parent="Visual/RobotForm/Rig/Spine/Shoulder_R" unique_id=1325008046]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0.3, 0.2, 0)
 material_override = SubResource("ShaderMaterial_tbhnd")
 mesh = SubResource("ArrayMesh_vmkh2")
 
-[node name="ChestPlate" type="MeshInstance3D" parent="Visual/RobotForm/Rig/Spine" unique_id=915149811]
+[node name="ChestPlate" type="MeshInstance3D" parent="Visual/RobotForm/Rig/Spine" unique_id=1954677578]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 1.55, -1.02)
 material_override = SubResource("ShaderMaterial_tbhnd")
 mesh = SubResource("ArrayMesh_y08bv")
 
-[node name="Collar" type="MeshInstance3D" parent="Visual/RobotForm/Rig/Spine" unique_id=1630858900]
+[node name="Collar" type="MeshInstance3D" parent="Visual/RobotForm/Rig/Spine" unique_id=270315532]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 2.25, 0.05)
 material_override = SubResource("ShaderMaterial_dtvkl")
 mesh = SubResource("ArrayMesh_xeok7")
 
-[node name="JetForm" type="Node3D" parent="Visual" unique_id=1279525128]
+[node name="JetForm" type="Node3D" parent="Visual" unique_id=2014087783]
 visible = false
 
-[node name="Airframe" type="Node3D" parent="Visual/JetForm" unique_id=219958472]
+[node name="Airframe" type="Node3D" parent="Visual/JetForm" unique_id=1761925535]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 3.2, 0)
 
-[node name="Fuselage" type="MeshInstance3D" parent="Visual/JetForm/Airframe" unique_id=1961488241]
+[node name="Fuselage" type="MeshInstance3D" parent="Visual/JetForm/Airframe" unique_id=294978430]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0.6)
 material_override = SubResource("ShaderMaterial_o85vq")
 mesh = SubResource("ArrayMesh_c3iq2")
 
-[node name="NoseA" type="MeshInstance3D" parent="Visual/JetForm/Airframe" unique_id=1184429571]
+[node name="NoseA" type="MeshInstance3D" parent="Visual/JetForm/Airframe" unique_id=587082334]
 transform = Transform3D(1, 0, 0, 0, 0.9945219, -0.104528464, 0, 0.104528464, 0.9945219, 0, -0.05, -3.6)
 material_override = SubResource("ShaderMaterial_o85vq")
 mesh = SubResource("ArrayMesh_jdqgn")
 
-[node name="NoseB" type="MeshInstance3D" parent="Visual/JetForm/Airframe" unique_id=630721010]
+[node name="NoseB" type="MeshInstance3D" parent="Visual/JetForm/Airframe" unique_id=1129707446]
 transform = Transform3D(1, 0, 0, 0, 0.98768836, -0.15643448, 0, 0.15643448, 0.98768836, 0, -0.18, -5.4)
 material_override = SubResource("ShaderMaterial_o85vq")
 mesh = SubResource("ArrayMesh_sycu0")
 
-[node name="NoseTip" type="MeshInstance3D" parent="Visual/JetForm/Airframe" unique_id=1453679715]
+[node name="NoseTip" type="MeshInstance3D" parent="Visual/JetForm/Airframe" unique_id=1865179761]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, -0.28, -6.6)
 material_override = SubResource("ShaderMaterial_tbhnd")
 mesh = SubResource("ArrayMesh_dae6p")
 
-[node name="Canopy" type="MeshInstance3D" parent="Visual/JetForm/Airframe" unique_id=1085383578]
+[node name="Canopy" type="MeshInstance3D" parent="Visual/JetForm/Airframe" unique_id=1362646395]
 transform = Transform3D(1, 0, 0, 0, 0.9975641, 0.06975647, 0, -0.06975647, 0.9975641, 0, 0.72, -2.6)
 material_override = SubResource("StandardMaterial3D_6shx0")
 cast_shadow = 0
 mesh = SubResource("ArrayMesh_xfyop")
 
-[node name="Spine" type="MeshInstance3D" parent="Visual/JetForm/Airframe" unique_id=1655808436]
+[node name="Spine" type="MeshInstance3D" parent="Visual/JetForm/Airframe" unique_id=1773646703]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.7, 1)
 material_override = SubResource("ShaderMaterial_dtvkl")
 mesh = SubResource("ArrayMesh_6g7cb")
 
-[node name="Belly" type="MeshInstance3D" parent="Visual/JetForm/Airframe" unique_id=110057226]
+[node name="Belly" type="MeshInstance3D" parent="Visual/JetForm/Airframe" unique_id=140341543]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, -0.65, 0.4)
 material_override = SubResource("ShaderMaterial_syo6a")
 mesh = SubResource("ArrayMesh_puu5d")
 
-[node name="Wing_L" type="MeshInstance3D" parent="Visual/JetForm/Airframe" unique_id=1291880115]
+[node name="Wing_L" type="MeshInstance3D" parent="Visual/JetForm/Airframe" unique_id=1043823945]
 transform = Transform3D(0.9135454, 0, -0.40673664, 0, 1, 0, 0.40673664, 0, 0.9135454, -3.3, -0.1, 1.3)
 material_override = SubResource("ShaderMaterial_o85vq")
 mesh = SubResource("ArrayMesh_28kj3")
 
-[node name="LERX_L" type="MeshInstance3D" parent="Visual/JetForm/Airframe" unique_id=704419429]
+[node name="LERX_L" type="MeshInstance3D" parent="Visual/JetForm/Airframe" unique_id=273220955]
 transform = Transform3D(0.9781476, 0, -0.2079117, 0, 1, 0, 0.2079117, 0, 0.9781476, -1.4, -0.05, -1.2)
 material_override = SubResource("ShaderMaterial_o85vq")
 mesh = SubResource("ArrayMesh_q8ga6")
 
-[node name="WingStripe_L" type="MeshInstance3D" parent="Visual/JetForm/Airframe" unique_id=589301929]
+[node name="WingStripe_L" type="MeshInstance3D" parent="Visual/JetForm/Airframe" unique_id=1088047743]
 transform = Transform3D(0.9135454, 0, -0.40673664, 0, 1, 0, 0.40673664, 0, 0.9135454, -4.2, -0.04, 1.9)
 material_override = SubResource("ShaderMaterial_tbhnd")
 mesh = SubResource("ArrayMesh_fa8us")
 
-[node name="WingTip_L" type="MeshInstance3D" parent="Visual/JetForm/Airframe" unique_id=1405400954]
+[node name="WingTip_L" type="MeshInstance3D" parent="Visual/JetForm/Airframe" unique_id=359645375]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -5.6, -0.1, 2.6)
 material_override = SubResource("StandardMaterial3D_6wco5")
 cast_shadow = 0
 mesh = SubResource("ArrayMesh_j3m5s")
 
-[node name="Canard_L" type="MeshInstance3D" parent="Visual/JetForm/Airframe" unique_id=990568859]
+[node name="Canard_L" type="MeshInstance3D" parent="Visual/JetForm/Airframe" unique_id=564175051]
 transform = Transform3D(0.9396926, 0, -0.34202012, 0, 1, 0, 0.34202012, 0, 0.9396926, -1.3, 0.15, -3.4)
 material_override = SubResource("ShaderMaterial_syo6a")
 mesh = SubResource("ArrayMesh_444g5")
 
-[node name="Intake_L" type="MeshInstance3D" parent="Visual/JetForm/Airframe" unique_id=915295053]
+[node name="Intake_L" type="MeshInstance3D" parent="Visual/JetForm/Airframe" unique_id=2094591540]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -1.3, -0.3, -1)
 material_override = SubResource("ShaderMaterial_dtvkl")
 mesh = SubResource("ArrayMesh_87qw2")
 
-[node name="TailFin_L" type="MeshInstance3D" parent="Visual/JetForm/Airframe" unique_id=18953785]
+[node name="TailFin_L" type="MeshInstance3D" parent="Visual/JetForm/Airframe" unique_id=986901408]
 transform = Transform3D(0.95105654, -0.309017, 0, 0.28230107, 0.86883336, 0.40673664, -0.12568854, -0.38682956, 0.9135454, -0.95, 1.15, 3.1)
 material_override = SubResource("ShaderMaterial_o85vq")
 mesh = SubResource("ArrayMesh_asmub")
 
-[node name="FinStripe_L" type="MeshInstance3D" parent="Visual/JetForm/Airframe" unique_id=1205631217]
+[node name="FinStripe_L" type="MeshInstance3D" parent="Visual/JetForm/Airframe" unique_id=1931485544]
 transform = Transform3D(0.95105654, -0.309017, 0, 0.28230107, 0.86883336, 0.40673664, -0.12568854, -0.38682956, 0.9135454, -1.15, 1.7, 3.35)
 material_override = SubResource("ShaderMaterial_tbhnd")
 mesh = SubResource("ArrayMesh_pfv61")
 
-[node name="VentralFin_L" type="MeshInstance3D" parent="Visual/JetForm/Airframe" unique_id=523460899]
+[node name="VentralFin_L" type="MeshInstance3D" parent="Visual/JetForm/Airframe" unique_id=1479151354]
 transform = Transform3D(0.9781476, 0.2079117, 0, -0.20475306, 0.96328735, -0.17364818, -0.036103487, 0.16985355, 0.9848077, -0.8, -0.85, 3.2)
 material_override = SubResource("ShaderMaterial_dtvkl")
 mesh = SubResource("ArrayMesh_lwggc")
 
-[node name="Engine_L" type="MeshInstance3D" parent="Visual/JetForm/Airframe" unique_id=779525219]
+[node name="Engine_L" type="MeshInstance3D" parent="Visual/JetForm/Airframe" unique_id=730300310]
 transform = Transform3D(1, 0, 0, 0, -4.371139e-08, -1, 0, 1, -4.371139e-08, -0.62, -0.05, 4.2)
 material_override = SubResource("ShaderMaterial_dtvkl")
 mesh = SubResource("CylinderMesh_kw8uf")
 
-[node name="EngineRing_L" type="MeshInstance3D" parent="Visual/JetForm/Airframe" unique_id=1485904604]
+[node name="EngineRing_L" type="MeshInstance3D" parent="Visual/JetForm/Airframe" unique_id=389188439]
 transform = Transform3D(1, 0, 0, 0, -4.371139e-08, -1, 0, 1, -4.371139e-08, -0.62, -0.05, 4.98)
 material_override = SubResource("StandardMaterial3D_6wco5")
 cast_shadow = 0
 mesh = SubResource("CylinderMesh_iyntw")
 
-[node name="JetThrusterFX_L" type="Marker3D" parent="Visual/JetForm/Airframe" unique_id=1917362194]
+[node name="JetThrusterFX_L" type="Marker3D" parent="Visual/JetForm/Airframe" unique_id=350034915]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -0.62, -0.05, 5)
 
-[node name="Flame" type="Node3D" parent="Visual/JetForm/Airframe/JetThrusterFX_L" unique_id=211641924]
+[node name="Flame" type="Node3D" parent="Visual/JetForm/Airframe/JetThrusterFX_L" unique_id=162149232]
 transform = Transform3D(1, 0, 0, 0, -4.371139e-08, -1, 0, 1, -4.371139e-08, 0, 0, 0)
 visible = false
 
-[node name="Core" type="MeshInstance3D" parent="Visual/JetForm/Airframe/JetThrusterFX_L/Flame" unique_id=2030659244]
+[node name="Core" type="MeshInstance3D" parent="Visual/JetForm/Airframe/JetThrusterFX_L/Flame" unique_id=882347576]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 1.12, 0)
 material_override = SubResource("StandardMaterial3D_4yx07")
 cast_shadow = 0
 mesh = SubResource("CylinderMesh_1mdm0")
 
-[node name="JetWeaponMount_L" type="Marker3D" parent="Visual/JetForm/Airframe" unique_id=1198646393]
+[node name="JetWeaponMount_L" type="Marker3D" parent="Visual/JetForm/Airframe" unique_id=1272360461]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -1.75, -0.45, -1.4)
 
-[node name="JetGun" type="MeshInstance3D" parent="Visual/JetForm/Airframe/JetWeaponMount_L" unique_id=2036952488]
+[node name="JetGun" type="MeshInstance3D" parent="Visual/JetForm/Airframe/JetWeaponMount_L" unique_id=1979602426]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, -0.5)
 material_override = SubResource("ShaderMaterial_dtvkl")
 mesh = SubResource("ArrayMesh_7qcxr")
 
-[node name="JetMuzzle_L" type="Marker3D" parent="Visual/JetForm/Airframe/JetWeaponMount_L" unique_id=1843497373]
+[node name="JetMuzzle_L" type="Marker3D" parent="Visual/JetForm/Airframe/JetWeaponMount_L" unique_id=710631288]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, -1.5)
 
-[node name="Wing_R" type="MeshInstance3D" parent="Visual/JetForm/Airframe" unique_id=108421476]
+[node name="Wing_R" type="MeshInstance3D" parent="Visual/JetForm/Airframe" unique_id=1512644295]
 transform = Transform3D(0.9135454, 0, 0.40673664, 0, 1, 0, -0.40673664, 0, 0.9135454, 3.3, -0.1, 1.3)
 material_override = SubResource("ShaderMaterial_o85vq")
 mesh = SubResource("ArrayMesh_28kj3")
 
-[node name="LERX_R" type="MeshInstance3D" parent="Visual/JetForm/Airframe" unique_id=638775376]
+[node name="LERX_R" type="MeshInstance3D" parent="Visual/JetForm/Airframe" unique_id=768752032]
 transform = Transform3D(0.9781476, 0, 0.2079117, 0, 1, 0, -0.2079117, 0, 0.9781476, 1.4, -0.05, -1.2)
 material_override = SubResource("ShaderMaterial_o85vq")
 mesh = SubResource("ArrayMesh_q8ga6")
 
-[node name="WingStripe_R" type="MeshInstance3D" parent="Visual/JetForm/Airframe" unique_id=1821300103]
+[node name="WingStripe_R" type="MeshInstance3D" parent="Visual/JetForm/Airframe" unique_id=1358905896]
 transform = Transform3D(0.9135454, 0, 0.40673664, 0, 1, 0, -0.40673664, 0, 0.9135454, 4.2, -0.04, 1.9)
 material_override = SubResource("ShaderMaterial_tbhnd")
 mesh = SubResource("ArrayMesh_fa8us")
 
-[node name="WingTip_R" type="MeshInstance3D" parent="Visual/JetForm/Airframe" unique_id=180258416]
+[node name="WingTip_R" type="MeshInstance3D" parent="Visual/JetForm/Airframe" unique_id=42118595]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 5.6, -0.1, 2.6)
 material_override = SubResource("StandardMaterial3D_6wco5")
 cast_shadow = 0
 mesh = SubResource("ArrayMesh_j3m5s")
 
-[node name="Canard_R" type="MeshInstance3D" parent="Visual/JetForm/Airframe" unique_id=478188904]
+[node name="Canard_R" type="MeshInstance3D" parent="Visual/JetForm/Airframe" unique_id=1754821886]
 transform = Transform3D(0.9396926, 0, 0.34202012, 0, 1, 0, -0.34202012, 0, 0.9396926, 1.3, 0.15, -3.4)
 material_override = SubResource("ShaderMaterial_syo6a")
 mesh = SubResource("ArrayMesh_444g5")
 
-[node name="Intake_R" type="MeshInstance3D" parent="Visual/JetForm/Airframe" unique_id=373287906]
+[node name="Intake_R" type="MeshInstance3D" parent="Visual/JetForm/Airframe" unique_id=1500273314]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 1.3, -0.3, -1)
 material_override = SubResource("ShaderMaterial_dtvkl")
 mesh = SubResource("ArrayMesh_87qw2")
 
-[node name="TailFin_R" type="MeshInstance3D" parent="Visual/JetForm/Airframe" unique_id=1146467417]
+[node name="TailFin_R" type="MeshInstance3D" parent="Visual/JetForm/Airframe" unique_id=963972014]
 transform = Transform3D(0.95105654, 0.309017, 0, -0.28230107, 0.86883336, 0.40673664, 0.12568854, -0.38682956, 0.9135454, 0.95, 1.15, 3.1)
 material_override = SubResource("ShaderMaterial_o85vq")
 mesh = SubResource("ArrayMesh_asmub")
 
-[node name="FinStripe_R" type="MeshInstance3D" parent="Visual/JetForm/Airframe" unique_id=1412189457]
+[node name="FinStripe_R" type="MeshInstance3D" parent="Visual/JetForm/Airframe" unique_id=1382963460]
 transform = Transform3D(0.95105654, 0.309017, 0, -0.28230107, 0.86883336, 0.40673664, 0.12568854, -0.38682956, 0.9135454, 1.15, 1.7, 3.35)
 material_override = SubResource("ShaderMaterial_tbhnd")
 mesh = SubResource("ArrayMesh_pfv61")
 
-[node name="VentralFin_R" type="MeshInstance3D" parent="Visual/JetForm/Airframe" unique_id=2078853698]
+[node name="VentralFin_R" type="MeshInstance3D" parent="Visual/JetForm/Airframe" unique_id=194795678]
 transform = Transform3D(0.9781476, -0.2079117, 0, 0.20475306, 0.96328735, -0.17364818, 0.036103487, 0.16985355, 0.9848077, 0.8, -0.85, 3.2)
 material_override = SubResource("ShaderMaterial_dtvkl")
 mesh = SubResource("ArrayMesh_lwggc")
 
-[node name="Engine_R" type="MeshInstance3D" parent="Visual/JetForm/Airframe" unique_id=1841028690]
+[node name="Engine_R" type="MeshInstance3D" parent="Visual/JetForm/Airframe" unique_id=1565110806]
 transform = Transform3D(1, 0, 0, 0, -4.371139e-08, -1, 0, 1, -4.371139e-08, 0.62, -0.05, 4.2)
 material_override = SubResource("ShaderMaterial_dtvkl")
 mesh = SubResource("CylinderMesh_vowdk")
 
-[node name="EngineRing_R" type="MeshInstance3D" parent="Visual/JetForm/Airframe" unique_id=667940210]
+[node name="EngineRing_R" type="MeshInstance3D" parent="Visual/JetForm/Airframe" unique_id=1602119984]
 transform = Transform3D(1, 0, 0, 0, -4.371139e-08, -1, 0, 1, -4.371139e-08, 0.62, -0.05, 4.98)
 material_override = SubResource("StandardMaterial3D_6wco5")
 cast_shadow = 0
 mesh = SubResource("CylinderMesh_o6xxg")
 
-[node name="JetThrusterFX_R" type="Marker3D" parent="Visual/JetForm/Airframe" unique_id=381260748]
+[node name="JetThrusterFX_R" type="Marker3D" parent="Visual/JetForm/Airframe" unique_id=2043734846]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0.62, -0.05, 5)
 
-[node name="Flame" type="Node3D" parent="Visual/JetForm/Airframe/JetThrusterFX_R" unique_id=1192066608]
+[node name="Flame" type="Node3D" parent="Visual/JetForm/Airframe/JetThrusterFX_R" unique_id=965759660]
 transform = Transform3D(1, 0, 0, 0, -4.371139e-08, -1, 0, 1, -4.371139e-08, 0, 0, 0)
 visible = false
 
-[node name="Core" type="MeshInstance3D" parent="Visual/JetForm/Airframe/JetThrusterFX_R/Flame" unique_id=899723668]
+[node name="Core" type="MeshInstance3D" parent="Visual/JetForm/Airframe/JetThrusterFX_R/Flame" unique_id=1530767164]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 1.12, 0)
 material_override = SubResource("StandardMaterial3D_4yx07")
 cast_shadow = 0
 mesh = SubResource("CylinderMesh_8a4h6")
 
-[node name="JetWeaponMount_R" type="Marker3D" parent="Visual/JetForm/Airframe" unique_id=1088620172]
+[node name="JetWeaponMount_R" type="Marker3D" parent="Visual/JetForm/Airframe" unique_id=771840700]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 1.75, -0.45, -1.4)
 
-[node name="JetGun" type="MeshInstance3D" parent="Visual/JetForm/Airframe/JetWeaponMount_R" unique_id=148099586]
+[node name="JetGun" type="MeshInstance3D" parent="Visual/JetForm/Airframe/JetWeaponMount_R" unique_id=1828150758]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, -0.5)
 material_override = SubResource("ShaderMaterial_dtvkl")
 mesh = SubResource("ArrayMesh_7qcxr")
 
-[node name="JetMuzzle_R" type="Marker3D" parent="Visual/JetForm/Airframe/JetWeaponMount_R" unique_id=1164993961]
+[node name="JetMuzzle_R" type="Marker3D" parent="Visual/JetForm/Airframe/JetWeaponMount_R" unique_id=173074522]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, -1.5)
 
-[node name="Anchors" type="Node3D" parent="Visual" unique_id=2076385982]
+[node name="Anchors" type="Node3D" parent="Visual" unique_id=576517679]
 
-[node name="CameraTarget" type="Marker3D" parent="Visual/Anchors" unique_id=555387203]
+[node name="CameraTarget" type="Marker3D" parent="Visual/Anchors" unique_id=1198328581]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 6.24, 0)
 
-[node name="LockOnCenter" type="Marker3D" parent="Visual/Anchors" unique_id=783873515]
+[node name="LockOnCenter" type="Marker3D" parent="Visual/Anchors" unique_id=1330872531]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 4.48, 0)
 
-[node name="GroundFX" type="Marker3D" parent="Visual/Anchors" unique_id=1194728100]
+[node name="GroundFX" type="Marker3D" parent="Visual/Anchors" unique_id=210965468]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.05, 0)
 
-[node name="StateMachine" type="Node" parent="." unique_id=1967639629]
+[node name="StateMachine" type="Node" parent="." unique_id=568670320]
 script = ExtResource("4_be563")
 
-[node name="Idle" type="Node" parent="StateMachine" unique_id=751174369]
+[node name="Idle" type="Node" parent="StateMachine" unique_id=342521162]
 script = ExtResource("5_eewcf")
 
-[node name="Walk" type="Node" parent="StateMachine" unique_id=1470660337]
+[node name="Walk" type="Node" parent="StateMachine" unique_id=1820483183]
 script = ExtResource("6_e4k4j")
 
-[node name="Airborne" type="Node" parent="StateMachine" unique_id=983173044]
+[node name="Airborne" type="Node" parent="StateMachine" unique_id=1471737502]
 script = ExtResource("7_j1w2v")
 
-[node name="QuickBoost" type="Node" parent="StateMachine" unique_id=1087908923]
+[node name="QuickBoost" type="Node" parent="StateMachine" unique_id=135433068]
 script = ExtResource("8_fjh44")
 
-[node name="Transform" type="Node" parent="StateMachine" unique_id=847578131]
+[node name="Transform" type="Node" parent="StateMachine" unique_id=823542785]
 script = ExtResource("9_f30mg")
 
-[node name="FlightMode" type="Node" parent="StateMachine" unique_id=1533771205]
+[node name="FlightMode" type="Node" parent="StateMachine" unique_id=1476440682]
 script = ExtResource("10_dhx7p")
 
-[node name="Stagger" type="Node" parent="StateMachine" unique_id=968125442]
+[node name="Stagger" type="Node" parent="StateMachine" unique_id=1121230210]
 script = ExtResource("11_r47u6")
 
-[node name="MeleeAttack" type="Node" parent="StateMachine" unique_id=1810620989]
+[node name="MeleeAttack" type="Node" parent="StateMachine" unique_id=898931075]
 script = ExtResource("12_gu2f1")
 
-[node name="FullBurst" type="Node" parent="StateMachine" unique_id=1478774021]
+[node name="FullBurst" type="Node" parent="StateMachine" unique_id=746959257]
 script = ExtResource("13_pec05")
 
-[node name="VehicleMode" type="Node" parent="StateMachine" unique_id=870537474]
+[node name="VehicleMode" type="Node" parent="StateMachine" unique_id=1477051334]
 script = ExtResource("14_hakic")
 
-[node name="WeaponSystem" type="Node3D" parent="." unique_id=511353525]
+[node name="WeaponSystem" type="Node3D" parent="." unique_id=749467007]
 script = ExtResource("15_ffb8c")
 
-[node name="MeleeSystem" type="Node3D" parent="." unique_id=37187622]
+[node name="MeleeSystem" type="Node3D" parent="." unique_id=1646088856]
 script = ExtResource("16_y6c6y")
 
-[node name="VehicleAbility" type="Node3D" parent="." unique_id=2111759752]
+[node name="VehicleAbility" type="Node3D" parent="." unique_id=38031557]
 script = ExtResource("17_wmql7")
 
-[node name="Upgrades" type="Node" parent="." unique_id=1000879501]
+[node name="Upgrades" type="Node" parent="." unique_id=1112184472]
 script = ExtResource("18_f016b")
 
-[node name="Build" type="Node" parent="." unique_id=170049732]
+[node name="Build" type="Node" parent="." unique_id=832295164]
 script = ExtResource("19_qfl7f")
 
-[node name="CameraRig" type="Node3D" parent="." unique_id=286831748]
+[node name="CameraRig" type="Node3D" parent="." unique_id=174184059]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 6.2, 0)
 script = ExtResource("20_kxqim")
 
-[node name="Pitch" type="Node3D" parent="CameraRig" unique_id=1510711868]
+[node name="Pitch" type="Node3D" parent="CameraRig" unique_id=1023508851]
 transform = Transform3D(1, 0, 0, 0, 0.9702957, 0.2419219, 0, -0.2419219, 0.9702957, 0, 0, 0)
 
-[node name="SpringArm3D" type="SpringArm3D" parent="CameraRig/Pitch" unique_id=61465712]
+[node name="SpringArm3D" type="SpringArm3D" parent="CameraRig/Pitch" unique_id=895444713]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 2.4, 0, 0)
 shape = SubResource("SphereShape3D_xf5qe")
 spring_length = 18.0
 margin = 0.4
 
-[node name="Camera3D" type="Camera3D" parent="CameraRig/Pitch/SpringArm3D" unique_id=1868433173]
+[node name="Camera3D" type="Camera3D" parent="CameraRig/Pitch/SpringArm3D" unique_id=1545110705]
 current = true
 fov = 70.0
 near = 0.1
 far = 1200.0
 
-[node name="Audio" type="Node3D" parent="." unique_id=1278806159]
+[node name="Audio" type="Node3D" parent="." unique_id=143982459]
 
-[node name="SFX_Footstep" type="AudioStreamPlayer3D" parent="Audio" unique_id=899721460]
+[node name="SFX_Footstep" type="AudioStreamPlayer3D" parent="Audio" unique_id=1502392034]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.3, 0)
 stream = ExtResource("21_6ec83")
 unit_size = 14.0
 max_distance = 260.0
 
-[node name="SFX_Landing" type="AudioStreamPlayer3D" parent="Audio" unique_id=104633812]
+[node name="SFX_Landing" type="AudioStreamPlayer3D" parent="Audio" unique_id=1023269172]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.3, 0)
 stream = ExtResource("22_4pfvf")
 unit_size = 14.0
 max_distance = 260.0
 
-[node name="SFX_ThrusterLoop" type="AudioStreamPlayer3D" parent="Audio" unique_id=124623249]
+[node name="SFX_ThrusterLoop" type="AudioStreamPlayer3D" parent="Audio" unique_id=1447021381]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 5, 1.6)
 stream = ExtResource("23_7osd3")
 unit_size = 14.0
 max_distance = 260.0
 
-[node name="SFX_QuickBoost" type="AudioStreamPlayer3D" parent="Audio" unique_id=973019994]
+[node name="SFX_QuickBoost" type="AudioStreamPlayer3D" parent="Audio" unique_id=53200990]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 5, 1.6)
 stream = ExtResource("24_f6dks")
 unit_size = 14.0
 max_distance = 260.0
 max_polyphony = 3
 
-[node name="SFX_Transform" type="AudioStreamPlayer3D" parent="Audio" unique_id=737485433]
+[node name="SFX_Transform" type="AudioStreamPlayer3D" parent="Audio" unique_id=2139453285]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 5, 0)
 stream = ExtResource("25_k0ml8")
 unit_size = 14.0
 max_distance = 260.0
 
-[node name="SFX_ImpactMetal" type="AudioStreamPlayer3D" parent="Audio" unique_id=786708331]
+[node name="SFX_ImpactMetal" type="AudioStreamPlayer3D" parent="Audio" unique_id=344066554]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 5, 0)
 stream = ExtResource("26_wqpko")
 unit_size = 14.0
 max_distance = 260.0
 max_polyphony = 4
 
-[node name="SFX_FirePrimary" type="AudioStreamPlayer3D" parent="Audio" unique_id=634576395]
+[node name="SFX_FirePrimary" type="AudioStreamPlayer3D" parent="Audio" unique_id=961794451]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 5, -1)
 stream = ExtResource("27_gynyr")
 unit_size = 14.0
 max_distance = 260.0
 max_polyphony = 8
 
-[node name="SFX_FireHeavy" type="AudioStreamPlayer3D" parent="Audio" unique_id=1531397392]
+[node name="SFX_FireHeavy" type="AudioStreamPlayer3D" parent="Audio" unique_id=1317500200]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 5, -1)
 stream = ExtResource("28_6nowg")
 unit_size = 14.0
 max_distance = 260.0
 max_polyphony = 2
 
-[node name="SFX_SwordSwing" type="AudioStreamPlayer3D" parent="Audio" unique_id=878040710]
+[node name="SFX_SwordSwing" type="AudioStreamPlayer3D" parent="Audio" unique_id=1336995927]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 5, -1)
 stream = ExtResource("29_mlo15")
 unit_size = 14.0
 max_distance = 260.0
 max_polyphony = 3
 
-[node name="SFX_SwordHit" type="AudioStreamPlayer3D" parent="Audio" unique_id=896271360]
+[node name="SFX_SwordHit" type="AudioStreamPlayer3D" parent="Audio" unique_id=2000132579]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 5, -2)
 stream = ExtResource("30_diyes")
 unit_size = 14.0
 max_distance = 260.0
 max_polyphony = 3
 
-[node name="SFX_Special" type="AudioStreamPlayer3D" parent="Audio" unique_id=2034172052]
+[node name="SFX_Special" type="AudioStreamPlayer3D" parent="Audio" unique_id=609602266]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 5, 0)
 stream = ExtResource("31_abtgd")
 unit_size = 14.0

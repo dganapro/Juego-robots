@@ -222,6 +222,8 @@ func _fire_primary() -> void:
 	heat_changed.emit(heat, overheated)
 	FX.muzzle_flash(muzzle, dir, primary_color, false)
 	_mecha.play_sfx(&"SFX_FirePrimary", 0.08, -4.0)
+	if not _mecha.is_vehicle():
+		_mecha.camera_rig.impulse(Vector3(0.0, 0.0, 0.07))  # micro-retroceso de la ráfaga
 	_mecha.notify_fire(false)
 	fired.emit(false)
 
@@ -238,6 +240,9 @@ func _fire_secondary() -> void:
 	_mecha.play_sfx(&"SFX_FireHeavy", 0.05)
 	_mecha.notify_fire(true)
 	_mecha.camera_rig.add_trauma(0.2)
+	# Retroceso del cañón: la cámara cede hacia atrás y abre un poco (peso del disparo).
+	_mecha.camera_rig.impulse(Vector3(0.0, 0.12, 0.55))
+	_mecha.camera_rig.fov_kick(1.5)
 	if _mecha.mode == MechaController.Mode.ROBOT:
 		_mecha.velocity -= Vector3(dir.x, 0.0, dir.z).normalized() * secondary_recoil
 	secondary_changed.emit(0.0)

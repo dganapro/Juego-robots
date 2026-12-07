@@ -138,6 +138,9 @@ func is_broken() -> bool:
 func break_ratio() -> float:
 	return clampf(_break / maxf(data.break_gauge, 1.0), 0.0, 1.0)
 
+## Desde esta fracción de la barra de ruptura el zombi avisa que está por romperse.
+const NEAR_BREAK: float = 0.7
+
 func get_aim_point() -> Vector3:
 	return global_position + Vector3.UP * data.height * 0.62 * _scale_var
 
@@ -454,6 +457,10 @@ func _update_flash(delta: float) -> void:
 			# Roto: pulso naranja sobre todo el cuerpo (se lee a distancia en la horda).
 			_set_overlay(true)
 			_flash_mat.albedo_color = Color(1.0, 0.45, 0.1, 0.18 + 0.14 * sin(_state_t * 14.0))
+		elif break_ratio() >= NEAR_BREAK and not dying:
+			# A punto de romperse: parpadeo blanco-cálido corto (invita a rematar).
+			_set_overlay(true)
+			_flash_mat.albedo_color = Color(1.0, 0.85, 0.55, 0.06 + 0.1 * maxf(sin(_state_t * 22.0), 0.0))
 		elif _meshes[0].material_overlay != null:
 			_set_overlay(false)
 		return
@@ -768,7 +775,7 @@ func _skin_material() -> Material:
 	m.set_shader_parameter(&"flesh", data.color_flesh)
 	m.set_shader_parameter(&"glow", data.color_glow)
 	m.set_shader_parameter(&"flesh_amount", 0.45 if data.role == ZombieData.Role.SPITTER else 0.28)
-	m.set_shader_parameter(&"rim_amount", {ZombieData.Role.RUNNER: 0.22, ZombieData.Role.SPITTER: 0.5, ZombieData.Role.BRUTE: 0.6}[data.role])
+	m.set_shader_parameter(&"rim_amount", {ZombieData.Role.RUNNER: 0.4, ZombieData.Role.SPITTER: 0.6, ZombieData.Role.BRUTE: 0.7}[data.role])
 	_skin_cache[data.id] = m
 	return m
 

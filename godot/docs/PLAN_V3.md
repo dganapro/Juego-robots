@@ -298,3 +298,31 @@ Peso: 0 texturas y 0 luces nuevas. El IGNIS-01 es procedural con materiales comp
 | Si tocas… | Revisa |
 |---|---|
 | Métricas / pausa | «Métricas: …», «Pausa…» |
+
+## Vertical slice · Etapa 2 — Pulido del GV-3 (golpes, cámara y lectura)
+
+Sin chasis, modos ni sistemas nuevos. Sin luces dinámicas nuevas; el `.pck` solo cambia por código y por el `.glb` de muestra de la mochila. Firmas, capas, señales, pools y `EnemyRegistry` quedan iguales.
+
+| Archivo | Qué corrige |
+|---|---|
+| `scripts/combat/MeleeSystem.gd` | Tabla `FEEL` por tipo de golpe (hit-stop, sacudida, empujón y FOV): el ligero casi no sacude; remate y cargado congelan más y acercan la cámara; el lanzador la eleva. La estela se interpola en arco (≤ 14° entre muestras) y se dibuja solo en la mitad exterior de la hoja: el corte cargado ya no forma un plano/disco que tape al GV-3. |
+| `scripts/mecha/states/MeleeAttack.gd` | El ligero en el último golpe reinicia el combo a media recuperación. Una segunda pulsación durante un golpe pasa al siguiente en vez de perderse. Un aéreo que toca suelo devuelve el control sin recuperación. |
+| `autoloads/GameFeelManager.gd` | Tope de 0,16 s por hit-stop y presupuesto de 0,38 s por segundo: una ráfaga de golpes en la horda ya no traba el juego. |
+| `scripts/camera/CameraRig.gd` | Colisión propia con barrido esférico (r 0,7 m) en vez del rayo del SpringArm. El hombro se recoge contra muros laterales; la retracción es inmediata y la vuelta suave. Con la cámara encajonada se recorta la sacudida y el FOV (`obstruction`). |
+| `scripts/combat/WeaponSystem.gd` | Retroceso de cámara en el cañón y micro-retroceso en la ráfaga (solo en robot). |
+| `scripts/mecha/MechaController.gd`, `scripts/mecha/chassis/ChassisBuilder.gd` | Llamas de la mochila con ancho proporcional al empuje y emisión 3,2 (antes eran discos blancos con poco empuje). Toberas con material `joint`, sin costuras de energía. |
+| `tools/make_sample_models.gd` → `art/models/gv3/backpack.glb` | Boca de tobera oscura con núcleo pequeño (antes, dos discos `glow` de 0,3 m). |
+| `tools/ArenaBuilder.gd` | Niebla de altura a la mitad (lavaba a los zombis). Franja de peligro en el borde superior de las coberturas bajas y zócalo oscuro al pie de las altas: 2 MultiMesh, sin colisión ni luces. |
+| `art/zombie/zombie_skin.gdshader`, `scripts/zombies/Zombie.gd`, `tools/DataBuilder.gd` | Contorno fresnel emisivo por tipo, pieles más frías u oscuras que el entorno cálido, y parpadeo de aviso al 70 % de la barra de ruptura. |
+| `scripts/build/PartPickup.gd` | Columna de botín más gruesa y con pulso; se apaga al imantarse. |
+| `scripts/ui/HUD.gd` | Con un combo vivo, la ayuda y el feed de botín bajan a segundo plano. El texto de bonificación de BREAK es más grande. |
+| `scripts/ui/TouchControls.gd` | Botones secundarios atenuados y BURST listo con pulso. Las nuevas `layout_for()` y `overlapping_buttons()` permiten verificar el diseño en varias resoluciones. |
+
+**Pruebas:** 36 → 42 («Golpes: perfil…», «Hit-stop: tope…», «Combo: el ligero…», «Cámara: contra un edificio…», «Estela…», «Lectura…»).
+
+**Cómo probar en `Main.tscn` (F6):**
+- Combo: machaca el ligero; el combo de 3 debe reiniciarse sin cortes.
+- Golpes: compara un ligero, un pesado (G) y un cargado (mantén G). Cada uno debe congelar y sacudir distinto.
+- Cámara: pégate de espaldas a un edificio y gira. La cámara no entra en el muro y vuelve suave al salir.
+- Arena: los bordes de cobertura llevan franja amarilla. Los zombis a punto de romperse parpadean.
+- Pruebas: `res://tests/TestRunner.tscn` (F6) debe terminar con «Fallos: 0 de 42».

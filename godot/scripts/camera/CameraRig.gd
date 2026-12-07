@@ -37,6 +37,16 @@ extends Node3D
 ## Alcance de los impactos con atenuación (explosiones lejanas sacuden menos).
 @export var trauma_falloff_distance: float = 140.0
 
+@export_group("Colisión")
+## Radio del barrido esférico de la cámara (más grande que un rayo: no roza aristas).
+@export var probe_radius: float = 0.7
+## Distancia mínima al objetivo cuando un muro empuja la cámara.
+@export var min_distance: float = 1.2
+## Velocidad de vuelta a la distancia libre (la retracción es inmediata).
+@export var return_sharpness: float = 3.0
+## Sacudida y golpes de FOV con la cámara encajonada (0 = igual, 1 = nada).
+@export_range(0.0, 1.0) var obstructed_shake_cut: float = 0.45
+
 @export_group("Fijación")
 @export var lock_assist_speed: float = 3.5
 
@@ -63,6 +73,16 @@ var _base_pad_sens: float = 3.0
 var _imp_pos: Vector3 = Vector3.ZERO
 var _imp_vel: Vector3 = Vector3.ZERO
 var _dynamic_fov: float = 70.0
+# Colisión propia: el SpringArm3D solo coloca la cámara a la longitud calculada aquí.
+var _cam_mask: int = 1
+var _probe: SphereShape3D = SphereShape3D.new()
+var _probe_q: PhysicsShapeQueryParameters3D = PhysicsShapeQueryParameters3D.new()
+var _ray_q: PhysicsRayQueryParameters3D = PhysicsRayQueryParameters3D.new()
+var _desired_len: float = 16.0
+var _cur_len: float = 16.0
+var _cur_shoulder: float = 2.4
+## 0 = cámara libre · 1 = totalmente encajonada (para sacudida, HUD y pruebas).
+var obstruction: float = 0.0
 
 func _ready() -> void:
 	_body = get_parent() as CharacterBody3D
@@ -77,6 +97,20 @@ func _ready() -> void:
 	spring.position.x = shoulder_offset
 	spring.spring_length = base_spring_length
 	spring.add_excluded_object(_body.get_rid())
+	# El SpringArm3D usaba un rayo con margen fijo: rozaba aristas, saltaba al salir
+	# de un muro y el hombro podía quedar DENTRO de un edificio. Ahora la colisión
+	# la resuelve _resolve_collision() y el brazo solo aplica la longitud.
+	_cam_mask = spring.collision_mask if spring.collision_mask != 0 else CollisionLayers.CAMERA_MASK
+	spring.collision_mask = 0
+	_probe.radius = probe_radius
+	_probe_q.shape = _probe
+	_probe_q.collision_mask = _cam_mask
+	_probe_q.exclude = [_body.get_rid()]
+	_ray_q.collision_mask = _cam_mask
+	_ray_q.exclude = [_body.get_rid()]
+	_desired_len = base_spring_length
+	_cur_len = base_spring_length
+	_cur_shoulder = shoulder_offset
 	camera.fov = base_fov
 	_dynamic_fov = base_fov
 	_noise.noise_type = FastNoiseLite.TYPE_SIMPLEX
@@ -158,7 +192,8 @@ func _process(delta: float) -> void:
 	var speed: float = _body.velocity.length()
 	var s: float = clampf(speed / speed_for_max_effect, 0.0, 1.0)
 	var dyn_k: float = 1.0 - exp(-dynamic_sharpness * real_dt)
-	spring.spring_length = lerpf(spring.spring_length, base_spring_length + speed_spring_bonus * s, dyn_k)
+	_desired_len = lerpf(_desired_len, base_spring_length + speed_spring_bonus * s, dyn_k)
+	_resolve_collision(real_dt)
 	_fov_kick = lerpf(_fov_kick, 0.0, 1.0 - exp(-7.0 * real_dt))
 	_dynamic_fov = lerpf(_dynamic_fov, base_fov + speed_fov_bonus * s, dyn_k)
 	camera.fov = clampf(_dynamic_fov + _fov_kick, 40.0, 110.0)
@@ -174,6 +209,47 @@ func _process(delta: float) -> void:
 		max_a * shake * 0.6 * _noise.get_noise_2d(_noise_t, 200.0))
 	camera.h_offset = max_shake_offset * shake * _noise.get_noise_2d(_noise_t, 300.0)
 	camera.v_offset = max_shake_offset * shake * _noise.get_noise_2d(_noise_t, 400.0)
+
+## Colisión de cámara: 1) el hombro se recoge si hay un muro a ese lado;
+## 2) barrido esférico hacia atrás: se retrae al instante y vuelve suave.
+func _resolve_collision(real_dt: float) -> void:
+	var space: PhysicsDirectSpaceState3D = get_world_3d().direct_space_state
+	var pivot: Vector3 = pitch_node.global_position
+	var side: Vector3 = pitch_node.global_basis.x.normalized()
+	# Hombro
+	var want_sh: float = shoulder_offset
+	_ray_q.from = pivot
+	_ray_q.to = pivot + side * (shoulder_offset + probe_radius)
+	var hit: Dictionary = space.intersect_ray(_ray_q)
+	if not hit.is_empty():
+		want_sh = maxf(pivot.distance_to(hit.position) - probe_radius, 0.0)
+	_cur_shoulder = want_sh if want_sh < _cur_shoulder else lerpf(_cur_shoulder, want_sh, 1.0 - exp(-return_sharpness * real_dt))
+	spring.position.x = _cur_shoulder
+	# Brazo
+	var origin: Vector3 = pivot + side * _cur_shoulder
+	var back: Vector3 = spring.global_basis.z.normalized()
+	var free_len: float = probe_length(space, origin, back, _desired_len)
+	if free_len < _cur_len:
+		_cur_len = free_len
+	else:
+		_cur_len = lerpf(_cur_len, free_len, 1.0 - exp(-return_sharpness * real_dt))
+	_cur_len = maxf(_cur_len, minf(min_distance, free_len))
+	spring.spring_length = maxf(_cur_len, 0.3)
+	obstruction = clampf(1.0 - _cur_len / maxf(_desired_len, 0.01), 0.0, 1.0)
+
+## Distancia libre desde origin en dir hasta max_len (barrido de esfera).
+func probe_length(space: PhysicsDirectSpaceState3D, origin: Vector3, dir: Vector3, max_len: float) -> float:
+	_probe.radius = probe_radius
+	_probe_q.transform = Transform3D(Basis.IDENTITY, origin)
+	_probe_q.motion = dir * max_len
+	var r: PackedFloat32Array = space.cast_motion(_probe_q)
+	if r.is_empty():
+		return max_len
+	return max_len * r[0]
+
+## Distancia real de la cámara al pivote (pruebas).
+func current_distance() -> float:
+	return _cur_len
 
 ## Giro de cámara desde controles táctiles (radianes).
 func apply_look_delta(delta: Vector2) -> void:
@@ -197,12 +273,15 @@ func retarget() -> void:
 		_target = t
 
 func add_trauma(amount: float) -> void:
+	# Encajonada contra un muro la sacudida marea más: se recorta.
+	amount *= 1.0 - obstruction * obstructed_shake_cut
 	# Rendimientos decrecientes: en hordas grandes muchos impactos no saturan la sacudida.
 	trauma = clampf(trauma + amount * (1.0 - trauma * 0.5), 0.0, 1.0)
 
 ## Golpe de FOV instantáneo (quick boost, disparo pesado).
 func fov_kick(degrees: float) -> void:
 	# Tope ±12° para que remates + boost + Full Burst seguidos no deformen la vista.
+	degrees *= 1.0 - obstruction * obstructed_shake_cut
 	_fov_kick = clampf(_fov_kick + degrees, -12.0, 12.0)
 
 ## Base horizontal de la cámara: para mover al GV-3 relativo a donde se mira.

@@ -26,6 +26,8 @@ var _completed: bool = false
 var _melee: MeleeSystem
 var _queued_next: bool = false
 var _queued_heavy: bool = false
+## Segunda pulsación de ligero durante el mismo golpe: pasa al siguiente (no se pierde).
+var _queued_extra: bool = false
 # Carga
 var _charging: bool = false
 var _charge_t: float = 0.0
@@ -37,6 +39,8 @@ var _plunge_landed: bool = false
 var _erupted: bool = false
 
 const QUICK_RELEASE: float = 0.18
+## Fracción de la recuperación del último ligero tras la que el combo se reinicia.
+const RELOOP_RECOVERY: float = 0.5
 const MAX_CHARGE_HOLD: float = 1.35
 
 func enter(data: Dictionary) -> void:
@@ -45,8 +49,9 @@ func enter(data: Dictionary) -> void:
 	_kind = StringName(data.get("kind", &"special" if _special else &"combo"))
 	_special = _kind == &"special"
 	_index = int(data.get("step", 0))
-	_queued_next = false
+	_queued_next = bool(data.get("queued", false))
 	_queued_heavy = false
+	_queued_extra = false
 	_completed = false
 	_plunge_landed = false
 	_erupted = false
@@ -149,6 +154,8 @@ func physics_update(delta: float) -> void:
 	# --- Encadenar (la intención se guarda y se ejecuta al terminar "activo") ---
 	if not _special and (_label != "plunge" or _plunge_landed):
 		if mecha.consume_input(InputSetup.MELEE):
+			if _queued_next:
+				_queued_extra = true
 			_queued_next = true
 		if mecha.consume_input(InputSetup.HEAVY):
 			_queued_heavy = true
@@ -163,14 +170,28 @@ func physics_update(delta: float) -> void:
 		if _queued_next:
 			if _label == "combo" and _index + 1 < _melee.data.combo.size():
 				_completed = true
-				go(&"MeleeAttack", {"kind": &"combo", "step": _index + 1})
+				go(&"MeleeAttack", {"kind": &"combo", "step": _index + 1, "queued": _queued_extra})
 				return
 			if (_label == "aerial" or _label == "launcher") and not mecha.is_on_floor() and not _melee.data.aerial_combo.is_empty():
 				var next: int = _index + 1 if _label == "aerial" else 0
 				if next < _melee.data.aerial_combo.size():
 					_completed = true
-					go(&"MeleeAttack", {"kind": &"aerial", "step": next})
+					go(&"MeleeAttack", {"kind": &"aerial", "step": next, "queued": _queued_extra})
 					return
+
+	# --- Último ligero del combo: el ligero en cola reinicia la cadena a media
+	# recuperación (antes se perdía la pulsación y quedaba un tiempo muerto) ---
+	if not _special and _queued_next and _label == "combo" and _index + 1 >= _melee.data.combo.size() \
+			and t >= _step.startup + _step.active + _step.recovery * RELOOP_RECOVERY and mecha.is_on_floor():
+		_completed = false
+		go(&"MeleeAttack", {"kind": &"combo", "step": 0})
+		return
+
+	# --- Aéreo que toca suelo: aterriza y devuelve el control (sin recuperación en el aire) ---
+	if _label == "aerial" and mecha.is_on_floor() and t >= _step.startup + _step.active:
+		_completed = true
+		go(neutral_state())
+		return
 
 	# --- Tras un pesado: ligero reinicia el combo sin esperar toda la recuperación ---
 	if not _special and _queued_next and (_label == "heavy" or _label == "finisher" or _label == "charged" or (_label == "plunge" and _plunge_landed)) \

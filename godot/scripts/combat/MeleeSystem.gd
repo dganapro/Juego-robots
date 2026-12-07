@@ -59,6 +59,15 @@ var _query: PhysicsShapeQueryParameters3D = PhysicsShapeQueryParameters3D.new()
 var _results: Array[Dictionary] = []
 
 const TRAIL_SEGMENTS: int = 16
+## Con interpolación angular la estela admite más segmentos (giros rápidos).
+const TRAIL_MAX_POINTS: int = 28
+## Ángulo máximo entre muestras de la estela: en giros a 60+ FPS el corte cargado
+## avanzaba ~70° por frame y la tira se dibujaba como un plano cuadrado.
+const TRAIL_MAX_STEP_DEG: float = 14.0
+## Desde qué fracción de la hoja empieza la estela (0 = desde la empuñadura).
+const TRAIL_INNER: float = 0.45
+## Último hit-stop aplicado por un golpe (lectura de pruebas y depuración).
+var last_hitstop: float = 0.0
 
 func _ready() -> void:
 	_mecha = get_parent() as MechaController
@@ -324,16 +333,35 @@ func _apply_hit(body: Node3D, step: MeleeStep, dir: Vector3) -> void:
 		_contact_this_swing = true
 		_mecha.play_sfx(&"SFX_SwordHit", 0.08, 0.0, 1.0 + minf(_chain_hits, 30) * 0.006)
 		# Contundencia creciente: el hit-stop y la sacudida suben con la cadena de golpes
-		# (tope +35 %) y con los golpes con nombre (lanzador, remate, cargado).
-		var big: bool = last_label == "finisher" or last_label == "launcher" or last_label == "charged" or last_label == "plunge"
+		# (tope +35 %). Cada tipo de golpe tiene su perfil (FEEL): el ligero casi no
+		# sacude, el remate/cargado congela más y acerca la cámara, el lanzador la eleva.
+		var f: Dictionary = feel_for(last_label)
 		var chain_k: float = 1.0 + minf(float(_chain_hits) * 0.012, 0.35)
-		GameFeelManager.hit_stop(step.hitstop * chain_k * (1.25 if big else 1.0))
-		_mecha.camera_rig.add_trauma(step.trauma * chain_k)
-		# Empujón de cámara en la dirección del golpe: el impacto "se siente" hacia el blanco.
+		last_hitstop = step.hitstop * float(f.hitstop) * chain_k
+		GameFeelManager.hit_stop(last_hitstop)
+		_mecha.camera_rig.add_trauma(step.trauma * float(f.trauma) * chain_k)
+		# Empujón de cámara hacia el golpe (lateral según la dirección del blanco).
 		var local_dir: Vector3 = _mecha.camera_rig.global_basis.inverse() * dir
-		_mecha.camera_rig.impulse(Vector3(local_dir.x * 0.35, (0.5 if last_label == "launcher" else -0.25) * (1.0 if step.heavy else 0.4), 0.0))
-		if big:
-			_mecha.camera_rig.fov_kick(-4.0 if last_label != "launcher" else 3.0)
+		var push_k: float = 1.0 if step.heavy else 0.45
+		_mecha.camera_rig.impulse(Vector3(local_dir.x * float(f.side), float(f.up), float(f.fwd)) * push_k)
+		if float(f.fov) != 0.0:
+			_mecha.camera_rig.fov_kick(float(f.fov))
+
+## Perfil de sensación por tipo de golpe (multiplicadores sobre el MeleeStep).
+## hitstop/trauma: × los del paso · side/up/fwd: empujón de cámara · fov: golpe de FOV.
+const FEEL: Dictionary = {
+	"combo":    {"hitstop": 1.0,  "trauma": 0.55, "side": 0.30, "up": -0.12, "fwd": 0.0,   "fov": 0.0},
+	"aerial":   {"hitstop": 0.8,  "trauma": 0.5,  "side": 0.25, "up": 0.10,  "fwd": 0.0,   "fov": 0.0},
+	"heavy":    {"hitstop": 1.15, "trauma": 1.0,  "side": 0.40, "up": -0.30, "fwd": -0.25, "fov": -2.0},
+	"launcher": {"hitstop": 1.1,  "trauma": 0.85, "side": 0.15, "up": 0.65,  "fwd": 0.0,   "fov": 3.0},
+	"finisher": {"hitstop": 1.4,  "trauma": 1.2,  "side": 0.45, "up": -0.35, "fwd": -0.6,  "fov": -4.5},
+	"charged":  {"hitstop": 1.45, "trauma": 1.25, "side": 0.20, "up": -0.40, "fwd": -0.7,  "fov": -5.0},
+	"plunge":   {"hitstop": 1.25, "trauma": 1.2,  "side": 0.0,  "up": -0.70, "fwd": 0.0,   "fov": -3.0},
+	"special":  {"hitstop": 1.0,  "trauma": 1.0,  "side": 0.30, "up": -0.20, "fwd": -0.3,  "fov": -2.0},
+}
+
+static func feel_for(label: String) -> Dictionary:
+	return FEEL.get(label, FEEL["special"])
 
 # =====================================================================
 # Especiales
@@ -484,9 +512,7 @@ func _update_trail() -> void:
 		_trail_mesh.clear_surfaces()
 		return
 	if _trail_active and _blade_root.visible:
-		_trail_points.append(PackedVector3Array([_blade_root.global_position, _blade_tip.global_position]))
-		if _trail_points.size() > TRAIL_SEGMENTS:
-			_trail_points.pop_front()
+		push_trail_sample(_blade_root.global_position, _blade_tip.global_position, _mecha.global_position)
 	elif not _trail_points.is_empty():
 		_trail_points.pop_front()
 	_trail_mesh.clear_surfaces()
@@ -496,12 +522,44 @@ func _update_trail() -> void:
 	var n: int = _trail_points.size()
 	for i: int in n:
 		var a: float = float(i) / float(n - 1)
-		var col := Color(_trail_color, a * 0.75)
-		_trail_mesh.surface_set_color(Color(col, a * 0.15))
-		_trail_mesh.surface_add_vertex(_trail_points[i][0])
+		var col := Color(_trail_color, a * 0.6)
+		_trail_mesh.surface_set_color(Color(col, 0.0))
+		# Banda en la mitad exterior de la hoja: en los giros (cargado, especiales) la
+		# tira completa formaba un disco translúcido que tapaba al GV-3.
+		_trail_mesh.surface_add_vertex(_trail_points[i][0].lerp(_trail_points[i][1], TRAIL_INNER))
 		_trail_mesh.surface_set_color(col)
 		_trail_mesh.surface_add_vertex(_trail_points[i][1])
 	_trail_mesh.surface_end()
+
+## Añade una muestra a la estela. Si la punta giró mucho alrededor del mecha desde la
+## muestra anterior, intercala muestras rotadas sobre el eje vertical (arco, no cuerda).
+func push_trail_sample(base: Vector3, tip: Vector3, center: Vector3) -> void:
+	if not _trail_points.is_empty():
+		var prev: PackedVector3Array = _trail_points[_trail_points.size() - 1]
+		var v0 := Vector2(prev[1].x - center.x, prev[1].z - center.z)
+		var v1 := Vector2(tip.x - center.x, tip.z - center.z)
+		if v0.length() > 0.5 and v1.length() > 0.5:
+			var ang: float = v0.angle_to(v1)
+			var steps: int = mini(int(absf(ang) / deg_to_rad(TRAIL_MAX_STEP_DEG)), 10)
+			for i: int in range(1, steps + 1):
+				var k: float = float(i) / float(steps + 1)
+				var rot := Basis(Vector3.UP, -ang * k)
+				var b: Vector3 = center + rot * (prev[0] - center)
+				var t: Vector3 = center + rot * (prev[1] - center)
+				b.y = lerpf(prev[0].y, base.y, k)
+				t.y = lerpf(prev[1].y, tip.y, k)
+				_trail_points.append(PackedVector3Array([b, t]))
+	_trail_points.append(PackedVector3Array([base, tip]))
+	var cap: int = TRAIL_MAX_POINTS if _trail_points.size() > TRAIL_SEGMENTS else TRAIL_SEGMENTS
+	while _trail_points.size() > cap:
+		_trail_points.pop_front()
+
+## Copia de la estela actual (pruebas).
+func trail_points() -> Array[PackedVector3Array]:
+	return _trail_points.duplicate()
+
+func clear_trail() -> void:
+	_trail_points.clear()
 
 func _default_data() -> MeleeData:
 	var d := MeleeData.new()

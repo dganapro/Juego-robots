@@ -45,7 +45,10 @@ void fragment() {
 	ALBEDO = col;
 	ROUGHNESS = mix(0.85, 0.3, wet);
 	SPECULAR = mix(0.3, 0.7, wet);
-	EMISSION = glow * vein * glow_strength * pulse;
+	// Contorno emisivo barato (fresnel) teñido por tipo: separa la silueta del
+	// asfalto y de los muros beige con la niebla de altura, sin luces ni pasadas extra.
+	float fres = pow(1.0 - clamp(dot(NORMAL, VIEW), 0.0, 1.0), 3.0);
+	EMISSION = glow * vein * glow_strength * pulse + glow * fres * rim_amount * 0.35;
 	RIM = rim_amount;
 	RIM_TINT = 0.85;
 }

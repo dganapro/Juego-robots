@@ -74,7 +74,9 @@ func _apply_mobile_settings() -> void:
 # Diseño de botones (se recalcula con el tamaño de pantalla)
 # =====================================================================
 func _layout() -> void:
-	var s: Vector2 = get_viewport().get_visible_rect().size
+	layout_for(get_viewport().get_visible_rect().size)
+
+func layout_for(s: Vector2) -> void:
 	var W: float = s.x
 	var H: float = s.y
 	var k: float = clampf(H / 1080.0, 0.6, 1.4) * 1.15
@@ -119,6 +121,23 @@ func _hangar_available() -> bool:
 	if hud == null or hud.director == null:
 		return false
 	return hud.director.phase == WaveDirector.Phase.INTERMISSION and not hud.is_picker_open()
+
+## Opacidad base por prioridad (1 = acción de combate, 0.6 = secundaria).
+const SECONDARY_BUTTONS: Array[StringName] = [&"lock", &"pause", &"descend", &"hangar"]
+static func button_emphasis(id: StringName) -> float:
+	return 0.6 if SECONDARY_BUTTONS.has(id) else 1.0
+
+## Pares de botones visibles que se solapan (pruebas de diseño en varias resoluciones).
+func overlapping_buttons(include_hidden: bool = false) -> Array:
+	var out: Array = []
+	var vis: Array = _buttons.filter(func(b: Dictionary) -> bool: return include_hidden or _button_visible(b))
+	for i: int in vis.size():
+		for j: int in range(i + 1, vis.size()):
+			var a: Dictionary = vis[i]
+			var c: Dictionary = vis[j]
+			if (a.pos as Vector2).distance_to(c.pos) < float(a.r) + float(c.r) - 1.0:
+				out.append([a.id, c.id])
+	return out
 
 func _button_visible(b: Dictionary) -> bool:
 	return not b.has("when") or (b.when as Callable).call()
@@ -272,8 +291,14 @@ func _on_draw() -> void:
 			col = Color(1.0, 0.62, 0.24)
 		elif b.id == &"melee" or b.id == &"special":
 			col = Color(0.45, 1.0, 0.6)
-		ci.draw_circle(b.pos, b.r, Color(0.02, 0.06, 0.09, 0.55 if not pressed else 0.8))
-		ci.draw_arc(b.pos, b.r, 0.0, TAU, 40, Color(col, 0.9 if pressed else 0.6), 4.0 if pressed else 2.5, true)
+		# Jerarquía: los secundarios (fijar, pausa, bajar, hangar) quedan atenuados; BURST
+		# listo late para que se vea sin buscarlo.
+		var dim: float = 1.0 if pressed else button_emphasis(b.id)
+		if b.id == &"burst" and not pressed:
+			col = Color(1.0, 0.85, 0.3)
+			ci.draw_arc(b.pos, b.r + 6.0 + 4.0 * sin(Time.get_ticks_msec() * 0.008), 0.0, TAU, 40, Color(col, 0.5), 3.0, true)
+		ci.draw_circle(b.pos, b.r, Color(0.02, 0.06, 0.09, (0.55 if not pressed else 0.8) * dim))
+		ci.draw_arc(b.pos, b.r, 0.0, TAU, 40, Color(col, (0.9 if pressed else 0.6) * dim), 4.0 if pressed else 2.5, true)
 		if b.id == &"special":
 			var ratio: float = 1.0
 			if mecha.mode == MechaController.Mode.JET:
@@ -284,7 +309,7 @@ func _on_draw() -> void:
 				ratio = 1.0 - melee.special_cooldown / maxf(melee.data.special_cooldown * melee.special_cooldown_mult, 0.01)
 			if ratio < 1.0:
 				ci.draw_arc(b.pos, b.r - 6.0, -PI * 0.5, -PI * 0.5 + TAU * ratio, 40, Color(col, 0.9), 5.0, true)
-		_text(ci, b.pos, b.label, int(clampf(b.r * 0.26, 13.0, 26.0)), Color(col, 0.95 if pressed else 0.8))
+		_text(ci, b.pos, b.label, int(clampf(b.r * 0.26, 13.0, 26.0)), Color(col, (0.95 if pressed else 0.8) * maxf(dim, 0.75)))
 
 func _text(ci: Control, center: Vector2, text: String, size: int, col: Color) -> void:
 	var w: float = _font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, size).x

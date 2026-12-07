@@ -26,5 +26,5 @@ break_aoe_radius = 11.0
 break_aoe_damage = 70.0
 part_drop_chance = 0.3
 core_drop_chance = 0.4
-color_skin = Color(0.4, 0.44, 0.24, 1)
+color_skin = Color(0.36, 0.46, 0.18, 1)
 color_glow = Color(0.6, 1, 0.2, 1)

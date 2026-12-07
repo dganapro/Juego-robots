@@ -62,6 +62,13 @@ func _run() -> void:
 	# --- Vertical slice · Etapa 1: métricas de partida ---
 	await _test_match_stats()
 	await _test_stats_persist()
+	# --- Vertical slice · Etapa 2: pulido del GV-3 ---
+	await _test_hit_feel()
+	await _test_hitstop_budget()
+	await _test_combo_reloop()
+	await _test_camera_wall()
+	await _test_trail_arc()
+	await _test_combat_readability()
 	await _test_stress()
 	await _test_touch_controls()
 
@@ -1366,3 +1373,163 @@ func _test_stats_persist() -> void:
 	st.reset()
 	_check("Métricas: al terminar guarda la última partida (JSON) y la añade al historial una sola vez",
 		ok_last and hist1 == 1 and hist2 == 2 and once, "última %s · historial %d→%d · sin duplicar %s" % [ok_last, hist1, hist2, once])
+
+# =====================================================================
+# Vertical slice · Etapa 2 · Pulido del GV-3 (golpes, cámara, lectura)
+# =====================================================================
+func _test_hit_feel() -> void:
+	var F: Dictionary = MeleeSystem.FEEL
+	var order_ok: bool = float(F.finisher.hitstop) > float(F.heavy.hitstop) and float(F.heavy.hitstop) > float(F.combo.hitstop) \
+		and float(F.charged.hitstop) >= float(F.finisher.hitstop) and float(F.combo.trauma) < float(F.heavy.trauma) \
+		and float(F.launcher.up) > 0.0 and float(F.finisher.fwd) < 0.0 and float(F.combo.fov) == 0.0
+	await _reset_gv3(Vector3(-80.0, 0.0, 95.0))
+	GameFeelManager.reset_hitstop_budget()
+	var melee := _melee()
+	var e := _activate("Enemy_Static", Vector3(-80.0, 0.0, 87.0))
+	e.max_health = 9000.0
+	e.health = 9000.0
+	melee.last_hitstop = 0.0
+	await _tap(IN.MELEE)
+	await _seconds(0.35)
+	var light_hs: float = melee.last_hitstop
+	var light_step: MeleeStep = melee.data.combo[0]
+	await _seconds(0.6)
+	await _reset_gv3(Vector3(-80.0, 0.0, 95.0))
+	GameFeelManager.reset_hitstop_budget()
+	melee.last_hitstop = 0.0
+	Input.action_press(IN.HEAVY)
+	await _seconds(0.08)
+	Input.action_release(IN.HEAVY)   # pesado rápido (sin carga)
+	await _seconds(0.6)
+	var heavy_hs: float = melee.last_hitstop
+	_park(e)
+	var ok_light: bool = light_hs > 0.0 and absf(light_hs - light_step.hitstop * float(F.combo.hitstop)) < light_step.hitstop * 0.4
+	_check("Golpes: perfil de sensación por tipo (remate/cargado > pesado > ligero; lanzador eleva, remate acerca) y el pesado congela más que el ligero",
+		order_ok and ok_light and heavy_hs > light_hs, "orden %s · hit-stop ligero %.3f · pesado %.3f" % [order_ok, light_hs, heavy_hs])
+
+func _test_hitstop_budget() -> void:
+	GameFeelManager.reset_hitstop_budget()
+	var cap_ok: bool = GameFeelManager.budgeted_hitstop(0.5) <= GameFeelManager.max_hitstop + 0.0001
+	for k: int in 12:
+		GameFeelManager.hit_stop(0.12)
+		await get_tree().create_timer(0.05, true, false, true).timeout
+	var used: float = GameFeelManager.hitstop_used()
+	await get_tree().create_timer(0.4, true, false, true).timeout
+	var restored: bool = not GameFeelManager.is_hitstop_active() and is_equal_approx(Engine.time_scale, 1.0)
+	GameFeelManager.reset_hitstop_budget()
+	_check("Hit-stop: tope por golpe y presupuesto por segundo (una ráfaga de golpes no traba el juego) y el tiempo vuelve a 1",
+		cap_ok and used <= GameFeelManager.hitstop_budget + 0.02 and used > 0.1 and restored,
+		"tope %s · congelado en 1 s %.2f (presupuesto %.2f) · restaurado %s" % [cap_ok, used, GameFeelManager.hitstop_budget, restored])
+
+func _test_combo_reloop() -> void:
+	await _reset_gv3(Vector3(-80.0, 0.0, 95.0))
+	GameFeelManager.reset_hitstop_budget()
+	var melee := _melee()
+	var e := _activate("Enemy_Static", Vector3(-80.0, 0.0, 87.0))
+	e.max_health = 9000.0
+	e.health = 9000.0
+	var starts: Array[String] = []
+	var cb := func(label: String) -> void: starts.append(label)
+	melee.attack_started.connect(cb)
+	var n: int = melee.data.combo.size()
+	for k: int in n + 1:
+		await _tap(IN.MELEE)
+		await _seconds(0.16)
+	await _seconds(0.9)
+	melee.attack_started.disconnect(cb)
+	_park(e)
+	var combos: int = starts.count("combo")
+	_check("Combo: el ligero pulsado en el último golpe reinicia la cadena (sin pulsación perdida ni tiempo muerto)",
+		combos >= n + 1, "golpes iniciados %s (combo de %d)" % [starts, n])
+
+func _test_camera_wall() -> void:
+	var rig := gv3.camera_rig
+	var b := main.find_child("High_02", true, false) as StaticBody3D
+	var size: Vector3 = ((b.get_node("Shape") as CollisionShape3D).shape as BoxShape3D).size
+	var c: Vector3 = b.global_position
+	var near_z: float = c.z - size.z * 0.5
+	# Edificio justo detrás del GV-3 (la cámara libre quedaría dentro).
+	await _reset_gv3(Vector3(c.x, 0.0, near_z - 4.0))
+	await _seconds(0.5)
+	var cam: Vector3 = rig.camera.global_position
+	var q := PhysicsPointQueryParameters3D.new()
+	q.position = cam
+	q.collision_mask = CollisionLayers.SCENERY
+	var inside: bool = not gv3.get_world_3d().direct_space_state.intersect_point(q).is_empty()
+	var blocked_d: float = rig.current_distance()
+	var obs: float = rig.obstruction
+	rig.trauma = 0.0
+	rig.add_trauma(0.4)
+	var cut_ok: bool = rig.trauma < 0.4 * (1.0 - obs * rig.obstructed_shake_cut) + 0.001 and rig.trauma < 0.4
+	rig.trauma = 0.0
+	# Salir a zona despejada: la cámara vuelve SUAVE a su distancia (sin salto).
+	gv3.global_position = Vector3(-80.0, 0.0, 95.0)
+	gv3.reset_physics_interpolation()
+	await _seconds(0.12)
+	var d_early: float = rig.current_distance()
+	await _seconds(2.0)
+	var d_late: float = rig.current_distance()
+	_check("Cámara: contra un edificio se retrae sin quedar dentro, recorta la sacudida y vuelve suave al despejarse",
+		not inside and cam.z < near_z and blocked_d < rig.base_spring_length * 0.5 and cut_ok and d_early < d_late and d_late > rig.base_spring_length * 0.9,
+		"dentro %s · cámara z %.1f (muro %.1f) · dist. %.1f · obstrucción %.2f · sacudida recortada %s · vuelta %.1f→%.1f" % [
+			inside, cam.z, near_z, blocked_d, obs, cut_ok, d_early, d_late])
+
+func _test_trail_arc() -> void:
+	var melee := _melee()
+	melee.clear_trail()
+	var center := Vector3(0.0, 0.0, 0.0)
+	for i: int in 6:   # 6 muestras a 75° por frame (giro del corte cargado)
+		var a: float = deg_to_rad(75.0 * i)
+		var dir := Vector3(sin(a), 0.0, cos(a))
+		melee.push_trail_sample(center + dir * 2.0 + Vector3.UP * 4.0, center + dir * 9.0 + Vector3.UP * 4.0, center)
+	var pts: Array[PackedVector3Array] = melee.trail_points()
+	var worst: float = 0.0
+	for i: int in range(1, pts.size()):
+		var v0 := Vector2(pts[i - 1][1].x, pts[i - 1][1].z)
+		var v1 := Vector2(pts[i][1].x, pts[i][1].z)
+		worst = maxf(worst, rad_to_deg(absf(v0.angle_to(v1))))
+	melee.clear_trail()
+	_check("Estela: en giros rápidos se dibuja como arco (sin plano cuadrado) y respeta el tope de segmentos",
+		worst <= MeleeSystem.TRAIL_MAX_STEP_DEG + 0.5 and pts.size() <= MeleeSystem.TRAIL_MAX_POINTS,
+		"peor salto %.1f° · muestras %d" % [worst, pts.size()])
+
+func _test_combat_readability() -> void:
+	# Zombi a punto de romperse: parpadeo de aviso
+	var z: Zombie = await _spawn_zombie("brute", Vector3(-60.0, 0.0, 70.0))
+	z.process_mode = Node.PROCESS_MODE_INHERIT
+	z._break = z.data.break_gauge * 0.8
+	var warned: bool = false
+	for k: int in 12:
+		await _frames(1)
+		if z._meshes[0].material_overlay != null:
+			warned = true
+	z._break = 0.0
+	z.queue_free()
+	# HUD: con combo vivo, ayuda y botín bajan a segundo plano
+	var hud := main.get_node("HUD") as HUD
+	hud._combo_t = 1.0
+	var dim_ok: bool = hud.combat_focus() <= 0.5
+	hud._combo_t = 0.0
+	var calm_ok: bool = hud.combat_focus() == 1.0
+	# Táctil: ningún botón se solapa con todos visibles en varias pantallas
+	var tc := main.get_node("TouchControls") as TouchControls
+	var overlaps: Array = []
+	for res: Vector2 in [Vector2(1280, 720), Vector2(1920, 1080), Vector2(2400, 1080), Vector2(1024, 768)]:
+		tc.layout_for(res)
+		for pair: Array in tc.overlapping_buttons(true):
+			overlaps.append([res, pair])
+	tc.layout_for(get_viewport().get_visible_rect().size)
+	var emph_ok: bool = TouchControls.button_emphasis(&"lock") < TouchControls.button_emphasis(&"melee")
+	# Arena: bordes de coberturas con MultiMesh (2 llamadas de dibujo)
+	var edges := main.find_child("CoverEdges", true, false) as MultiMeshInstance3D
+	var skirts := main.find_child("CoverSkirts", true, false) as MultiMeshInstance3D
+	var arena_ok: bool = edges != null and skirts != null and edges.multimesh.instance_count == 8 and skirts.multimesh.instance_count == 6
+	# GV-3: sin empuje, las llamas de la mochila no se ven (antes eran discos blancos)
+	await _reset_gv3(Vector3(-80.0, 0.0, 95.0))
+	await _seconds(0.4)
+	var flames_hidden: bool = true
+	for f: Node3D in gv3._flames_robot:
+		flames_hidden = flames_hidden and not f.visible
+	_check("Lectura: aviso de ruptura en el zombi, HUD atenuado en combo, botones táctiles sin solapes, bordes de cobertura (MultiMesh) y toberas limpias en reposo",
+		warned and dim_ok and calm_ok and overlaps.is_empty() and emph_ok and arena_ok and flames_hidden,
+		"aviso %s · HUD %s/%s · solapes %s · jerarquía %s · arena %s · llamas ocultas %s" % [warned, dim_ok, calm_ok, overlaps, emph_ok, arena_ok, flames_hidden])

@@ -188,7 +188,7 @@ func _build() -> void:
 	_break_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	_break_label.add_theme_constant_override(&"outline_size", 7)
 	# Lo que gana la cadena, en pequeño bajo el contador (impacto legible del bucle Break).
-	_break_bonus = _label(_root, "", 15, Color(1.0, 0.85, 0.55), Vector2.ZERO)
+	_break_bonus = _label(_root, "", 17, Color(1.0, 0.85, 0.55), Vector2.ZERO)
 	_break_bonus.anchor_left = 1.0
 	_break_bonus.anchor_right = 1.0
 	_break_bonus.anchor_top = 0.42
@@ -878,14 +878,21 @@ func _update_hint(dt: float) -> void:
 			_hint.text = _hint_text(pad)
 	_hint_t -= dt
 	_hint_panel.visible = _hint_t > 0.0 and not _picker.visible and not _help_panel.visible
-	_hint_panel.modulate.a = clampf(_hint_t / 1.0, 0.0, 1.0)
+	_hint_panel.modulate.a = clampf(_hint_t / 1.0, 0.0, 1.0) * combat_focus()
+
+## Jerarquía en combate: con un combo vivo la ayuda y el feed de botín bajan a
+## segundo plano (el ojo va al blanco, al combo y a BREAK, no al texto).
+func combat_focus() -> float:
+	return COMBAT_DIM if _combo_t > 0.0 else 1.0
+
+const COMBAT_DIM: float = 0.5
 
 func _update_feed(dt: float) -> void:
 	for f: Dictionary in _feed:
 		f.t = float(f.t) - dt
 		var p: Panel = f.panel
 		p.visible = float(f.t) > 0.0
-		p.modulate.a = clampf(float(f.t) / 0.6, 0.0, 1.0)
+		p.modulate.a = clampf(float(f.t) / 0.6, 0.0, 1.0) * lerpf(1.0, combat_focus(), 0.6)
 
 func _poll_picker_input() -> void:
 	var picks: Array[StringName] = [InputSetup.PICK_1, InputSetup.PICK_2, InputSetup.PICK_3, InputSetup.PICK_4, InputSetup.PICK_5]

@@ -28,6 +28,12 @@ var _break_chain_until_ms: int = 0
 @export_range(0.0, 0.2, 0.005) var hitstop_kill: float = 0.11
 ## Escala de tiempo durante el hit-stop. Nunca 0: la física necesita un delta > 0.
 @export_range(0.01, 1.0, 0.01) var hitstop_time_scale: float = 0.03
+## Tope de un hit-stop individual (remate cargado + cadena no pasa de aquí).
+@export_range(0.05, 0.3, 0.01) var max_hitstop: float = 0.16
+## Presupuesto de congelamiento: en HITSTOP_WINDOW s no se congela más de este total.
+## En la horda, 20 golpes seguidos sumaban >1 s de pausa y el combo se sentía trabado.
+@export_range(0.1, 1.0, 0.01) var hitstop_budget: float = 0.38
+const HITSTOP_WINDOW_MS: int = 1000
 
 @export_group("Trauma de cámara")
 @export var trauma_per_damage_dealt: float = 0.0016
@@ -35,6 +41,7 @@ var _break_chain_until_ms: int = 0
 @export var heavy_trauma_multiplier: float = 1.8
 @export_range(0.0, 1.0) var max_trauma_per_hit: float = 0.65
 
+var _hitstop_log: Array[Vector2i] = []  # (inicio ms, duración ms) de la última ventana
 var _hitstop_active: bool = false
 var _hitstop_until_ms: int = 0
 var _base_time_scale: float = 1.0
@@ -50,11 +57,15 @@ func _process(_delta: float) -> void:
 
 ## Congela el juego 'duration' segundos reales. Hit-stops superpuestos se extienden.
 func hit_stop(duration: float) -> void:
+	duration = budgeted_hitstop(duration)
 	if duration <= 0.0:
 		return
-	var until: int = Time.get_ticks_msec() + int(duration * 1000.0)
+	var now: int = Time.get_ticks_msec()
+	var until: int = now + int(duration * 1000.0)
 	if until <= _hitstop_until_ms:
 		return
+	# Solo cuenta lo que realmente extiende el congelamiento en curso.
+	_hitstop_log.append(Vector2i(now, until - maxi(now, _hitstop_until_ms)))
 	_hitstop_until_ms = until
 	if not _hitstop_active:
 		_hitstop_active = true
@@ -65,6 +76,35 @@ func hit_stop(duration: float) -> void:
 	await get_tree().create_timer(duration, true, false, true).timeout
 	if Time.get_ticks_msec() >= _hitstop_until_ms - 2:
 		_end_hitstop()
+
+## Duración real que se aplicaría: con tope individual y descontando el presupuesto
+## de la última ventana. Por debajo de 15 ms no compensa congelar.
+func budgeted_hitstop(duration: float) -> float:
+	if duration <= 0.0:
+		return 0.0
+	var now: int = Time.get_ticks_msec()
+	var used: int = 0
+	var keep: Array[Vector2i] = []
+	for e: Vector2i in _hitstop_log:
+		if now - e.x < HITSTOP_WINDOW_MS:
+			keep.append(e)
+			used += e.y
+	_hitstop_log = keep
+	var left: float = hitstop_budget - float(used) / 1000.0
+	var d: float = minf(minf(duration, max_hitstop), left)
+	return d if d >= 0.015 else 0.0
+
+## Hit-stop congelado en la ventana actual (s). Para pruebas y depuración.
+func hitstop_used() -> float:
+	var now: int = Time.get_ticks_msec()
+	var used: int = 0
+	for e: Vector2i in _hitstop_log:
+		if now - e.x < HITSTOP_WINDOW_MS:
+			used += e.y
+	return float(used) / 1000.0
+
+func reset_hitstop_budget() -> void:
+	_hitstop_log.clear()
 
 func is_hitstop_active() -> bool:
 	return _hitstop_active

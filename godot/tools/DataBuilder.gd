@@ -397,7 +397,7 @@ static func _build_zombies() -> void:
 	r.climb_speed = 10.0
 	r.threat_cost = 1
 	r.score = 10
-	r.color_skin = Color(0.42, 0.47, 0.36)
+	r.color_skin = Color(0.30, 0.40, 0.38)  # frío: resalta sobre el asfalto y muros cálidos
 	r.break_gauge = 45.0
 	r.break_stun = 0.6
 	r.part_drop_chance = 0.03
@@ -423,7 +423,7 @@ static func _build_zombies() -> void:
 	b.plate_damage_reduction = 0.8
 	b.threat_cost = 6
 	b.score = 120
-	b.color_skin = Color(0.33, 0.30, 0.28)
+	b.color_skin = Color(0.26, 0.23, 0.22)
 	b.color_glow = Color(1.0, 0.45, 0.2)
 	b.break_gauge = 520.0
 	b.break_stun = 3.0
@@ -452,7 +452,7 @@ static func _build_zombies() -> void:
 	s.projectile_damage = 45.0
 	s.threat_cost = 3
 	s.score = 40
-	s.color_skin = Color(0.40, 0.44, 0.24)
+	s.color_skin = Color(0.36, 0.46, 0.18)
 	s.color_glow = Color(0.6, 1.0, 0.2)
 	s.break_gauge = 110.0
 	s.break_stun = 1.4

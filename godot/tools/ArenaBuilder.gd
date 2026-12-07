@@ -19,6 +19,18 @@ const HALF: float = 120.0
 const WALL_H: float = 26.0
 const WALL_T: float = 2.0
 const L := preload("res://scripts/core/CollisionLayers.gd")
+## Coberturas (tamaño, posición, giro Y). Compartidas por la geometría y sus bordes.
+const LOW_COVER: Array = [
+	[Vector3(14.0, 4.0, 3.0), Vector3(0.0, 0.0, 45.0), 0.0], [Vector3(10.0, 4.0, 3.0), Vector3(-28.0, 0.0, 30.0), 25.0],
+	[Vector3(10.0, 4.0, 3.0), Vector3(28.0, 0.0, 30.0), -25.0], [Vector3(3.0, 4.0, 12.0), Vector3(-18.0, 0.0, -5.0), 0.0],
+	[Vector3(3.0, 4.0, 12.0), Vector3(18.0, 0.0, -5.0), 0.0], [Vector3(16.0, 4.0, 3.0), Vector3(0.0, 0.0, -30.0), 0.0],
+	[Vector3(8.0, 4.0, 3.0), Vector3(-75.0, 0.0, 55.0), 40.0], [Vector3(8.0, 4.0, 3.0), Vector3(80.0, 0.0, 60.0), -35.0],
+]
+const HIGH_COVER: Array = [
+	[Vector3(8.0, 16.0, 8.0), Vector3(-40.0, 0.0, 10.0), 0.0], [Vector3(8.0, 16.0, 8.0), Vector3(40.0, 0.0, 10.0), 0.0],
+	[Vector3(6.0, 16.0, 18.0), Vector3(-95.0, 0.0, -10.0), 0.0], [Vector3(6.0, 16.0, 18.0), Vector3(95.0, 0.0, 15.0), 0.0],
+	[Vector3(20.0, 16.0, 6.0), Vector3(-20.0, 0.0, -70.0), 0.0], [Vector3(10.0, 24.0, 10.0), Vector3(30.0, 0.0, 70.0), 0.0],
+]
 
 static var _m: Dictionary = {}
 
@@ -44,6 +56,7 @@ static func build() -> Node3D:
 	_street_lamps(deco)
 	_curbs(deco)
 	_craters(deco)
+	_cover_edges(deco)
 	_spawns(root)
 	return root
 
@@ -142,12 +155,12 @@ static func _environment(root: Node3D) -> void:
 	env.glow_hdr_threshold = 1.15
 	env.fog_enabled = true
 	env.fog_light_color = Color(0.58, 0.52, 0.47)
-	env.fog_density = 0.0032
+	env.fog_density = 0.0026
 	env.fog_aerial_perspective = 0.55
 	env.fog_sky_affect = 0.55
 	# Niebla de altura: polvo y humo a ras de suelo, da profundidad sin coste de luces.
 	env.fog_height = 4.0
-	env.fog_height_density = 0.018
+	env.fog_height_density = 0.009  # 0.018 lavaba de beige a los zombis a media distancia
 	var we := WorldEnvironment.new()
 	we.name = "WorldEnvironment"
 	we.environment = env
@@ -230,13 +243,7 @@ static func _low_cover(geo: Node3D) -> void:
 	var low := Node3D.new()
 	low.name = "LowCover"
 	geo.add_child(low)
-	var lh: float = 4.0
-	var list: Array = [
-		[Vector3(14.0, lh, 3.0), Vector3(0.0, 0.0, 45.0), 0.0], [Vector3(10.0, lh, 3.0), Vector3(-28.0, 0.0, 30.0), 25.0],
-		[Vector3(10.0, lh, 3.0), Vector3(28.0, 0.0, 30.0), -25.0], [Vector3(3.0, lh, 12.0), Vector3(-18.0, 0.0, -5.0), 0.0],
-		[Vector3(3.0, lh, 12.0), Vector3(18.0, 0.0, -5.0), 0.0], [Vector3(16.0, lh, 3.0), Vector3(0.0, 0.0, -30.0), 0.0],
-		[Vector3(8.0, lh, 3.0), Vector3(-75.0, 0.0, 55.0), 40.0], [Vector3(8.0, lh, 3.0), Vector3(80.0, 0.0, 60.0), -35.0],
-	]
+	var list: Array = LOW_COVER
 	for i: int in list.size():
 		var e: Array = list[i]
 		var size: Vector3 = e[0]
@@ -251,12 +258,7 @@ static func _high_cover(geo: Node3D) -> void:
 	var high := Node3D.new()
 	high.name = "HighCover"
 	geo.add_child(high)
-	var hh: float = 16.0
-	var list: Array = [
-		[Vector3(8.0, hh, 8.0), Vector3(-40.0, 0.0, 10.0)], [Vector3(8.0, hh, 8.0), Vector3(40.0, 0.0, 10.0)],
-		[Vector3(6.0, hh, 18.0), Vector3(-95.0, 0.0, -10.0)], [Vector3(6.0, hh, 18.0), Vector3(95.0, 0.0, 15.0)],
-		[Vector3(20.0, hh, 6.0), Vector3(-20.0, 0.0, -70.0)], [Vector3(10.0, hh * 1.5, 10.0), Vector3(30.0, 0.0, 70.0)],
-	]
+	var list: Array = HIGH_COVER
 	for i: int in list.size():
 		var e: Array = list[i]
 		var size: Vector3 = e[0]
@@ -422,6 +424,29 @@ static func _craters(deco: Node3D) -> void:
 # =====================================================================
 # Puntos de aparición (idénticos a la arena de prototipo)
 # =====================================================================
+## Lectura de coberturas: franja de peligro en el borde superior de las bajas (dónde
+## termina la cobertura) y zócalo oscuro al pie de las altas (contacto con el suelo =
+## escala). 2 MultiMesh = 2 llamadas de dibujo, sin colisión ni luces.
+static func _cover_edges(deco: Node3D) -> void:
+	var caps: Array[Transform3D] = []
+	for e: Array in LOW_COVER:
+		var size: Vector3 = e[0]
+		var b := Basis(Vector3.UP, deg_to_rad(float(e[2])))
+		var long_x: bool = size.x > size.z
+		var top_y: float = size.y + 0.12
+		var span: float = (size.x if long_x else size.z) - 0.2
+		var thick: float = (size.z if long_x else size.x) * 0.62 + 0.1
+		var sc := Vector3(span, 0.24, thick) if long_x else Vector3(thick, 0.24, span)
+		caps.append(Transform3D(b.scaled(sc), (e[1] as Vector3) + Vector3(0.0, top_y, 0.0)))
+	var unit := BoxMesh.new()
+	unit.size = Vector3.ONE
+	_multimesh(deco, "CoverEdges", unit, "steel_hazard", caps, false)
+	var skirts: Array[Transform3D] = []
+	for e: Array in HIGH_COVER:
+		var size: Vector3 = e[0]
+		skirts.append(Transform3D(Basis.IDENTITY.scaled(Vector3(size.x + 0.9, 1.2, size.z + 0.9)), (e[1] as Vector3) + Vector3(0.0, 0.6, 0.0)))
+	_multimesh(deco, "CoverSkirts", unit, "concrete_dark", skirts, false)
+
 static func _marker(parent: Node, n: String, pos: Vector3) -> Marker3D:
 	var m := Marker3D.new()
 	m.name = n

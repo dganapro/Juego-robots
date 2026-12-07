@@ -265,11 +265,11 @@ func _build_gv3(rig: Node3D) -> void:
 		var side: float = -1.0 if s == "L" else 1.0
 		_box(k["hip_" + s], "ThighArmor", Vector3(1.1, 0.9, 0.3), Vector3(0.0, -0.7, -0.62), "accent")
 		_box(k["knee_" + s], "KneeGuard", Vector3(0.95, 0.7, 0.45), Vector3(0.0, 0.05, -0.6), "primary")
-		_box(k["knee_" + s], "CalfThruster", Vector3(0.7, 0.9, 0.5), Vector3(0.0, -0.6, 0.85), "dark")
+		_box(k["knee_" + s], "CalfThruster", Vector3(0.7, 0.9, 0.5), Vector3(0.0, -0.6, 0.85), "joint")
 		_box(k["ankle_" + s], "Toe", Vector3(1.1, 0.25, 0.5), Vector3(0.0, -0.22, -1.45), "accent")
 		_box(k["shoulder_" + s], "ShoulderPad", Vector3(1.25, 1.05, 1.55), Vector3(0.3 * side, 0.2, 0.0), "accent")
 		_box(k.pack, "FoldedWing_" + s, Vector3(0.2, 2.2, 1.3), Vector3(1.15 * side, 0.4, 0.35), "primary", Vector3(0.0, 0.0, -14.0 * side))
-		_cyl(k.pack, "Thruster_" + s, 0.32, 0.7, Vector3(0.55 * side, -0.45, 0.6), "dark", Vector3(90.0, 0.0, 0.0))
+		_cyl(k.pack, "Thruster_" + s, 0.32, 0.7, Vector3(0.55 * side, -0.45, 0.6), "joint", Vector3(90.0, 0.0, 0.0))
 		_marker(k.pack, "ThrusterFX_" + s, Vector3(0.55 * side, -0.45, 1.0))
 	_box(k.spine, "ChestPlate", Vector3(1.8, 0.55, 0.2), Vector3(0.0, 1.55, -1.02), "accent")
 	_box(k.spine, "Collar", Vector3(2.2, 0.35, 1.5), Vector3(0.0, 2.25, 0.05), "dark")
@@ -306,7 +306,7 @@ func _build_sr5(rig: Node3D) -> void:
 		# Alas binder: placas largas inclinadas.
 		_box(k.pack, "Binder_" + s, Vector3(0.18, 3.0, 0.9), Vector3(0.95 * side, 0.9, 0.25), "secondary", Vector3(-12.0, 0.0, -24.0 * side))
 		_box(k.pack, "BinderEdge_" + s, Vector3(0.2, 2.6, 0.12), Vector3(1.05 * side, 1.0, -0.2), "accent", Vector3(-12.0, 0.0, -24.0 * side))
-		_cyl(k.pack, "Thruster_" + s, 0.26, 0.6, Vector3(0.4 * side, -0.5, 0.45), "dark", Vector3(90.0, 0.0, 0.0))
+		_cyl(k.pack, "Thruster_" + s, 0.26, 0.6, Vector3(0.4 * side, -0.5, 0.45), "joint", Vector3(90.0, 0.0, 0.0))
 		_marker(k.pack, "ThrusterFX_" + s, Vector3(0.4 * side, -0.5, 0.8))
 		# Aletas en V
 		_box(k.neck, "VFin_" + s, Vector3(0.9, 0.1, 0.08), Vector3(0.38 * side, 0.95, -0.42), "accent", Vector3(0.0, 0.0, 32.0 * side))
@@ -351,7 +351,7 @@ func _build_titan_v(rig: Node3D) -> void:
 		_box(k["knee_" + s], "KneePlate", Vector3(1.2, 0.8, 0.45), Vector3(0.0, 0.05, -0.8), "accent")
 		_box(k["elbow_" + s], "ForearmGuard", Vector3(1.3, 1.0, 0.3), Vector3(0.0, -0.7, -0.7), "secondary")
 		_cyl(k.pack, "Exhaust_" + s, 0.22, 2.4, Vector3(1.0 * side, 1.3, 0.2), "dark")
-		_cyl(k.pack, "Thruster_" + s, 0.36, 0.7, Vector3(0.6 * side, -0.55, 0.6), "dark", Vector3(90.0, 0.0, 0.0))
+		_cyl(k.pack, "Thruster_" + s, 0.36, 0.7, Vector3(0.6 * side, -0.55, 0.6), "joint", Vector3(90.0, 0.0, 0.0))
 		_marker(k.pack, "ThrusterFX_" + s, Vector3(0.6 * side, -0.55, 1.0))
 	_weapons(k, 1.15)
 
@@ -392,7 +392,7 @@ func _build_titan01(rig: Node3D) -> void:
 		_box(k["elbow_" + s], "ForearmCannonHull", Vector3(1.6, 1.0, 0.4), Vector3(0.0, -0.8, -0.85), "secondary")
 		_cyl(k.pack, "Funnel_" + s, 0.4, 2.2, Vector3(0.9 * side, 1.4, 0.2), "dark")
 		_cyl(k.pack, "FunnelBand_" + s, 0.42, 0.25, Vector3(0.9 * side, 2.1, 0.2), "accent")
-		_cyl(k.pack, "Thruster_" + s, 0.42, 0.8, Vector3(0.75 * side, -0.7, 0.7), "dark", Vector3(90.0, 0.0, 0.0))
+		_cyl(k.pack, "Thruster_" + s, 0.42, 0.8, Vector3(0.75 * side, -0.7, 0.7), "joint", Vector3(90.0, 0.0, 0.0))
 		_marker(k.pack, "ThrusterFX_" + s, Vector3(0.75 * side, -0.7, 1.15))
 	_weapons(k, 1.3)
 
@@ -433,9 +433,9 @@ func _build_ignis(rig: Node3D) -> void:
 		_box(k["knee_" + s], "KneeSpike", Vector3(0.7, 0.75, 0.6), Vector3(0.0, 0.1, -0.65), "accent", Vector3(-20.0, 0.0, 0.0))
 		_box(k["knee_" + s], "ShinGuard", Vector3(1.0, 1.2, 0.35), Vector3(0.0, -0.7, -0.62), "secondary")
 		_box(k["knee_" + s], "CalfFin", Vector3(0.12, 0.9, 0.6), Vector3(0.55 * side, -0.4, 0.55), "glow", Vector3(20.0, 0.0, 0.0))
-		_cyl(k["knee_" + s], "HeelThruster", 0.26, 0.5, Vector3(0.0, -1.2, 0.7), "dark", Vector3(90.0, 0.0, 0.0))
+		_cyl(k["knee_" + s], "HeelThruster", 0.26, 0.5, Vector3(0.0, -1.2, 0.7), "joint", Vector3(90.0, 0.0, 0.0))
 		_box(k["ankle_" + s], "Toe", Vector3(1.0, 0.25, 0.55), Vector3(0.0, -0.22, -1.3), "accent")
-		_cyl(k.pack, "Thruster_" + s, 0.3, 0.6, Vector3(0.45 * side, -0.4, 0.55), "dark", Vector3(90.0, 0.0, 0.0))
+		_cyl(k.pack, "Thruster_" + s, 0.3, 0.6, Vector3(0.45 * side, -0.4, 0.55), "joint", Vector3(90.0, 0.0, 0.0))
 		_marker(k.pack, "ThrusterFX_" + s, Vector3(0.45 * side, -0.4, 0.9))
 	# Halo de 5 álabes de energía (aura de llama) en abanico detrás de la mochila
 	for i: int in 5:
@@ -674,7 +674,7 @@ func _make_materials() -> void:
 	flame.albedo_color = _data.color_flame
 	flame.emission_enabled = true
 	flame.emission = _data.color_flame
-	flame.emission_energy_multiplier = 5.0
+	flame.emission_energy_multiplier = 3.2  # 5.0 saturaba el bloom en web
 	flame.cull_mode = BaseMaterial3D.CULL_DISABLED
 	_m["flame"] = flame
 
