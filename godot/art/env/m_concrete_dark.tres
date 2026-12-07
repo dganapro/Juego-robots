@@ -1,0 +1,14 @@
+[gd_resource type="ShaderMaterial" format=3]
+
+[ext_resource type="Shader" path="res://art/env/concrete.gdshader" id="1_llxjr"]
+
+[resource]
+render_priority = 0
+shader = ExtResource("1_llxjr")
+shader_parameter/base_color = Color(0.34, 0.33, 0.32, 1)
+shader_parameter/stain_color = null
+shader_parameter/panel_size = 4.0
+shader_parameter/windows = null
+shader_parameter/window_light = null
+shader_parameter/window_glow = null
+shader_parameter/scorch = null

@@ -1,0 +1,100 @@
+shader_type spatial;
+// Casco de mecha PBR procedural (sin texturas externas):
+//  · líneas de panel en espacio objeto,
+//  · desgaste de bordes (metal expuesto) en los biseles de BevelMesh,
+//  · variación de color y rugosidad con ruido,
+//  · suciedad que sube desde los pies (ground_ref = altura del mecha),
+//  · residuos de combate contra zombis (residue 0..1, lo sube la espada),
+//  · v3.1: rugosidad/metálico distintos por panel (lectura de placas reales),
+//    costuras de energía que pulsan (energy_amount, color del chasis) y borde
+//    de contorno (rim) para que la silueta del Mobile Suit se lea en la horda.
+
+uniform vec3 base_color : source_color = vec3(0.66, 0.74, 0.86);
+uniform float metallic_value : hint_range(0.0, 1.0) = 0.45;
+uniform float roughness_value : hint_range(0.0, 1.0) = 0.42;
+uniform vec3 wear_color : source_color = vec3(0.72, 0.73, 0.75);
+uniform float wear : hint_range(0.0, 1.0) = 0.35;
+uniform float grime : hint_range(0.0, 1.0) = 0.3;
+uniform float grime_height = 3.2;
+uniform float ground_ref = 0.0;
+uniform float residue : hint_range(0.0, 1.0) = 0.0;
+uniform vec3 residue_color : source_color = vec3(0.14, 0.18, 0.05);
+uniform float panel_scale = 1.15;
+uniform float panel_depth : hint_range(0.0, 1.0) = 0.35;
+uniform vec3 energy_color : source_color = vec3(0.5, 0.9, 1.0);
+uniform float energy_amount : hint_range(0.0, 2.0) = 0.0;
+uniform float rim_amount : hint_range(0.0, 1.0) = 0.25;
+uniform float panel_variation : hint_range(0.0, 1.0) = 0.35;
+
+varying vec3 wpos;
+varying vec3 lpos;
+varying vec3 lnorm;
+
+float hash(vec3 p) {
+	p = fract(p * 0.3183099 + 0.1);
+	p *= 17.0;
+	return fract(p.x * p.y * p.z * (p.x + p.y + p.z));
+}
+
+float vnoise(vec3 x) {
+	vec3 i = floor(x);
+	vec3 f = fract(x);
+	f = f * f * (3.0 - 2.0 * f);
+	return mix(mix(mix(hash(i + vec3(0, 0, 0)), hash(i + vec3(1, 0, 0)), f.x),
+	               mix(hash(i + vec3(0, 1, 0)), hash(i + vec3(1, 1, 0)), f.x), f.y),
+	           mix(mix(hash(i + vec3(0, 0, 1)), hash(i + vec3(1, 0, 1)), f.x),
+	               mix(hash(i + vec3(0, 1, 1)), hash(i + vec3(1, 1, 1)), f.x), f.y), f.z);
+}
+
+void vertex() {
+	wpos = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
+	lpos = VERTEX;
+	lnorm = NORMAL;
+}
+
+void fragment() {
+	float n1 = vnoise(wpos * 2.7);
+	float n2 = vnoise(wpos * 0.6 + vec3(11.0));
+
+	// Líneas de panel (en el plano de cada cara)
+	vec3 an = abs(lnorm);
+	vec3 p = lpos * panel_scale;
+	vec2 pp = an.x > 0.5 ? p.yz : (an.y > 0.5 ? p.xz : p.xy);
+	vec2 g = abs(fract(pp + 0.5) - 0.5);
+	float seam = smoothstep(0.455, 0.49, max(g.x, g.y));
+	// Identidad de cada panel: cada placa con su tono, brillo y metal propios.
+	vec3 cell_id = floor(vec3(pp + 0.5, dot(an, vec3(1.0, 2.0, 3.0))));
+	float panel_r = hash(cell_id + vec3(5.0));
+	// Costuras de energía: solo algunas juntas, con pulso lento.
+	float energy_seam = seam * step(0.86, hash(cell_id + vec3(17.0))) * energy_amount;
+
+	// Desgaste de bordes: los biseles de BevelMesh vienen pintados en COLOR (rojo).
+	// Mallas sin color (cilindros) llegan como blanco → 0 desgaste.
+	float edge = COLOR.r * (1.0 - COLOR.g);
+	float worn = clamp(smoothstep(0.35, 0.75, edge * (0.55 + 0.9 * n1)) * wear * 1.6, 0.0, 1.0);
+
+	vec3 col = base_color * (0.9 + 0.2 * n2) * (1.0 - panel_variation * 0.12 + panel_variation * 0.24 * panel_r);
+	col *= 1.0 - seam * panel_depth;
+	// Los biseles atrapan la luz: un poco más claros incluso sin desgaste.
+	col *= 1.0 + edge * 0.12;
+	col = mix(col, wear_color, worn);
+
+	// Suciedad acumulada desde el suelo
+	float h = wpos.y - ground_ref;
+	float gm = grime * (1.0 - smoothstep(0.0, grime_height, h)) * (0.55 + 0.45 * vnoise(wpos * 1.3));
+	gm += grime * 0.25 * seam;
+	col = mix(col, col * 0.32 + vec3(0.06, 0.05, 0.035), clamp(gm, 0.0, 1.0));
+
+	// Residuos de combate (manchas que crecen con residue)
+	float rn = vnoise(wpos * 0.85 + vec3(3.0, 7.0, 1.0)) * 0.7 + n1 * 0.3;
+	float rmask = smoothstep(1.0 - residue, 1.0 - residue + 0.12, rn) * step(0.001, residue);
+	col = mix(col, residue_color, rmask * 0.9);
+
+	ALBEDO = col;
+	EMISSION = energy_color * energy_seam * (0.7 + 0.3 * sin(TIME * 2.5 + panel_r * 6.28)) * 2.5;
+	RIM = rim_amount;
+	RIM_TINT = 0.4;
+	METALLIC = clamp(mix(metallic_value + (panel_r - 0.5) * panel_variation * 0.3, 0.95, worn) * (1.0 - gm * 0.6) * (1.0 - rmask * 0.7), 0.0, 1.0);
+	ROUGHNESS = clamp(mix(mix(roughness_value + (panel_r - 0.5) * panel_variation * 0.25, 0.28, worn), 0.9, clamp(gm, 0.0, 1.0)) * (1.0 - rmask * 0.55) + seam * 0.15, 0.04, 1.0);
+	SPECULAR = 0.5;
+}

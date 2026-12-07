@@ -1,0 +1,13 @@
+[gd_resource type="Resource" script_class="UpgradeData" format=3]
+
+[ext_resource type="Script" path="res://scripts/data/UpgradeData.gd" id="1_tte1s"]
+
+[resource]
+script = ExtResource("1_tte1s")
+id = &"special_core"
+display_name = "Núcleo de especial"
+description = "−12 % de enfriamiento del especial"
+category = 3
+effects = {
+"special_cooldown_mult": -0.12
+}

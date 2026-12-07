@@ -1,0 +1,911 @@
+class_name MechaController
+extends CharacterBody3D
+## Mecha jugable: física, coordinación de subsistemas y animación procedural.
+## La lógica de cada estado vive en scripts/mecha/states/. Este script ofrece las
+## herramientas que usan los estados (acelerar, gravedad, energía, empuje, audio…).
+## Orden por tick: entrada → búfer → estado → move_and_slide → aterrizaje → animación.
+##
+## Cambios v2 (compatibles con escenas existentes):
+##  · Entrada por jugador (MechaInput) en vez de Input global → cooperativo.
+##  · Empuje con dueño: cada estado pide empuje con su nombre y la StateMachine lo
+##    libera al salir → el bucle SFX_ThrusterLoop nunca queda colgado.
+##  · Chasis por datos (ChassisData) + estadísticas con mejoras (StatBlock).
+##  · Blindaje, invulnerabilidad, multiplicador de daño, residuos de combate.
+## v3.1: los 4 chasis se transforman. Vehículos de aire (FlightMode) o de tierra
+## (VehicleMode: inercia, derrape y atropello) y una habilidad propia por forma.
+
+signal mode_changed(mode: Mode)
+signal state_changed(state_name: StringName)
+signal energy_changed(current: float, maximum: float)
+signal health_changed(current: float, maximum: float)
+signal damaged(amount: float, source_position: Vector3)
+signal landed(impact_speed: float)
+signal died
+signal respawned
+signal chassis_changed(data: ChassisData)
+signal burst_changed(value: float, maximum: float)
+
+## ROBOT = humanoide · JET = forma VEHÍCULO del chasis (caza, moto, transporte o
+## acorazado: ver ChassisData.vehicle) · GUARDIAN = tercer modo del GV-3.
+enum Mode { ROBOT, JET, GUARDIAN }
+
+@export var chassis: ChassisData
+@export var player_index: int = 0
+## -1 = teclado y mouse; 0..n = mando de ese número (cooperativo local).
+@export var input_device: int = -1
+
+@export_group("Suelo")
+@export var walk_speed: float = 17.0
+@export var ground_acceleration: float = 60.0
+@export var ground_friction: float = 45.0
+@export var turn_speed: float = 10.0
+
+@export_group("Aire")
+@export var air_acceleration: float = 16.0
+@export var air_friction: float = 1.5
+## Multiplica la gravedad del proyecto: a escala de 8 m, 1.0 se siente flotante.
+@export var gravity_multiplier: float = 2.6
+@export var jump_velocity: float = 17.0
+@export var hover_thrust: float = 60.0
+@export var hover_rise_speed: float = 7.0
+@export var hover_energy_per_sec: float = 24.0
+@export var max_fall_speed: float = 70.0
+@export var coyote_time: float = 0.12
+
+@export_group("Quick Boost")
+@export var boost_distance: float = 12.0
+@export var boost_duration: float = 0.3
+@export var boost_decay: float = 8.0
+@export var boost_energy_cost: float = 16.0
+@export var boost_chain_window: float = 0.16
+@export var boost_jet_distance_multiplier: float = 1.5
+## Invulnerabilidad al iniciar el boost (Esquiva relámpago del SR-5).
+@export var boost_iframes: float = 0.0
+
+@export_group("Modo caza")
+@export var flight_speed: float = 52.0
+@export var flight_acceleration: float = 26.0
+@export var flight_brake: float = 14.0
+@export var flight_vertical_speed: float = 18.0
+@export var flight_vertical_acceleration: float = 40.0
+@export var flight_ascend_energy_per_sec: float = 10.0
+@export var flight_sink_speed: float = 3.0
+@export var flight_bank_deg: float = 38.0
+@export var flight_pitch_deg: float = 14.0
+
+@export_group("Vehículo de tierra")
+@export var vehicle_speed: float = 40.0
+@export var vehicle_acceleration: float = 34.0
+@export var vehicle_brake: float = 40.0
+## Giro máximo (rad/s) a buena velocidad; parado gira al 40 %.
+@export var vehicle_turn_speed: float = 2.6
+## Agarre lateral (m/s²): bajo = derrapa más.
+@export var vehicle_grip: float = 55.0
+## Atropello: daño a velocidad máxima (escala con velocidad y masa).
+@export var ram_damage: float = 70.0
+@export var ram_min_speed: float = 14.0
+
+@export_group("Transformación")
+@export var transform_duration: float = 0.38
+@export var transform_energy_cost: float = 8.0
+
+@export_group("Energía")
+@export var max_energy: float = 100.0
+@export var energy_regen: float = 34.0
+@export var energy_regen_delay: float = 0.6
+
+@export_group("Blindaje")
+@export var max_health: float = 1200.0
+## Reducción de daño (0..0.8). El chasis y las mejoras la modifican.
+@export var armor: float = 0.0
+@export var stagger_threshold: float = 110.0
+@export var stagger_window: float = 1.2
+@export var stagger_duration: float = 0.6
+@export var stagger_cancel_after: float = 0.2
+@export var stagger_cancel_cost: float = 30.0
+@export var respawn_delay: float = 2.5
+
+@export_group("Entrada")
+@export var input_buffer_time: float = 0.14
+
+@export_group("Animación")
+@export var stride_length: float = 5.2
+@export var leg_swing_deg: float = 30.0
+@export var knee_bend_deg: float = 45.0
+@export var lean_deg: float = 9.0
+@export var footstep_trauma: float = 0.07
+@export var landing_trauma_per_speed: float = 0.012
+
+var mode: Mode = Mode.ROBOT
+var energy: float = 100.0
+var health: float = 1200.0
+var alive: bool = true
+var facing_yaw: float = 0.0
+var aim_hold_time: float = 0.0
+var air_time: float = 0.0
+var input: MechaInput
+var stats: StatBlock = StatBlock.new()
+var mass: float = 1.0
+var can_transform: bool = true
+## Ventanas de defensa que abren los estados (Barrena, Sobrecarga…).
+var invulnerable_time: float = 0.0
+var frontal_invulnerable_deg: float = 0.0
+var damage_taken_multiplier: float = 1.0
+var move_speed_multiplier: float = 1.0
+
+@onready var visual: Node3D = $Visual
+@onready var camera_rig: CameraRig = $CameraRig
+@onready var state_machine: StateMachine = $StateMachine
+@onready var audio_root: Node3D = $Audio
+@onready var collision_shape: CollisionShape3D = $CollisionShape3D
+
+var robot_form: Node3D
+var jet_form: Node3D
+
+var _gravity: float = 9.8
+var _input_buffer: Dictionary[StringName, float] = {}
+var _regen_block: float = 0.0
+var _stagger_accum: float = 0.0
+var _stagger_accum_timer: float = 0.0
+var _spawn_transform: Transform3D
+var _prev_velocity: Vector3 = Vector3.ZERO
+var _was_on_floor: bool = true
+var _fall_speed: float = 0.0
+var _last_energy_emit: float = -1.0
+
+# Empuje con dueño
+var _thrust_requests: Dictionary[StringName, float] = {}
+
+# Animación
+var _pivots: Dictionary[StringName, Node3D] = {}
+var _stride_phase: float = 0.0
+var _last_step_sign: float = 1.0
+var _lean: Vector2 = Vector2.ZERO
+var _bank: float = 0.0
+var _thrust: float = 0.0
+var _flames_robot: Array[Node3D] = []
+var _flames_jet: Array[Node3D] = []
+var _wheels: Array[Node3D] = []
+var _wheel_spin: float = 0.0
+var _arm_kick: float = 0.0
+var _stagger_pose: float = 0.0
+var _anim_time: float = 0.0
+var _spine_base_y: float = 0.0
+var _airframe_base_y: float = 0.0
+var _transform_blend: float = 0.0
+var _transform_to: Mode = Mode.ROBOT
+var _transforming: bool = false
+var _loops: Dictionary[StringName, bool] = {}
+var _melee_active: bool = false
+var _melee_t: float = 0.0
+var _melee_sweep: int = 1
+var _melee_spin: float = 0.0
+var _hull_materials: Array[ShaderMaterial] = []
+var _residue: float = 0.0
+var _foot_fx: Dictionary = {}          # cacheado en _bind_visual (antes: find_child por paso)
+var _last_ground_ref: float = INF
+
+## Barra de Full Burst (0..burst_max). Se llena al infligir daño (más con la espada).
+var burst: float = 0.0
+@export_group("Full Burst")
+@export var burst_max: float = 100.0
+## Pasivas de piezas: ganancia de barra y misiles extra por salva.
+@export var burst_gain_mult: float = 1.0
+@export var burst_missiles: int = 0
+
+const TRACKED_INPUTS: Array[StringName] = [&"quick_boost", &"transform", &"jump_ascend", &"melee", &"special", &"heavy", &"burst", &"guardian"]
+const PIVOT_NAMES: Array[StringName] = [&"Pelvis", &"Spine", &"Neck", &"Hip_L", &"Hip_R", &"Knee_L", &"Knee_R",
+	&"Ankle_L", &"Ankle_R", &"Shoulder_L", &"Shoulder_R", &"Elbow_L", &"Elbow_R", &"Airframe"]
+
+func _ready() -> void:
+	_gravity = float(ProjectSettings.get_setting("physics/3d/default_gravity", 9.8))
+	if input == null:
+		input = MechaInput.new(input_device, player_index)
+	_spawn_transform = global_transform
+	facing_yaw = global_rotation.y
+	_capture_default_stats()
+	_bind_visual()
+	_prepare_loop(&"SFX_ThrusterLoop")
+	state_machine.setup(self)
+	state_machine.state_changed.connect(_on_state_changed)
+	if chassis != null:
+		# Con modelos .glb el Visual se arma en ejecución (la escena guarda solo el
+		# fallback procedural): así los materiales compartidos y el culling se aplican.
+		apply_chassis(chassis, chassis.model_set != &"" and ModelLibrary.enabled)
+	energy = max_energy
+	health = max_health
+	_apply_mode_visuals(mode)
+	energy_changed.emit(energy, max_energy)
+	health_changed.emit(health, max_health)
+
+func _physics_process(delta: float) -> void:
+	input.poll()
+	_update_input_buffer(delta)
+	_update_timers(delta)
+	if not alive:
+		velocity.x = move_toward(velocity.x, 0.0, ground_friction * delta)
+		velocity.z = move_toward(velocity.z, 0.0, ground_friction * delta)
+		apply_gravity(delta)
+		move_and_slide()
+		return
+	_prev_velocity = velocity
+	state_machine.physics_update(delta)
+	if not velocity.is_finite():
+		push_warning("[Mecha] Velocidad inválida en %s; se reinicia." % state_machine.current_name())
+		velocity = Vector3.ZERO
+	_fall_speed = -velocity.y
+	move_and_slide()
+	_detect_landing()
+	_update_facing(delta)
+	_animate(delta)
+
+func _on_state_changed(_previous: StringName, current: StringName) -> void:
+	# El empuje del estado saliente ya lo liberó la StateMachine (entre exit y enter).
+	state_changed.emit(current)
+
+# =====================================================================
+# Entrada
+# =====================================================================
+func get_move_input() -> Vector2:
+	return input.move_vector()
+
+func get_move_direction() -> Vector3:
+	var v: Vector2 = get_move_input()
+	return camera_rig.get_yaw_basis() * Vector3(v.x, 0.0, v.y)
+
+func get_camera_forward() -> Vector3:
+	return camera_rig.get_yaw_basis() * Vector3.FORWARD
+
+## true si la acción se pulsó hace menos de input_buffer_time (y la consume).
+func consume_input(action: StringName) -> bool:
+	if _input_buffer.get(action, 0.0) > 0.0:
+		_input_buffer[action] = 0.0
+		return true
+	return false
+
+func peek_input(action: StringName) -> bool:
+	return _input_buffer.get(action, 0.0) > 0.0
+
+func _update_input_buffer(delta: float) -> void:
+	for action: StringName in TRACKED_INPUTS:
+		if input.just_pressed(action):
+			_input_buffer[action] = input_buffer_time
+		elif _input_buffer.has(action):
+			_input_buffer[action] = maxf(_input_buffer[action] - delta, 0.0)
+
+func clear_input_buffer() -> void:
+	_input_buffer.clear()
+
+# =====================================================================
+# Física para los estados
+# =====================================================================
+func gravity_accel() -> float:
+	return _gravity * gravity_multiplier
+
+func apply_gravity(delta: float, g_scale: float = 1.0) -> void:
+	velocity.y = maxf(velocity.y - gravity_accel() * g_scale * delta, -max_fall_speed)
+
+func accelerate_horizontal(target: Vector3, acceleration: float, delta: float) -> void:
+	var h := Vector3(velocity.x, 0.0, velocity.z)
+	h = h.move_toward(Vector3(target.x, 0.0, target.z) * move_speed_multiplier, acceleration * delta)
+	velocity.x = h.x
+	velocity.z = h.z
+
+func apply_horizontal_friction(friction: float, delta: float) -> void:
+	var h := Vector3(velocity.x, 0.0, velocity.z).move_toward(Vector3.ZERO, friction * delta)
+	velocity.x = h.x
+	velocity.z = h.z
+
+func horizontal_speed() -> float:
+	return Vector2(velocity.x, velocity.z).length()
+
+# =====================================================================
+# Empuje con dueño (propulsores + bucle de audio)
+# =====================================================================
+func request_thrust(owner_id: StringName, level: float) -> void:
+	if level <= 0.0:
+		_thrust_requests.erase(owner_id)
+	else:
+		_thrust_requests[owner_id] = clampf(level, 0.0, 1.0)
+
+func release_thrust(owner_id: StringName) -> void:
+	_thrust_requests.erase(owner_id)
+
+func release_all_thrust() -> void:
+	_thrust_requests.clear()
+
+func thrust_target() -> float:
+	var t: float = 0.0
+	for v: float in _thrust_requests.values():
+		t = maxf(t, v)
+	return t
+
+## Compatibilidad con código anterior: empuje "legacy".
+func set_thrust(level: float) -> void:
+	request_thrust(&"legacy", level)
+
+# =====================================================================
+# Energía
+# =====================================================================
+func spend_energy(amount: float) -> bool:
+	if energy < amount:
+		return false
+	energy -= amount
+	_regen_block = energy_regen_delay
+	_emit_energy()
+	return true
+
+func drain_energy(amount: float) -> bool:
+	if energy <= 0.0:
+		return false
+	energy = maxf(energy - amount, 0.0)
+	_regen_block = energy_regen_delay
+	_emit_energy()
+	return true
+
+func can_quick_boost() -> bool:
+	return energy >= boost_energy_cost
+
+## Solo los chasis con transformación (y con forma de caza) pueden transformarse.
+func can_transform_now() -> bool:
+	return can_transform and jet_form != null and energy >= transform_energy_cost
+
+func _emit_energy() -> void:
+	if absf(energy - _last_energy_emit) > 0.25 or energy <= 0.0 or energy >= max_energy:
+		_last_energy_emit = energy
+		energy_changed.emit(energy, max_energy)
+
+func _update_timers(delta: float) -> void:
+	aim_hold_time = maxf(aim_hold_time - delta, 0.0)
+	invulnerable_time = maxf(invulnerable_time - delta, 0.0)
+	_arm_kick = move_toward(_arm_kick, 0.0, delta * 4.0)
+	if _residue > 0.0:
+		_residue = maxf(_residue - delta * 0.02, 0.0)
+		_update_residue_material()
+	# Referencia del suelo para la suciedad del shader de casco.
+	if absf(global_position.y - _last_ground_ref) > 0.05:
+		_last_ground_ref = global_position.y
+		for m: ShaderMaterial in _hull_materials:
+			m.set_shader_parameter(&"ground_ref", _last_ground_ref)
+	if _stagger_accum_timer > 0.0:
+		_stagger_accum_timer -= delta
+		if _stagger_accum_timer <= 0.0:
+			_stagger_accum = 0.0
+	if _regen_block > 0.0:
+		_regen_block -= delta
+	elif energy < max_energy:
+		energy = minf(energy + energy_regen * delta, max_energy)
+		_emit_energy()
+
+# =====================================================================
+# Chasis y estadísticas
+# =====================================================================
+const STAT_KEYS: Array[StringName] = [&"walk_speed", &"ground_acceleration", &"ground_friction", &"turn_speed",
+	&"air_acceleration", &"gravity_multiplier", &"jump_velocity", &"hover_energy_per_sec", &"boost_distance",
+	&"boost_energy_cost", &"boost_iframes", &"flight_speed", &"flight_acceleration", &"max_energy", &"energy_regen",
+	&"max_health", &"armor", &"stagger_threshold", &"vehicle_speed", &"vehicle_acceleration", &"vehicle_brake",
+	&"vehicle_turn_speed", &"vehicle_grip", &"ram_damage", &"ram_min_speed"]
+var _defaults: Dictionary = {}
+
+func _capture_default_stats() -> void:
+	for k: StringName in STAT_KEYS:
+		_defaults[k] = get(k)
+
+## Aplica un chasis: estadísticas, aspecto, colisión y arma cuerpo a cuerpo.
+func apply_chassis(data: ChassisData, rebuild_visual: bool = true) -> void:
+	chassis = data
+	mass = data.mass
+	can_transform = data.can_transform
+	var base: Dictionary = _defaults.duplicate()
+	for k: Variant in data.stats:
+		base[StringName(k)] = data.stats[k]
+	base[&"armor"] = data.armor
+	stats.set_base(base)
+	if mode != Mode.ROBOT:
+		complete_transform(Mode.ROBOT)
+	var shape := collision_shape.shape as CapsuleShape3D
+	if shape != null:
+		shape = shape.duplicate() as CapsuleShape3D
+		shape.radius = data.radius
+		shape.height = data.height
+		collision_shape.shape = shape
+		collision_shape.position = Vector3(0.0, data.height * 0.5, 0.0)
+	stride_length = 5.2 * data.height / 8.0
+	if rebuild_visual or visual.get_node_or_null("RobotForm") == null:
+		var new_visual: Node3D = ChassisBuilder.build_visual(data)
+		var old: Node3D = visual
+		remove_child(old)
+		old.queue_free()
+		add_child(new_visual)
+		move_child(new_visual, 1)
+		visual = new_visual
+	else:
+		ChassisBuilder.restyle(visual, data)
+	_bind_visual()
+	recompute_stats()
+	energy = max_energy
+	health = max_health
+	mode = Mode.ROBOT
+	_apply_mode_visuals(mode)
+	chassis_changed.emit(data)
+	health_changed.emit(health, max_health)
+	energy_changed.emit(energy, max_energy)
+
+## Recalcula estadísticas (base del chasis + mejoras) y las aplica a los
+## subsistemas que tengan una propiedad con ese nombre.
+func recompute_stats() -> void:
+	var health_ratio: float = health / max_health if max_health > 0.0 else 1.0
+	var energy_ratio: float = energy / max_energy if max_energy > 0.0 else 1.0
+	var targets: Array[Object] = [self]
+	for child_name: String in ["WeaponSystem", "MeleeSystem"]:
+		var n: Node = get_node_or_null(child_name)
+		if n != null:
+			targets.append(n)
+	for k: Variant in stats.keys():
+		var key := StringName(k)
+		for t: Object in targets:
+			if key in t:
+				# Valor por defecto del subsistema capturado UNA vez: evita que los
+				# multiplicadores se acumulen al recalcular o cambiar de chasis.
+				if not _defaults.has(key):
+					_defaults[key] = float(t.get(key))
+				if not stats.base.has(key):
+					stats.base[key] = _defaults[key]
+				t.set(key, stats.value(key))
+				break
+	armor = clampf(armor, 0.0, 0.8)
+	health = max_health * health_ratio
+	energy = max_energy * energy_ratio
+	health_changed.emit(health, max_health)
+	energy_changed.emit(energy, max_energy)
+
+## Vuelve a encontrar pivotes, formas, llamas y materiales tras cambiar el Visual.
+func _bind_visual() -> void:
+	_pivots.clear()
+	_foot_fx[true] = visual.find_child("FootFX_L", true, false)
+	_foot_fx[false] = visual.find_child("FootFX_R", true, false)
+	_last_ground_ref = INF
+	for n: StringName in PIVOT_NAMES:
+		var node := visual.find_child(String(n), true, false) as Node3D
+		if node != null:
+			_pivots[n] = node
+	robot_form = visual.get_node_or_null("RobotForm") as Node3D
+	jet_form = visual.get_node_or_null("JetForm") as Node3D
+	_flames_robot.clear()
+	_flames_jet.clear()
+	if robot_form != null:
+		for f: Node in robot_form.find_children("Flame*", "Node3D", true, false):
+			_flames_robot.append(f as Node3D)
+	_wheels.clear()
+	if jet_form != null:
+		for f: Node in jet_form.find_children("Flame*", "Node3D", true, false):
+			_flames_jet.append(f as Node3D)
+		for w: Node in jet_form.find_children("Wheel*", "Node3D", true, false):
+			_wheels.append(w as Node3D)
+	_spine_base_y = _pivots[&"Spine"].position.y if _pivots.has(&"Spine") else 4.1
+	_airframe_base_y = _pivots[&"Airframe"].position.y if _pivots.has(&"Airframe") else 3.2
+	_hull_materials.clear()
+	for m: Node in visual.find_children("*", "MeshInstance3D", true, false):
+		var mi := m as MeshInstance3D
+		var mat := mi.material_override as ShaderMaterial
+		if mat != null and not _hull_materials.has(mat):
+			_hull_materials.append(mat)
+		# Piezas .glb: usan materiales por superficie (los mismos materiales de rol).
+		if mi.mesh != null and mat == null:
+			for i: int in mi.mesh.get_surface_count():
+				var sm := mi.get_surface_override_material(i) as ShaderMaterial
+				if sm != null and not _hull_materials.has(sm):
+					_hull_materials.append(sm)
+	_update_residue_material()
+
+# =====================================================================
+# Modos y transformación
+# =====================================================================
+func set_transform_blend(t: float, to_mode: Mode) -> void:
+	_transforming = true
+	_transform_to = to_mode
+	_transform_blend = clampf(t, 0.0, 1.0)
+
+## Modo vehículo actual: aire (caza, guardián) o tierra (moto, transporte, acorazado).
+func is_vehicle() -> bool:
+	return mode == Mode.JET
+
+func vehicle_flies() -> bool:
+	return chassis != null and chassis.vehicle_flies()
+
+## true si la forma actual vuela (caza o guardián).
+func is_flying_form() -> bool:
+	return mode == Mode.GUARDIAN or (mode == Mode.JET and vehicle_flies())
+
+func is_ground_vehicle() -> bool:
+	return mode == Mode.JET and not vehicle_flies()
+
+func has_guardian() -> bool:
+	return chassis != null and chassis.guardian_mode
+
+## Destino al pulsar transformar: robot ↔ vehículo; desde guardián, a robot.
+## want_guardian (GV-3): C o LB + transformar → guardián desde robot o caza.
+func next_mode(want_guardian: bool = false) -> Mode:
+	if want_guardian and has_guardian() and mode != Mode.GUARDIAN:
+		return Mode.GUARDIAN
+	if mode == Mode.ROBOT:
+		return Mode.JET
+	return Mode.ROBOT
+
+func complete_transform(to_mode: Mode) -> void:
+	_transforming = false
+	_transform_blend = 0.0
+	if to_mode == Mode.JET and jet_form == null:
+		to_mode = Mode.ROBOT
+	if to_mode == Mode.GUARDIAN and not has_guardian():
+		to_mode = Mode.ROBOT
+	if mode != to_mode:
+		mode = to_mode
+		mode_changed.emit(mode)
+	_apply_mode_visuals(mode)
+
+func _apply_mode_visuals(m: Mode) -> void:
+	if robot_form != null:
+		robot_form.visible = m != Mode.JET
+		robot_form.scale = Vector3.ONE
+	if jet_form != null:
+		jet_form.visible = m == Mode.JET
+		jet_form.scale = Vector3.ONE
+	visual.rotation = Vector3.ZERO
+
+# =====================================================================
+# Full Burst y build
+# =====================================================================
+func add_burst(amount: float) -> void:
+	if amount <= 0.0 or burst >= burst_max:
+		return
+	burst = minf(burst + amount * burst_gain_mult, burst_max)
+	burst_changed.emit(burst, burst_max)
+
+func can_full_burst() -> bool:
+	return alive and burst >= burst_max and has_node("StateMachine/FullBurst")
+
+func consume_burst() -> void:
+	burst = 0.0
+	burst_changed.emit(burst, burst_max)
+
+## Reconstruye TODOS los modificadores: mejoras de oleada + piezas equipadas.
+## Única vía para cambiar modificadores → nunca se acumulan por error.
+func rebuild_modifiers() -> void:
+	stats.clear_modifiers()
+	for child_name: String in ["Upgrades", "Build"]:
+		var n: Node = get_node_or_null(child_name)
+		if n != null and n.has_method(&"contribute"):
+			n.call(&"contribute", stats)
+	recompute_stats()
+
+# =====================================================================
+# Daño
+# =====================================================================
+## Interfaz común de daño. poise_multiplier es opcional (compatibilidad v1).
+func take_damage(amount: float, hit_position: Vector3, knockback: Vector3 = Vector3.ZERO, heavy: bool = false,
+		source_position: Vector3 = Vector3.ZERO, poise_multiplier: float = 1.0) -> void:
+	if not alive or amount <= 0.0:
+		return
+	if source_position == Vector3.ZERO:
+		source_position = hit_position
+	if invulnerable_time > 0.0 or _blocked_by_front(source_position):
+		FX.impact(hit_position, (source_position - hit_position).normalized(), Color(0.6, 0.95, 1.0), false)
+		return
+	amount *= (1.0 - armor) * damage_taken_multiplier
+	health = maxf(health - amount, 0.0)
+	health_changed.emit(health, max_health)
+	damaged.emit(amount, source_position)
+	play_sfx(&"SFX_ImpactMetal", 0.1)
+	GameFeelManager.report_hit(hit_position, amount, heavy, true, source_position, health <= 0.0)
+	if health <= 0.0:
+		_die()
+		return
+	_stagger_accum += amount * (1.6 if heavy else 1.0) * poise_multiplier
+	_stagger_accum_timer = stagger_window
+	if _stagger_accum >= stagger_threshold:
+		_stagger_accum = 0.0
+		state_machine.transition_to(&"Stagger", {"knockback": knockback / mass})
+	else:
+		velocity += knockback * 0.25 / mass
+
+func _blocked_by_front(source: Vector3) -> bool:
+	if frontal_invulnerable_deg <= 0.0:
+		return false
+	var to := source - global_position
+	to.y = 0.0
+	if to.length() < 0.1:
+		return true
+	var fwd := -global_basis.z
+	return rad_to_deg(fwd.angle_to(to.normalized())) <= frontal_invulnerable_deg
+
+func set_stagger_pose(amount: float) -> void:
+	_stagger_pose = amount
+
+## Residuos de combate en el casco (golpes de espada contra zombis).
+func add_residue(amount: float) -> void:
+	_residue = clampf(_residue + amount, 0.0, 1.0)
+	_update_residue_material()
+
+func _update_residue_material() -> void:
+	for m: ShaderMaterial in _hull_materials:
+		m.set_shader_parameter(&"residue", _residue)
+
+func _die() -> void:
+	alive = false
+	release_all_thrust()
+	stop_loop(&"SFX_ThrusterLoop")
+	died.emit()
+	FX.explosion(global_position + Vector3.UP * 4.0, 7.0)
+	visual.visible = false
+	await get_tree().create_timer(respawn_delay).timeout
+	_respawn()
+
+func _respawn() -> void:
+	global_transform = _spawn_transform
+	velocity = Vector3.ZERO
+	facing_yaw = global_rotation.y
+	health = max_health
+	energy = max_energy
+	invulnerable_time = 2.0
+	frontal_invulnerable_deg = 0.0
+	damage_taken_multiplier = 1.0
+	move_speed_multiplier = 1.0
+	complete_transform(Mode.ROBOT)
+	visual.visible = true
+	alive = true
+	reset_physics_interpolation()
+	state_machine.transition_to(&"Idle")
+	health_changed.emit(health, max_health)
+	energy_changed.emit(energy, max_energy)
+	respawned.emit()
+
+# =====================================================================
+# Armas y espada
+# =====================================================================
+func notify_fire(heavy: bool) -> void:
+	aim_hold_time = 0.9
+	_arm_kick = 1.0 if heavy else maxf(_arm_kick, 0.35)
+	if heavy:
+		camera_rig.fov_kick(-3.0)
+
+## La pose de espada la controla MeleeAttack: t = 0..1 del golpe, sweep = dirección.
+func set_melee_pose(active: bool, t: float = 0.0, sweep: int = 1, spin: float = 0.0) -> void:
+	_melee_active = active
+	_melee_t = t
+	_melee_sweep = sweep
+	_melee_spin = spin
+
+func get_pivot(pivot_name: StringName) -> Node3D:
+	return _pivots.get(pivot_name) as Node3D
+
+# =====================================================================
+# Aterrizaje y orientación
+# =====================================================================
+func _detect_landing() -> void:
+	var on_floor: bool = is_on_floor()
+	if on_floor and not _was_on_floor and air_time > 0.15:
+		var impact: float = maxf(_fall_speed, 0.0)
+		landed.emit(impact)
+		if impact > 6.0:
+			play_sfx(&"SFX_Landing", 0.08, linear_to_db(clampf(impact / 30.0, 0.3, 1.0)))
+			GameFeelManager.add_trauma(clampf(impact * landing_trauma_per_speed * sqrt(mass), 0.0, 0.55))
+			camera_rig.impulse(Vector3(0.0, -clampf(impact * 0.05, 0.2, 1.4) * sqrt(mass), 0.0))
+			FX.dust(global_position, clampf(impact / 25.0, 0.4, 1.6) * sqrt(mass))
+	air_time = 0.0 if on_floor else air_time + get_physics_process_delta_time()
+	_was_on_floor = on_floor
+
+func _update_facing(delta: float) -> void:
+	if _melee_active and _melee_spin != 0.0:
+		rotation.y = facing_yaw + _melee_spin
+		return
+	if is_ground_vehicle() and not _transforming:
+		rotation.y = facing_yaw  # VehicleMode gobierna el rumbo (dirección tipo coche)
+		return
+	var target_yaw: float = facing_yaw
+	var aiming: bool = aim_hold_time > 0.0 or is_instance_valid(camera_rig.lock_target)
+	if is_flying_form() or aiming or _melee_active:
+		target_yaw = camera_rig.yaw
+		if _melee_active and is_instance_valid(camera_rig.lock_target):
+			var to: Vector3 = camera_rig.lock_target.global_position - global_position
+			target_yaw = atan2(-to.x, -to.z)
+	else:
+		var h := Vector2(velocity.x, velocity.z)
+		if h.length() > 2.0:
+			target_yaw = atan2(-velocity.x, -velocity.z)
+	# La masa limita la velocidad de giro: los chasis pesados giran con inercia.
+	var speed_mult: float = (1.6 if is_flying_form() else 1.0) * (2.0 if _melee_active else 1.0) / sqrt(mass)
+	facing_yaw = lerp_angle(facing_yaw, target_yaw, 1.0 - exp(-turn_speed * speed_mult * delta))
+	rotation.y = facing_yaw
+
+# =====================================================================
+# Animación procedural (mismos pivotes en todos los chasis)
+# =====================================================================
+func _animate(delta: float) -> void:
+	_anim_time += delta
+	_thrust = lerpf(_thrust, thrust_target(), 1.0 - exp(-14.0 * delta))
+	_update_flames()
+	if _thrust > 0.25:
+		start_loop(&"SFX_ThrusterLoop", linear_to_db(clampf(_thrust, 0.2, 1.0)), 0.8 + _thrust * 0.5)
+	else:
+		stop_loop(&"SFX_ThrusterLoop")
+	var accel: Vector3 = (velocity - _prev_velocity) / maxf(delta, 0.0001)
+	var local_accel: Vector3 = global_basis.inverse() * accel
+	var target_lean := Vector2(clampf(-local_accel.z / 60.0, -1.0, 1.0), clampf(-local_accel.x / 60.0, -1.0, 1.0))
+	_lean = _lean.lerp(target_lean, 1.0 - exp(-8.0 * delta / sqrt(mass)))
+	if _transforming:
+		_animate_transform()
+	if mode != Mode.JET or _transforming:
+		_animate_robot(delta)
+	if mode == Mode.JET or _transforming:
+		_animate_jet(delta)
+
+func _animate_transform() -> void:
+	if robot_form == null or jet_form == null:
+		return
+	var t: float = _transform_blend
+	if _transform_to != Mode.JET and mode != Mode.JET:
+		return  # robot ↔ guardián: misma forma, solo cambia la pose
+	var to_jet: bool = _transform_to == Mode.JET
+	var robot_amount: float = 1.0 - t if to_jet else t
+	robot_form.visible = robot_amount > 0.02
+	jet_form.visible = robot_amount < 0.98
+	robot_form.scale = Vector3.ONE * lerpf(0.45, 1.0, robot_amount)
+	jet_form.scale = Vector3.ONE * lerpf(1.0, 0.45, robot_amount)
+	visual.rotation.z = TAU * ease(t, -2.2) * (1.0 if to_jet else -1.0)
+
+func _animate_robot(delta: float) -> void:
+	var hs: float = horizontal_speed()
+	# Guardián: piernas recogidas hacia atrás como tren de aterrizaje, sin pasos.
+	var guardian: bool = mode == Mode.GUARDIAN or (_transforming and _transform_to == Mode.GUARDIAN)
+	var grounded: bool = is_on_floor() and not guardian
+	var move_ratio: float = clampf(hs / walk_speed, 0.0, 1.3) if grounded else 0.0
+	_stride_phase += (hs / (stride_length * 2.0)) * TAU * delta if grounded else 0.0
+	var swing: float = sin(_stride_phase) * deg_to_rad(leg_swing_deg) * move_ratio
+	var bend_l: float = maxf(0.0, cos(_stride_phase)) * deg_to_rad(knee_bend_deg) * move_ratio
+	var bend_r: float = maxf(0.0, -cos(_stride_phase)) * deg_to_rad(knee_bend_deg) * move_ratio
+	var air_tuck: float = 0.0 if grounded else deg_to_rad(18.0)
+	if guardian:
+		air_tuck = deg_to_rad(62.0)
+	var step_sign: float = signf(sin(_stride_phase))
+	if grounded and move_ratio > 0.25 and step_sign != _last_step_sign and step_sign != 0.0:
+		_on_footstep(step_sign < 0.0)
+	_last_step_sign = step_sign if step_sign != 0.0 else _last_step_sign
+
+	var k: float = 1.0 - exp(-18.0 * delta)
+	_rot_x(&"Hip_L", swing + air_tuck, k)
+	_rot_x(&"Hip_R", -swing + air_tuck * 0.6, k)
+	_rot_x(&"Knee_L", -bend_l - air_tuck * 1.6, k)
+	_rot_x(&"Knee_R", -bend_r - air_tuck * 1.2, k)
+
+	var aiming: bool = aim_hold_time > 0.0
+	var aim_pitch: float = camera_rig.pitch if aiming else 0.0
+	var right_arm: float = (PI * 0.5 + aim_pitch - _arm_kick * 0.35) if aiming else (-swing * 0.6)
+	var left_arm: float = (PI * 0.42 + aim_pitch - _arm_kick * 0.5) if aiming else (swing * 0.6)
+	var left_z: float = 0.0
+	var spine_twist: float = sin(_stride_phase) * 0.08 * move_ratio
+	if _melee_active:
+		# Barrido de espada con el brazo izquierdo: levantar → cortar a través.
+		var t: float = _melee_t
+		var wind: float = ease(clampf(t / 0.3, 0.0, 1.0), 0.5)
+		var cut: float = ease(clampf((t - 0.3) / 0.35, 0.0, 1.0), -2.0)
+		if _melee_sweep == 0:
+			left_arm = lerpf(PI * 0.95, PI * 0.25, cut) if t > 0.3 else lerpf(0.0, PI * 0.95, wind)
+			spine_twist = 0.0
+		else:
+			var s: float = float(_melee_sweep)
+			left_arm = PI * 0.5
+			left_z = lerpf(-1.1 * s, 1.0 * s, cut) if t > 0.3 else lerpf(0.0, -1.1 * s, wind)
+			spine_twist = lerpf(0.45 * s, -0.5 * s, cut) if t > 0.3 else lerpf(0.0, 0.45 * s, wind)
+		k = 1.0 - exp(-40.0 * delta)
+	_rot_x(&"Shoulder_R", right_arm, k)
+	_rot_x(&"Shoulder_L", left_arm, k)
+	var sl := _pivots.get(&"Shoulder_L") as Node3D
+	if sl != null:
+		sl.rotation.z = lerpf(sl.rotation.z, left_z, k)
+	_rot_x(&"Elbow_R", -0.15 if aiming else -0.25 - move_ratio * 0.3, k)
+	_rot_x(&"Elbow_L", -0.1 if (aiming or _melee_active) else -0.25 - move_ratio * 0.3, k)
+
+	var spine := _pivots.get(&"Spine") as Node3D
+	if spine != null:
+		var bob: float = absf(sin(_stride_phase)) * 0.12 * move_ratio + sin(_anim_time * 1.7) * 0.03
+		spine.position.y = lerpf(spine.position.y, _spine_base_y - bob, k)
+		var lean_x: float = _lean.x * deg_to_rad(lean_deg) + _stagger_pose * deg_to_rad(-22.0)
+		var lean_z: float = _lean.y * deg_to_rad(lean_deg)
+		spine.rotation = spine.rotation.lerp(Vector3(lean_x, spine_twist, lean_z), k)
+	var neck := _pivots.get(&"Neck") as Node3D
+	if neck != null:
+		neck.rotation.x = lerpf(neck.rotation.x, camera_rig.pitch * 0.5 if aiming else 0.0, k)
+
+func _animate_jet(delta: float) -> void:
+	var frame := _pivots.get(&"Airframe") as Node3D
+	if frame == null:
+		return
+	if vehicle_flies():
+		var v: Vector2 = get_move_input()
+		_bank = lerpf(_bank, -v.x * deg_to_rad(flight_bank_deg), 1.0 - exp(-5.0 * delta))
+		var vert: float = clampf(velocity.y / flight_vertical_speed, -1.0, 1.0)
+		var hover: float = sin(_anim_time * 2.2) * 0.15
+		frame.rotation = Vector3(vert * deg_to_rad(flight_pitch_deg) + _lean.x * 0.15, 0.0, _bank)
+		frame.position.y = _airframe_base_y + hover
+		return
+	# Vehículo de tierra: inclinación en curvas (la moto se tumba), cabeceo al
+	# acelerar/frenar, ruedas u orugas que giran con la velocidad.
+	var local_v: Vector3 = global_basis.inverse() * velocity
+	var lean_mult: float = 2.2 if chassis.vehicle == ChassisData.Vehicle.BIKE else 0.5
+	var lat: float = clampf(local_v.x / maxf(vehicle_speed * 0.5, 1.0), -1.0, 1.0)
+	_bank = lerpf(_bank, lat * deg_to_rad(9.0) * lean_mult, 1.0 - exp(-6.0 * delta))
+	frame.rotation = Vector3(-_lean.x * 0.06, 0.0, _bank)
+	frame.position.y = _airframe_base_y + (sin(_anim_time * 18.0) * 0.03 if horizontal_speed() > 2.0 else 0.0)
+	_wheel_spin += -local_v.z / 0.9 * delta
+	for w: Node3D in _wheels:
+		w.rotation.x = _wheel_spin
+
+func _rot_x(pivot: StringName, angle: float, k: float) -> void:
+	var node := _pivots.get(pivot) as Node3D
+	if node != null:
+		node.rotation.x = lerpf(node.rotation.x, angle, k)
+
+func _update_flames() -> void:
+	var flicker: float = 0.85 + randf() * 0.3
+	for f: Node3D in _flames_robot:
+		f.visible = _thrust > 0.03
+		f.scale = Vector3(0.6 + _thrust * 0.5, maxf(_thrust * flicker * 1.4, 0.001), 0.6 + _thrust * 0.5)
+	var jet_level: float = (maxf(_thrust, 0.25) if vehicle_flies() else _thrust) if mode == Mode.JET else _thrust
+	for f: Node3D in _flames_jet:
+		f.visible = jet_level > 0.03
+		f.scale = Vector3(0.7 + jet_level * 0.5, maxf(jet_level * flicker * 2.0, 0.001), 0.7 + jet_level * 0.5)
+
+func _on_footstep(left: bool) -> void:
+	play_sfx(&"SFX_Footstep", 0.08, 0.0, 1.0 / sqrt(mass))
+	GameFeelManager.add_trauma(footstep_trauma * sqrt(mass))
+	camera_rig.impulse(Vector3(0.0, -0.12 * mass, 0.0))
+	var foot := _foot_fx.get(left) as Node3D
+	if foot != null and is_instance_valid(foot):
+		FX.dust(foot.global_position, 0.35 * sqrt(mass))
+
+# =====================================================================
+# Audio hooks (AudioStreamPlayer3D bajo $Audio; sin stream = silencio sin error)
+# =====================================================================
+func play_sfx(player_name: StringName, pitch_variation: float = 0.05, volume_db: float = 0.0, base_pitch: float = 1.0) -> void:
+	var p := audio_root.get_node_or_null(NodePath(player_name)) as AudioStreamPlayer3D
+	if p == null or p.stream == null:
+		return
+	p.pitch_scale = base_pitch * (1.0 + randf_range(-pitch_variation, pitch_variation))
+	p.volume_db = volume_db
+	p.play()
+
+func start_loop(player_name: StringName, volume_db: float = 0.0, pitch: float = 1.0) -> void:
+	var p := audio_root.get_node_or_null(NodePath(player_name)) as AudioStreamPlayer3D
+	if p == null or p.stream == null:
+		return
+	p.volume_db = volume_db
+	p.pitch_scale = pitch
+	if not p.playing:
+		p.play()
+	_loops[player_name] = true
+
+func stop_loop(player_name: StringName) -> void:
+	if not _loops.get(player_name, false):
+		return
+	_loops[player_name] = false
+	var p := audio_root.get_node_or_null(NodePath(player_name)) as AudioStreamPlayer3D
+	if p != null:
+		p.stop()
+
+func is_loop_playing(player_name: StringName) -> bool:
+	return _loops.get(player_name, false)
+
+func _prepare_loop(player_name: StringName) -> void:
+	var p := audio_root.get_node_or_null(NodePath(player_name)) as AudioStreamPlayer3D
+	if p == null or p.stream == null:
+		return
+	var wav := p.stream as AudioStreamWAV
+	if wav != null:
+		var looped := wav.duplicate() as AudioStreamWAV
+		looped.loop_mode = AudioStreamWAV.LOOP_FORWARD
+		looped.loop_begin = 0
+		looped.loop_end = int(wav.get_length() * wav.mix_rate)
+		p.stream = looped
+	elif p.stream is AudioStreamOggVorbis:
+		(p.stream as AudioStreamOggVorbis).loop = true

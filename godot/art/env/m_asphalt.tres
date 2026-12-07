@@ -1,0 +1,13 @@
+[gd_resource type="ShaderMaterial" format=3]
+
+[ext_resource type="Shader" path="res://art/env/asphalt.gdshader" id="1_5np3l"]
+
+[resource]
+render_priority = 0
+shader = ExtResource("1_5np3l")
+shader_parameter/base_color = null
+shader_parameter/patch_color = null
+shader_parameter/line_color = null
+shader_parameter/road_half_width = null
+shader_parameter/crack_scale = null
+shader_parameter/puddle_amount = null

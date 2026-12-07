@@ -1,0 +1,12 @@
+[gd_resource type="Resource" script_class="UpgradeData" format=3]
+
+[ext_resource type="Script" path="res://scripts/data/UpgradeData.gd" id="1_lxg7u"]
+
+[resource]
+script = ExtResource("1_lxg7u")
+id = &"stabilizers"
+display_name = "Estabilizadores"
+description = "+25 % de resistencia al aturdimiento"
+effects = {
+"stagger_threshold": 0.25
+}

@@ -1,0 +1,1086 @@
+extends Node
+## Pruebas automáticas del corte vertical (simulan la entrada del jugador).
+##   godot --headless --path . res://tests/TestRunner.tscn
+## (en tiempo real: el hit-stop se mide con el reloj real, no usar --fixed-fps)
+## Imprime OK/FALLO por prueba y termina con código 0 si todo pasa.
+
+const IN := preload("res://autoloads/InputSetup.gd")
+var main: Node
+var gv3: MechaController
+var results: Array[String] = []
+var failures: int = 0
+
+func _ready() -> void:
+	_run.call_deferred()
+
+func _run() -> void:
+	main = (load("res://scenes/Main.tscn") as PackedScene).instantiate()
+	add_child(main)
+	await _frames(10)
+	gv3 = main.get_node("GV3") as MechaController
+	# Despejar el área: GV-3 en una zona abierta, enemigos lejos salvo cuando se prueban
+	_park_enemies()
+
+	await _test_walk()
+	await _test_quick_boost()
+	await _test_jump_and_hover()
+	await _test_transform_and_flight()
+	await _test_transform_boost_cancel()
+	await _test_primary_and_heat()
+	await _test_secondary_hitstop_and_damage()
+	await _test_soft_lock()
+	await _test_enemy_shooter_hits_player()
+	await _test_stagger_and_cancel()
+	# --- v2 ---
+	await _test_thrust_cleanup()
+	await _test_melee_combo()
+	await _test_melee_cancel_window()
+	await _test_chassis_switch()
+	await _test_specials()
+	await _test_upgrades()
+	await _test_zombie_roles()
+	await _test_wave_and_upgrade_flow()
+	# --- v3 (GB4) ---
+	await _test_heavy_tree()
+	await _test_charged_heavy()
+	await _test_aerial_and_plunge()
+	await _test_juggle_and_break()
+	await _test_parts_build()
+	await _test_full_burst()
+	# --- v3.1: los 4 se transforman ---
+	await _test_all_vehicles()
+	await _test_gv3_guardian()
+	# --- v3.2: HUD limpio y lectura en horda ---
+	await _test_hud_readability()
+	# --- v3.3: modelos .glb modulares ---
+	await _test_glb_models()
+	await _test_stress()
+	await _test_touch_controls()
+
+	print("\n========== RESULTADOS ==========")
+	for r: String in results:
+		print(r)
+	print("Fallos: %d de %d" % [failures, results.size()])
+	get_tree().quit(1 if failures > 0 else 0)
+
+# ---------------------------------------------------------------------
+func _gfm() -> Node:
+	return get_tree().root.get_node("/root/GameFeelManager")
+
+func _check(name: String, ok: bool, detail: String) -> void:
+	results.append("%s  %s  (%s)" % ["OK   " if ok else "FALLO", name, detail])
+	if not ok:
+		failures += 1
+
+func _frames(n: int) -> void:
+	for i: int in n:
+		await get_tree().physics_frame
+
+func _seconds(s: float) -> void:
+	await _frames(int(ceil(s * 60.0)))
+
+func _press(action: StringName, s: float) -> void:
+	Input.action_press(action)
+	await _seconds(s)
+	Input.action_release(action)
+
+func _tap(action: StringName) -> void:
+	Input.action_press(action)
+	await _frames(2)
+	Input.action_release(action)
+
+func _release_all() -> void:
+	for a: StringName in InputMap.get_actions():
+		if not String(a).begins_with("ui_"):
+			Input.action_release(a)
+
+func _reset_gv3(pos: Vector3 = Vector3(-80.0, 0.0, 95.0)) -> void:
+	_release_all()
+	gv3.global_position = pos
+	gv3.velocity = Vector3.ZERO
+	gv3.energy = gv3.max_energy
+	gv3.health = gv3.max_health
+	gv3.complete_transform(MechaController.Mode.ROBOT)
+	gv3.camera_rig.yaw = 0.0
+	gv3.camera_rig.pitch = 0.0
+	gv3.reset_physics_interpolation()
+	gv3.state_machine.transition_to(&"Idle")
+	await _frames(20)
+
+func _enemy(name: String) -> DummyEnemy:
+	return main.get_node("Enemies/" + name) as DummyEnemy
+
+func _park_enemies() -> void:
+	for e: Node in main.get_node("Enemies").get_children():
+		(e as Node3D).process_mode = Node.PROCESS_MODE_DISABLED
+		(e as Node3D).global_position += Vector3(0.0, -500.0, 0.0)
+
+func _activate(name: String, pos: Vector3) -> DummyEnemy:
+	var e := _enemy(name)
+	e.global_position = pos
+	e.velocity = Vector3.ZERO
+	e.process_mode = Node.PROCESS_MODE_INHERIT
+	e.reset_physics_interpolation()
+	return e
+
+# ---------------------------------------------------------------------
+func _test_walk() -> void:
+	await _reset_gv3()
+	Input.action_press(IN.MOVE_FORWARD)
+	await _seconds(0.12)
+	var early: float = gv3.horizontal_speed()
+	await _seconds(1.0)
+	var top: float = gv3.horizontal_speed()
+	Input.action_release(IN.MOVE_FORWARD)
+	await _seconds(0.6)
+	var stopped: float = gv3.horizontal_speed()
+	_check("Caminar: acelera con peso, alcanza velocidad y frena",
+		early < top * 0.75 and absf(top - gv3.walk_speed) < 1.0 and stopped < 0.5,
+		"0,12 s: %.1f m/s · máx: %.1f m/s · al soltar: %.1f m/s" % [early, top, stopped])
+
+func _test_quick_boost() -> void:
+	await _reset_gv3()
+	var start: Vector3 = gv3.global_position
+	var e0: float = gv3.energy
+	Input.action_press(IN.MOVE_RIGHT)
+	await _tap(IN.QUICK_BOOST)
+	var state_now: StringName = gv3.state_machine.current_name()
+	await _seconds(0.3 - 2.0 / 60.0)
+	Input.action_release(IN.MOVE_RIGHT)
+	var d: float = Vector2(gv3.global_position.x - start.x, gv3.global_position.z - start.z).length()
+	_check("Quick Boost: ~12 m en ~0,3 s en la dirección pulsada",
+		state_now == &"QuickBoost" and absf(d - gv3.boost_distance) < 1.5 and gv3.global_position.x > start.x,
+		"recorrió %.2f m · energía %d → %d" % [d, int(e0), int(gv3.energy)])
+
+func _test_jump_and_hover() -> void:
+	await _reset_gv3()
+	await _tap(IN.JUMP_ASCEND)
+	await _seconds(0.35)
+	var jump_h: float = gv3.global_position.y
+	Input.action_press(IN.JUMP_ASCEND)
+	await _seconds(1.2)
+	var hover_h: float = gv3.global_position.y
+	var e_used: bool = gv3.energy < gv3.max_energy - 10.0
+	Input.action_release(IN.JUMP_ASCEND)
+	await _seconds(2.5)
+	_check("Salto + propulsión sostenida y aterrizaje",
+		jump_h > 3.0 and hover_h > jump_h and e_used and gv3.is_on_floor(),
+		"altura salto %.1f m · con propulsión %.1f m · en suelo: %s" % [jump_h, hover_h, gv3.is_on_floor()])
+
+func _test_transform_and_flight() -> void:
+	await _reset_gv3()
+	await _tap(IN.TRANSFORM)
+	var during: StringName = gv3.state_machine.current_name()
+	await _seconds(gv3.transform_duration + 0.1)
+	var after: StringName = gv3.state_machine.current_name()
+	var jet: bool = gv3.mode == MechaController.Mode.JET
+	Input.action_press(IN.MOVE_FORWARD)
+	Input.action_press(IN.JUMP_ASCEND)
+	await _seconds(2.5)
+	var speed: float = gv3.horizontal_speed()
+	var alt: float = gv3.global_position.y
+	Input.action_release(IN.JUMP_ASCEND)
+	Input.action_release(IN.MOVE_FORWARD)
+	await _tap(IN.TRANSFORM)
+	await _seconds(gv3.transform_duration + 0.1)
+	var back: bool = gv3.mode == MechaController.Mode.ROBOT
+	_check("Transformación a caza, vuelo rápido y regreso a robot",
+		during == &"Transform" and after == &"FlightMode" and jet and speed > gv3.walk_speed * 2.0 and alt > 10.0 and back,
+		"estado %s→%s · vel. caza %.0f m/s (robot %.0f) · altura %.0f m" % [during, after, speed, gv3.walk_speed, alt])
+	await _seconds(2.0)
+
+func _test_transform_boost_cancel() -> void:
+	await _reset_gv3()
+	await _tap(IN.TRANSFORM)
+	await _seconds(0.1)
+	await _tap(IN.QUICK_BOOST)
+	var st: StringName = gv3.state_machine.current_name()
+	_check("Quick Boost cancela la transformación y la completa",
+		st == &"QuickBoost" and gv3.mode == MechaController.Mode.JET,
+		"estado %s · modo %s" % [st, "CAZA" if gv3.mode == MechaController.Mode.JET else "ROBOT"])
+	await _seconds(0.5)
+
+func _test_primary_and_heat() -> void:
+	await _reset_gv3()
+	var w := gv3.get_node("WeaponSystem") as WeaponSystem
+	Input.action_press(IN.FIRE_PRIMARY)
+	await _seconds(1.0)
+	var heat_after_1s: float = w.heat
+	await _seconds(3.0)
+	var over: bool = w.overheated
+	Input.action_release(IN.FIRE_PRIMARY)
+	await _seconds(3.0)
+	_check("Ráfaga: calor sube, se sobrecalienta y se recupera",
+		heat_after_1s > 20.0 and over and not w.overheated,
+		"calor a 1 s: %.0f%% · sobrecalentado: %s · recuperado: %s" % [heat_after_1s, over, not w.overheated])
+
+func _test_secondary_hitstop_and_damage() -> void:
+	await _reset_gv3(Vector3(-80.0, 0.0, 95.0))
+	var e := _activate("Enemy_Static", Vector3(-80.0, 0.0, 55.0))
+	await _frames(10)
+	var hp0: float = e.health
+	var saw_hitstop: Array[bool] = [false]
+	var cb := func(_d: float) -> void: saw_hitstop[0] = true
+	_gfm().hitstop_started.connect(cb)
+	var pos0: Vector3 = e.global_position
+	Input.action_press(IN.FIRE_SECONDARY)
+	await _frames(3)
+	Input.action_release(IN.FIRE_SECONDARY)
+	await _seconds(1.0)
+	_gfm().hitstop_started.disconnect(cb)
+	var pushed: float = Vector2(e.global_position.x - pos0.x, e.global_position.z - pos0.z).length()
+	_check("Cañón: daño pesado, hit-stop, empuje y el tiempo vuelve a 1,0",
+		e.health < hp0 - 100.0 and saw_hitstop[0] and is_equal_approx(Engine.time_scale, 1.0) and pushed > 1.0,
+		"vida %d → %d · hit-stop: %s · empuje %.1f m · time_scale %.2f" % [int(hp0), int(e.health), saw_hitstop[0], pushed, Engine.time_scale])
+	e.process_mode = Node.PROCESS_MODE_DISABLED
+	e.global_position += Vector3(0.0, -500.0, 0.0)
+
+func _test_soft_lock() -> void:
+	await _reset_gv3(Vector3(-80.0, 0.0, 95.0))
+	var e := _activate("Enemy_Static", Vector3(-74.0, 0.0, 30.0))  # ~5° fuera del centro
+	await _frames(10)
+	var w := gv3.get_node("WeaponSystem") as WeaponSystem
+	await _frames(5)
+	var soft: bool = w.target == e
+	var hp0: float = e.health
+	Input.action_press(IN.FIRE_PRIMARY)
+	await _seconds(1.0)
+	Input.action_release(IN.FIRE_PRIMARY)
+	await _seconds(0.5)
+	await _tap(IN.LOCK_ON)
+	await _frames(3)
+	var hard: bool = w.hard_lock
+	await _tap(IN.LOCK_ON)
+	_check("Apuntado asistido: detecta en el cono, corrige los disparos y fija",
+		soft and e.health < hp0 - 60.0 and hard,
+		"blanco suave: %s · daño con ráfaga: %d · fijación: %s" % [soft, int(hp0 - e.health), hard])
+	e.process_mode = Node.PROCESS_MODE_DISABLED
+	e.global_position += Vector3(0.0, -500.0, 0.0)
+
+func _test_enemy_shooter_hits_player() -> void:
+	await _reset_gv3(Vector3(20.0, 0.0, 95.0))
+	var e := _activate("Enemy_Shooter", Vector3(20.0, 0.0, 30.0))
+	e.set(&"_fire_t", 0.8)
+	var hits: Array[Vector3] = []
+	var cb := func(_a: float, src: Vector3) -> void: hits.append(src)
+	_gfm().player_damaged.connect(cb)
+	var hp0: float = gv3.health
+	await _seconds(3.5)
+	_gfm().player_damaged.disconnect(cb)
+	var from_ok: bool = not hits.is_empty() and hits[0].z < gv3.global_position.z
+	_check("Disparador: aviso, proyectil lento, daño y origen para el indicador",
+		gv3.health < hp0 and from_ok,
+		"blindaje %d → %d · impactos %d · origen z=%.0f" % [int(hp0), int(gv3.health), hits.size(), hits[0].z if not hits.is_empty() else 0.0])
+	e.process_mode = Node.PROCESS_MODE_DISABLED
+	e.global_position += Vector3(0.0, -500.0, 0.0)
+
+func _test_stagger_and_cancel() -> void:
+	await _reset_gv3()
+	gv3.take_damage(200.0, gv3.global_position + Vector3(0, 4, -3), Vector3(0, 2, 12), true, gv3.global_position + Vector3(0, 0, -30))
+	await _frames(2)
+	var staggered: bool = gv3.state_machine.current_name() == &"Stagger"
+	await _seconds(gv3.stagger_cancel_after + 0.05)
+	await _tap(IN.QUICK_BOOST)
+	var cancelled: bool = gv3.state_machine.current_name() == &"QuickBoost"
+	_check("Aturdimiento por golpe fuerte y cancelación con Quick Boost",
+		staggered and cancelled, "stagger: %s · cancelado con boost: %s" % [staggered, cancelled])
+	await _seconds(0.5)
+
+# =====================================================================
+# Pruebas v2
+# =====================================================================
+func _test_thrust_cleanup() -> void:
+	await _reset_gv3()
+	await _tap(IN.QUICK_BOOST)
+	await _seconds(0.1)
+	var during: float = gv3.thrust_target()
+	await _seconds(1.0)
+	var after: float = gv3.thrust_target()
+	var loop_off_after_boost: bool = not gv3.is_loop_playing(&"SFX_ThrusterLoop")
+	# Transformación interrumpida por aturdimiento: debe completarse y liberar empuje.
+	await _tap(IN.TRANSFORM)
+	await _seconds(0.1)
+	gv3.take_damage(300.0, gv3.global_position + Vector3(0, 4, -3), Vector3(0, 0, 10), true)
+	await _frames(2)
+	var st: StringName = gv3.state_machine.current_name()
+	await _seconds(1.5)
+	var no_hang: bool = gv3.thrust_target() <= 0.75 and not gv3._transforming
+	_check("Limpieza: empuje y bucle del propulsor se liberan al salir de cada estado",
+		during > 0.5 and after == 0.0 and loop_off_after_boost and st == &"Stagger" and no_hang,
+		"empuje en boost %.1f → %.1f · bucle apagado: %s · transformación interrumpida→%s, sin colgar: %s" % [during, after, loop_off_after_boost, st, no_hang])
+
+func _melee() -> MeleeSystem:
+	return gv3.get_node("MeleeSystem") as MeleeSystem
+
+func _test_melee_combo() -> void:
+	await _reset_gv3(Vector3(-80.0, 0.0, 95.0))
+	var e := _activate("Enemy_Static", Vector3(-80.0, 0.0, 86.0))
+	e.health = e.max_health
+	await _frames(5)
+	var hp0: float = e.health
+	var seen: Array[int] = []
+	var cb := func(i: int) -> void: seen.append(i)
+	_melee().combo_changed.connect(cb)
+	var stops: Array[bool] = [false]
+	var cb2 := func(_d: float) -> void: stops[0] = true
+	GameFeelManager.hitstop_started.connect(cb2)
+	for k: int in 3:
+		await _tap(IN.MELEE)
+		await _seconds(0.22)
+	await _seconds(1.0)
+	_melee().combo_changed.disconnect(cb)
+	GameFeelManager.hitstop_started.disconnect(cb2)
+	_check("Espada: combo de 3 golpes encadenados, daño y hit-stop",
+		seen == [0, 1, 2] and e.health < hp0 - 150.0 and stops[0] and is_equal_approx(Engine.time_scale, 1.0),
+		"golpes %s · vida %d → %d · hit-stop %s" % [seen, int(hp0), int(e.health), stops[0]])
+	_park(e)
+
+func _test_melee_cancel_window() -> void:
+	await _reset_gv3()
+	await _tap(IN.MELEE)
+	await _frames(2)
+	Input.action_press(IN.QUICK_BOOST)
+	await _frames(1)
+	var early: StringName = gv3.state_machine.current_name()
+	Input.action_release(IN.QUICK_BOOST)
+	await _seconds(0.12)
+	await _tap(IN.QUICK_BOOST)
+	await _frames(2)
+	var late: StringName = gv3.state_machine.current_name()
+	_check("Cancelación controlada: el boost no corta la preparación pero sí tras la ventana",
+		early == &"MeleeAttack" and late == &"QuickBoost", "pulsado al inicio → %s · tras la ventana → %s" % [early, late])
+	await _seconds(0.5)
+
+func _chassis(id: String) -> ChassisData:
+	return load("res://data/chassis/%s.tres" % id) as ChassisData
+
+func _test_chassis_switch() -> void:
+	await _reset_gv3()
+	var res: Array[String] = []
+	var ok: bool = true
+	for id: String in ["sr5", "titan_v", "titan01", "gv3"]:
+		var c := _chassis(id)
+		gv3.apply_chassis(c)
+		await _frames(5)
+		var shape := gv3.collision_shape.shape as CapsuleShape3D
+		var pivots_ok: bool = gv3.get_pivot(&"Spine") != null and gv3.get_pivot(&"Elbow_L") != null
+		var muzzles_ok: bool = (gv3.get_node("WeaponSystem") as WeaponSystem)._muzzles.has(&"Muzzle_Primary")
+		var blade_ok: bool = _melee().data == c.melee
+		var expected_speed: float = float(c.stats.get("walk_speed", 17.0))
+		var line_ok: bool = pivots_ok and muzzles_ok and blade_ok and is_equal_approx(gv3.walk_speed, expected_speed) \
+			and is_equal_approx(shape.height, c.height) and gv3.can_transform == c.can_transform
+		ok = ok and line_ok
+		res.append("%s %s v%.0f h%.1f%s" % [c.display_name, "✓" if line_ok else "✗", gv3.walk_speed, shape.height, " transf." if c.can_transform else ""])
+	await _tap(IN.TRANSFORM)
+	await _seconds(0.5)
+	_check("Chasis: los 4 se aplican (stats, colisión, pivotes, armas, espada)", ok and gv3.mode == MechaController.Mode.JET,
+		" · ".join(res))
+	await _reset_gv3()
+
+func _test_specials() -> void:
+	var lines: Array[String] = []
+	var all_ok: bool = true
+	for id: String in ["gv3", "sr5", "titan_v", "titan01"]:
+		await _reset_gv3(Vector3(-80.0, 0.0, 95.0))
+		gv3.apply_chassis(_chassis(id))
+		gv3.energy = gv3.max_energy
+		await _frames(5)
+		var dist: float = 60.0 if id == "titan_v" else 9.0
+		var e := _activate("Enemy_Static", Vector3(-80.0, 0.0, 95.0 - dist))
+		e.health = e.max_health
+		e.max_health = 5000.0
+		e.health = 5000.0
+		await _frames(5)
+		var hp0: float = e.health
+		var extra: String = ""
+		var ok: bool = true
+		if id == "sr5":
+			var fake := Projectile.fire(e, gv3.global_position + Vector3(6, 4, 0), Vector3.LEFT, 1.0, {"mask": CollisionLayers.ENEMY_PROJECTILE_MASK, "lifetime": 10.0})
+			await _tap(IN.SPECIAL)
+			await _seconds(0.6)
+			ok = not is_instance_valid(fake)
+			extra = "borra proyectiles: %s" % ok
+		elif id == "gv3":
+			await _tap(IN.SPECIAL)
+			await _seconds(0.15)
+			var inv: bool = gv3.invulnerable_time > 0.0
+			await _seconds(0.8)
+			ok = inv
+			extra = "invulnerable: %s" % inv
+		elif id == "titan01":
+			await _tap(IN.SPECIAL)
+			await _seconds(0.3)
+			var front: bool = gv3.frontal_invulnerable_deg > 0.0
+			# Esperar a que termine el tajo (los hit-stops lo alargan en tiempo real).
+			for f: int in 300:
+				if gv3.state_machine.current_name() != &"MeleeAttack":
+					break
+				await _frames(1)
+			await _frames(5)
+			var hot: bool = _melee().overheated > 0.0 and gv3.damage_taken_multiplier > 1.0
+			ok = front and hot
+			extra = "frente invulnerable: %s · sobrecalentado: %s · estado %s t=%.2f · vivo %s hp %d · proc %s" % [front, hot, gv3.state_machine.current_name(), gv3.state_machine.current.time_in_state, gv3.alive, int(gv3.health), gv3.is_physics_processing()]
+		else:
+			await _tap(IN.SPECIAL)
+			await _seconds(1.5)
+			extra = "a %d m" % int(dist)
+		var dmg: float = hp0 - e.health
+		ok = ok and dmg > 50.0
+		all_ok = all_ok and ok
+		lines.append("%s %s %d de daño (%s)" % [_melee().data.special_name, "✓" if ok else "✗", int(dmg), extra])
+		_park(e)
+		e.max_health = 700.0
+	_check("Especiales de los 4 chasis", all_ok, " · ".join(lines))
+	gv3.apply_chassis(_chassis("gv3"))
+
+func _test_upgrades() -> void:
+	await _reset_gv3()
+	var up := gv3.get_node("Upgrades") as UpgradeManager
+	var hp_before: float = gv3.max_health
+	var armor_up: UpgradeData = load("res://data/upgrades/armor_plating.tres")
+	var rate_up: UpgradeData = load("res://data/upgrades/fire_rate.tres")
+	up.apply(armor_up)
+	up.apply(rate_up)
+	gv3.recompute_stats()
+	gv3.recompute_stats()
+	var hp_after: float = gv3.max_health
+	var rate: float = (gv3.get_node("WeaponSystem") as WeaponSystem).primary_rate_mult
+	gv3.apply_chassis(_chassis("titan01"))
+	await _frames(3)
+	var t1_hp: float = gv3.max_health
+	var roll: Array = up.roll(3)
+	_check("Mejoras: se aplican, no se acumulan al recalcular y se conservan al cambiar de chasis",
+		is_equal_approx(hp_after, hp_before * 1.15) and is_equal_approx(rate, 1.12) and is_equal_approx(t1_hp, 2000.0 * 1.15) and roll.size() == 3,
+		"blindaje %d → %d · cadencia ×%.2f · TITÁN-01 %d · sorteo %d cartas" % [int(hp_before), int(hp_after), rate, int(t1_hp), roll.size()])
+	up.set_levels({})
+	gv3.apply_chassis(_chassis("gv3"))
+
+func _spawn_zombie(id: String, pos: Vector3) -> Zombie:
+	var z := Zombie.create(load("res://data/zombies/%s.tres" % id))
+	main.add_child(z)
+	await _frames(1)
+	z.activate(pos)
+	return z
+
+func _test_zombie_roles() -> void:
+	await _reset_gv3(Vector3(-80.0, 0.0, 95.0))
+	gv3.max_health = 99999.0
+	gv3.health = 99999.0
+	var hp0: float = gv3.health
+	var runner: Zombie = await _spawn_zombie("runner", Vector3(-80.0, 0.0, 70.0))
+	await _seconds(2.5)
+	var runner_hit: bool = gv3.health < hp0
+	runner.take_damage(500.0, runner.get_aim_point(), Vector3.ZERO, false, gv3.global_position)
+	# Blindado: el disparo frontal rebota en las placas; la espada las rompe.
+	var brute: Zombie = await _spawn_zombie("brute", Vector3(-80.0, 0.0, 75.0))
+	brute.rotation.y = 0.0
+	brute.look_at(Vector3(-80.0, 0.0, 95.0) * Vector3(1, 0, 1) + Vector3(0, brute.global_position.y, 0), Vector3.UP)
+	await _frames(2)
+	var b0: float = brute.health
+	brute.take_damage(100.0, brute.get_aim_point(), Vector3.ZERO, false, gv3.global_position, 1.0)
+	var gun_dmg: float = b0 - brute.health
+	var b1: float = brute.health
+	for i: int in 4:
+		brute.take_damage(100.0, brute.get_aim_point(), Vector3.ZERO, true, gv3.global_position, 2.2)
+	var plates_broken: bool = brute.plates <= 0.0
+	brute.take_damage(1e6, brute.get_aim_point(), Vector3.ZERO, true, gv3.global_position)
+	# Escupidor: dispara en arco a distancia.
+	var spitter: Zombie = await _spawn_zombie("spitter", Vector3(-80.0, 0.0, 40.0))
+	var hp1: float = gv3.health
+	var spit_ok: bool = false
+	for f: int in 420:  # hasta 7 s: enfriamiento aleatorio + preparación + vuelo del ácido
+		await _frames(1)
+		if not get_tree().get_nodes_in_group(&"enemy_projectiles").is_empty() or gv3.health < hp1:
+			spit_ok = true
+			break
+	spitter.take_damage(1e6, spitter.get_aim_point(), Vector3.ZERO, false, gv3.global_position)
+	_check("Zombis: enjambre ataca, placas del blindado reducen disparos y ceden a la espada, escupidor lanza ácido",
+		runner_hit and gun_dmg <= 25.0 and plates_broken and spit_ok,
+		"enjambre dañó: %s · disparo frontal al blindado: %d de 100 · placas rotas con espada: %s · ácido: %s" % [runner_hit, int(gun_dmg), plates_broken, spit_ok])
+	for z: Zombie in [runner, brute, spitter]:
+		z.queue_free()
+	gv3.recompute_stats()
+
+func _test_wave_and_upgrade_flow() -> void:
+	await _reset_gv3(Vector3(0.0, 0.0, 0.0))
+	gv3.max_health = 99999.0
+	gv3.health = 99999.0
+	var d := main.get_node("WaveDirector") as WaveDirector
+	var offered: Array = [false]
+	var cb := func(_i: int, _c: Array) -> void: offered[0] = true
+	d.upgrade_offered.connect(cb)
+	d.first_delay = 0.2
+	d.start()
+	await _seconds(1.5)
+	var w: int = d.wave
+	await _seconds(2.0)
+	var alive: int = d.alive_count()
+	# Limpiar la oleada a la fuerza (todos los zombis activos mueren).
+	for k: int in 40:
+		for n: Node in get_tree().get_nodes_in_group(&"enemies"):
+			if n is Zombie:
+				(n as Zombie).take_damage(1e6, (n as Zombie).get_aim_point(), Vector3.ZERO, false, gv3.global_position)
+		await _seconds(0.25)
+		if d.phase == WaveDirector.Phase.INTERMISSION:
+			break
+	var cleared: bool = d.phase == WaveDirector.Phase.INTERMISSION
+	var hp_before: float = gv3.max_health
+	var picked: bool = d.choose_upgrade(0, 0)
+	d.upgrade_offered.disconnect(cb)
+	_check("Oleadas: aparecen zombis, se limpia la oleada y se ofrece/aplica una mejora",
+		w == 1 and alive > 0 and cleared and offered[0] and picked and d.kills > 0,
+		"oleada %d · zombis activos %d · limpiada: %s · cartas: %s · elegida: %s · bajas %d" % [w, alive, cleared, offered[0], picked, d.kills])
+	d.phase = WaveDirector.Phase.IDLE
+	(gv3.get_node("Upgrades") as UpgradeManager).set_levels({})
+
+func _test_stress() -> void:
+	await _reset_gv3(Vector3(0.0, 0.0, 30.0))
+	gv3.max_health = 99999.0
+	gv3.health = 99999.0
+	var d := main.get_node("WaveDirector") as WaveDirector
+	d.first_delay = 0.1
+	d.start()
+	var actions: Array[StringName] = [IN.MOVE_FORWARD, IN.MOVE_LEFT, IN.MOVE_RIGHT, IN.MOVE_BACK, IN.QUICK_BOOST, IN.TRANSFORM,
+		IN.JUMP_ASCEND, IN.MELEE, IN.SPECIAL, IN.FIRE_PRIMARY, IN.FIRE_SECONDARY, IN.LOCK_ON, IN.DESCEND]
+	var bad: int = 0
+	var states_seen: Dictionary = {}
+	var chassis_ids: Array[String] = ["gv3", "sr5", "titan_v", "titan01"]
+	for i: int in 300:
+		var a: StringName = actions[randi() % actions.size()]
+		if randf() < 0.5:
+			Input.action_press(a)
+		else:
+			Input.action_release(a)
+		if i % 100 == 50:
+			gv3.apply_chassis(_chassis(chassis_ids[(i / 100) % 4]))
+		await _frames(3)
+		states_seen[gv3.state_machine.current_name()] = true
+		if not gv3.velocity.is_finite() or not gv3.global_position.is_finite():
+			bad += 1
+	_release_all()
+	d.phase = WaveDirector.Phase.IDLE
+	for n: Node in get_tree().get_nodes_in_group(&"enemies"):
+		if n is Zombie:
+			(n as Zombie).deactivate()
+	await _seconds(2.5)
+	var loop_ok: bool = not gv3.is_loop_playing(&"SFX_ThrusterLoop") or gv3.mode == MechaController.Mode.JET
+	var ts_ok: bool = is_equal_approx(Engine.time_scale, 1.0)
+	_check("Estrés: 15 s de entradas aleatorias con horda y cambios de chasis",
+		bad == 0 and loop_ok and ts_ok and states_seen.size() >= 5,
+		"valores inválidos %d · estados visitados %d · bucle del propulsor correcto: %s · time_scale 1: %s" % [bad, states_seen.size(), loop_ok, ts_ok])
+	gv3.apply_chassis(_chassis("gv3"))
+
+func _park(e: Node3D) -> void:
+	e.process_mode = Node.PROCESS_MODE_DISABLED
+	e.global_position += Vector3(0.0, -500.0, 0.0)
+
+## En modo headless Godot no enruta eventos táctiles por el viewport, así que
+## la prueba entrega cada evento directamente a TouchControls._input().
+func _touch(idx: int, pos: Vector2, pressed: bool) -> void:
+	var t := InputEventScreenTouch.new()
+	t.index = idx
+	t.position = pos
+	t.pressed = pressed
+	(main.get_node("TouchControls") as TouchControls)._input(t)
+
+func _drag(idx: int, pos: Vector2, rel: Vector2) -> void:
+	var d := InputEventScreenDrag.new()
+	d.index = idx
+	d.position = pos
+	d.relative = rel
+	(main.get_node("TouchControls") as TouchControls)._input(d)
+
+func _test_touch_controls() -> void:
+	await _reset_gv3()
+	var tc := main.get_node("TouchControls") as TouchControls
+	tc.force_enabled = true
+	tc.enabled = true
+	tc.visible = true
+	var hud0 := main.get_node("HUD") as HUD
+	if hud0.is_picker_open():
+		hud0._close_picker()
+	var size: Vector2 = get_viewport().get_visible_rect().size
+	# Joystick: dedo en la izquierda y arrastre hacia arriba = avanzar
+	var start: Vector3 = gv3.global_position
+	var o := Vector2(size.x * 0.15, size.y * 0.7)
+	_touch(0, o, true)
+	_drag(0, o + Vector2(0, -150), Vector2(0, -150))
+	await _seconds(1.0)
+	var moved: float = start.distance_to(gv3.global_position)
+	# Mirar: segundo dedo en la derecha (zona libre) y arrastre horizontal
+	var yaw0: float = gv3.camera_rig.yaw
+	var lp := Vector2(size.x * 0.6, size.y * 0.25)
+	_touch(1, lp, true)
+	_drag(1, lp + Vector2(120, 0), Vector2(120, 0))
+	await _frames(3)
+	var turned: bool = absf(gv3.camera_rig.yaw - yaw0) > 0.3
+	_touch(1, lp + Vector2(120, 0), false)
+	_touch(0, o + Vector2(0, -150), false)
+	await _seconds(0.5)
+	# Botón ESPADA con un tercer dedo
+	tc._layout()
+	var melee_pos: Vector2 = Vector2.ZERO
+	for b: Dictionary in tc._buttons:
+		if b.id == &"melee":
+			melee_pos = b.pos
+	_touch(2, melee_pos, true)
+	await _frames(3)
+	var st: StringName = gv3.state_machine.current_name()
+	_touch(2, melee_pos, false)
+	await _seconds(0.8)
+	# Tocar una carta del hangar elige ese mecha
+	var hud := main.get_node("HUD") as HUD
+	hud._open_hangar()
+	await _frames(3)
+	var card := hud._picker_cards.get_child(1) as Control
+	_touch(3, card.get_global_rect().get_center(), true)
+	await _frames(2)
+	_touch(3, card.get_global_rect().get_center(), false)
+	await _frames(3)
+	var picked: bool = gv3.chassis.id == &"sr5" and not hud.is_picker_open()
+	_check("Controles táctiles: joystick, mirar, botón de espada y tocar cartas",
+		moved > 6.0 and turned and st == &"MeleeAttack" and picked,
+		"avanzó %.1f m · giró cámara: %s · ESPADA → %s · carta tocada → %s" % [moved, turned, st, gv3.chassis.display_name])
+	tc.force_enabled = false
+	tc.enabled = false
+	gv3.apply_chassis(_chassis("gv3"))
+	var d := main.get_node("WaveDirector") as WaveDirector
+	d.phase = WaveDirector.Phase.IDLE
+
+# =====================================================================
+# v3 · Combate estilo Gundam Breaker 4, piezas y Full Burst
+# =====================================================================
+## Pesado neutro, lanzador (tras L1) y remate (tras L3) sobre un blanco fijo.
+func _test_heavy_tree() -> void:
+	await _reset_gv3(Vector3(-80.0, 0.0, 95.0))
+	var e := _activate("Enemy_Static", Vector3(-80.0, 0.0, 86.0))
+	e.health = e.max_health
+	var labels: Array[String] = []
+	var cb := func(_t: Node3D, _d: float, _b: bool) -> void:
+		if labels.is_empty() or labels[-1] != _melee().last_label:
+			labels.append(_melee().last_label)
+	_melee().hit_landed.connect(cb)
+	# Pesado neutro
+	await _tap(IN.HEAVY)
+	await _seconds(0.9)
+	var neutral: String = _melee().last_label
+	# L1 → pesado = lanzador (el mecha sube)
+	await _reset_gv3(Vector3(-80.0, 0.0, 95.0))
+	await _tap(IN.MELEE)
+	await _seconds(0.12)
+	await _tap(IN.HEAVY)
+	var max_y: float = 0.0
+	for f: int in 50:
+		await _frames(1)
+		max_y = maxf(max_y, gv3.global_position.y)
+	var launcher: String = _melee().last_label
+	await _seconds(1.5)
+	# L1 L2 L3 → pesado = remate
+	await _reset_gv3(Vector3(-80.0, 0.0, 95.0))
+	for k: int in 3:
+		await _tap(IN.MELEE)
+		await _seconds(0.2)
+	await _tap(IN.HEAVY)
+	await _seconds(1.0)
+	var finisher: String = _melee().last_label
+	_melee().hit_landed.disconnect(cb)
+	_check("GB4: pesado neutro, lanzador tras L1 (eleva al mecha) y remate tras L3",
+		neutral == "heavy" and launcher == "launcher" and max_y > 3.0 and finisher == "finisher",
+		"neutro %s · tras L1 %s (altura %.1f m) · tras L3 %s · golpes %s" % [neutral, launcher, max_y, finisher, labels])
+	_park(e)
+
+## Mantener pesado: nivel 2 de carga, golpe cargado con más daño que el pesado normal.
+func _test_charged_heavy() -> void:
+	await _reset_gv3(Vector3(-80.0, 0.0, 95.0))
+	var e := _activate("Enemy_Static", Vector3(-80.0, 0.0, 86.0))
+	e.health = e.max_health
+	var max_level: Array[int] = [0]
+	var cb := func(_r: float, l: int) -> void: max_level[0] = maxi(max_level[0], l)
+	_melee().charge_changed.connect(cb)
+	var hp0: float = e.health
+	Input.action_press(IN.HEAVY)
+	await _seconds(1.15)
+	var state_while: StringName = gv3.state_machine.current_name()
+	Input.action_release(IN.HEAVY)
+	await _seconds(1.0)
+	var charged_dmg: float = hp0 - e.health
+	var label: String = _melee().last_label
+	_melee().charge_changed.disconnect(cb)
+	# Referencia: pesado sin cargar (el cargado empujó al blanco: se recoloca)
+	await _reset_gv3(Vector3(-80.0, 0.0, 95.0))
+	e = _activate("Enemy_Static", Vector3(-80.0, 0.0, 86.0))
+	e.health = e.max_health
+	await _frames(5)
+	var hp1: float = e.health
+	await _tap(IN.HEAVY)
+	await _seconds(1.0)
+	var heavy_dmg: float = hp1 - e.health
+	_check("GB4: golpe pesado cargado (nivel 2) hace más daño que el pesado normal",
+		state_while == &"MeleeAttack" and max_level[0] == 2 and label == "charged" and charged_dmg > heavy_dmg * 1.5 and heavy_dmg > 0.0,
+		"nivel máx %d · tipo %s · daño cargado %d vs pesado %d" % [max_level[0], label, int(charged_dmg), int(heavy_dmg)])
+	_park(e)
+
+## En el aire: ligero = combo aéreo (queda suspendido); pesado = picado con explosión.
+func _test_aerial_and_plunge() -> void:
+	await _reset_gv3(Vector3(20.0, 0.0, 95.0))
+	gv3.max_health = 99999.0
+	gv3.health = 99999.0
+	var z: Zombie = await _spawn_zombie("runner", Vector3(20.0, 0.0, 88.0))
+	z.health = 5000.0
+	z.process_mode = Node.PROCESS_MODE_DISABLED  # quieto como blanco
+	await _tap(IN.JUMP_ASCEND)
+	await _seconds(0.25)
+	await _tap(IN.MELEE)
+	await _frames(3)
+	var aerial: String = _melee().last_label
+	await _seconds(0.25)
+	var still_air: bool = not gv3.is_on_floor() and gv3.global_position.y > 2.0
+	await _tap(IN.HEAVY)
+	await _frames(3)
+	var plunge: String = _melee().last_label
+	var hp0: float = z.health
+	z.process_mode = Node.PROCESS_MODE_INHERIT
+	var landed: bool = false
+	for f: int in 120:
+		await _frames(1)
+		if gv3.is_on_floor():
+			landed = true
+			break
+	await _seconds(0.4)
+	var aoe_dmg: float = hp0 - z.health
+	_check("GB4: combo aéreo suspendido y picado con explosión al aterrizar",
+		aerial == "aerial" and still_air and plunge == "plunge" and landed and aoe_dmg > 0.0,
+		"aéreo %s · en el aire: %s · picado %s · aterrizó %s · daño en área %d" % [aerial, still_air, plunge, landed, int(aoe_dmg)])
+	z.queue_free()
+	gv3.recompute_stats()
+
+## Malabares (lanzador deja al zombi en el aire) y ruptura con botín.
+func _test_juggle_and_break() -> void:
+	await _reset_gv3(Vector3(-80.0, 0.0, 95.0))
+	for p: Node in get_tree().get_nodes_in_group(&"pickups"):
+		p.queue_free()
+	var runner: Zombie = await _spawn_zombie("runner", Vector3(-80.0, 0.0, 60.0))
+	runner.health = 5000.0
+	await _frames(5)
+	runner.take_damage(10.0, runner.get_aim_point(), Vector3(0.0, 19.0, 0.0), true, gv3.global_position, 2.0, 0.0)
+	var airborne: bool = runner.state == Zombie.Z.AIRBORNE
+	var max_y: float = 0.0
+	for f: int in 40:
+		await _frames(1)
+		max_y = maxf(max_y, runner.global_position.y)
+	var brute: Zombie = await _spawn_zombie("brute", Vector3(-60.0, 0.0, 60.0))
+	var near: Zombie = await _spawn_zombie("runner", Vector3(-62.0, 0.0, 64.0))
+	near.health = 5000.0
+	await _frames(3)
+	var near_hp: float = near.health
+	var broke: Array[bool] = [false]
+	brute.broken.connect(func(_z: Zombie) -> void: broke[0] = true)
+	brute.take_damage(50.0, brute.get_aim_point(), Vector3.ZERO, true, Vector3(-60.0, 0.0, 30.0), 2.2, 600.0)
+	await _frames(2)
+	var stunned: bool = brute.state == Zombie.Z.STAGGER and brute.is_broken()
+	var b_hp: float = brute.health
+	brute.take_damage(100.0, brute.get_aim_point(), Vector3.ZERO, false, Vector3(-60.0, 0.0, 30.0), 1.0)
+	var amplified: float = b_hp - brute.health
+	var loot: int = get_tree().get_nodes_in_group(&"pickups").size()
+	_check("Ruptura: lanzador deja al zombi en el aire; BREAK aturde, ×2 daño, explota sobre otros zombis y suelta botín",
+		airborne and max_y > 3.0 and broke[0] and stunned and amplified >= 190.0 and near.health < near_hp and loot > 0,
+		"en el aire %s (%.1f m) · break %s · aturdido %s · daño ×%.1f · vecino dañado %s · botín %d" % [airborne, max_y, broke[0], stunned, amplified / 100.0, near.health < near_hp, loot])
+	for z: Zombie in [runner, brute, near]:
+		z.queue_free()
+	for p: Node in get_tree().get_nodes_in_group(&"pickups"):
+		p.queue_free()
+
+## Piezas: equipar suma estadísticas, misiles simultáneos, reciclado y recogida con imán.
+func _test_parts_build() -> void:
+	await _reset_gv3(Vector3(-80.0, 0.0, 95.0))
+	var build := gv3.get_node("Build") as BuildManager
+	# Punto de partida limpio: el botín aleatorio de pruebas anteriores (rupturas)
+	# pudo equipar piezas y dejar recogibles en el suelo.
+	for p: Node in get_tree().get_nodes_in_group(&"pickups"):
+		p.queue_free()
+	for slot: int in PartData.Slot.size():
+		build.unequip(slot as PartData.Slot)
+	await _frames(2)
+	var weapons := gv3.get_node("WeaponSystem") as WeaponSystem
+	var hp0: float = gv3.max_health
+	var torso := load("res://data/parts/torso_reinforced.tres") as PartData
+	var missiles := load("res://data/parts/pack_missiles.tres") as PartData
+	var thruster := load("res://data/parts/pack_thruster.tres") as PartData
+	build.offer(torso)
+	var hp_ok: bool = absf(gv3.max_health - hp0 * 1.12) < 1.0
+	build.offer(missiles)
+	var missiles_ok: bool = weapons.missile_count == 4
+	gv3.burst = 0.0
+	var salvaged: bool = not build.offer(thruster)  # común en ranura con rara → reciclada
+	var burst_gain: bool = gv3.burst > 0.0
+	# Las mejoras de oleada y las piezas conviven sin acumularse
+	var ups := gv3.get_node("Upgrades") as UpgradeManager
+	ups.set_levels({&"armor_plating": 1})
+	# StatBlock suma los porcentajes (+15 % mejora, +12 % pieza = ×1,27): sin efecto bola de nieve.
+	var combined_ok: bool = absf(gv3.max_health - hp0 * 1.27) < 2.0
+	ups.set_levels({})
+	var after_reset: bool = absf(gv3.max_health - hp0 * 1.12) < 1.0
+	# Disparo de cañón con misiles de mochila (armas simultáneas)
+	weapons._secondary_cd = 0.0
+	weapons.heat = 0.0
+	weapons.overheated = false
+	Input.action_press(IN.FIRE_SECONDARY)
+	await _frames(3)
+	Input.action_release(IN.FIRE_SECONDARY)
+	var heat_from_missiles: bool = weapons.heat > 0.0
+	# Recogida con imán
+	var arms := load("res://data/parts/arms_power.tres") as PartData
+	PartPickup.spawn(gv3.global_position + Vector3(10.0, 0.0, 0.0), PartPickup.Kind.PART, arms)
+	await _seconds(1.8)
+	var picked: bool = build.part_in(PartData.Slot.ARMS) == arms
+	var arms_slot: String = String(build.part_in(PartData.Slot.ARMS).id) if build.part_in(PartData.Slot.ARMS) != null else "vacía"
+	var attach: bool = build.get_node_or_null("PartAttachments") != null
+	for slot: PartData.Slot in [PartData.Slot.TORSO, PartData.Slot.BACKPACK, PartData.Slot.ARMS]:
+		build.unequip(slot)
+	var clean: bool = absf(gv3.max_health - hp0) < 1.0 and weapons.missile_count == 0
+	_check("Piezas: estadísticas, misiles simultáneos, reciclado, convivencia con mejoras e imán de recogida",
+		hp_ok and missiles_ok and salvaged and burst_gain and combined_ok and after_reset and heat_from_missiles and picked and attach and clean,
+		"blindaje ×1.12 %s · misiles %s · reciclada %s (+burst %s) · mejora+pieza %s · reset %s · calor misiles %s · recogida %s (%s) · accesorio %s · limpio %s" % [
+			hp_ok, missiles_ok, salvaged, burst_gain, combined_ok, after_reset, heat_from_missiles, picked, arms_slot, attach, clean])
+	await _seconds(1.0)
+
+## Full Burst: barra llena → secuencia invulnerable con misiles teledirigidos y onda final.
+func _test_full_burst() -> void:
+	await _reset_gv3(Vector3(0.0, 0.0, 0.0))
+	gv3.max_health = 99999.0
+	gv3.health = 99999.0
+	var zs: Array[Zombie] = []
+	for k: int in 5:
+		var a: float = TAU * k / 5.0
+		var z: Zombie = await _spawn_zombie("runner", Vector3(cos(a) * 30.0, 0.0, sin(a) * 30.0))
+		z.health = 260.0
+		zs.append(z)
+	await _frames(3)
+	var blocked: bool = not gv3.can_full_burst()
+	gv3.burst = gv3.burst_max
+	await _tap(IN.BURST)
+	await _frames(3)
+	var in_burst: bool = gv3.state_machine.current_name() == &"FullBurst"
+	var consumed: bool = gv3.burst == 0.0
+	var hp_before: float = gv3.health
+	gv3.take_damage(500.0, gv3.global_position, Vector3.ZERO, true, gv3.global_position + Vector3(10, 0, 0))
+	var invulnerable: bool = gv3.health == hp_before
+	var max_y: float = 0.0
+	for f: int in 360:  # los hit-stops alargan la secuencia en ticks de física
+		await _frames(1)
+		max_y = maxf(max_y, gv3.global_position.y)
+		if f > 60 and gv3.state_machine.current_name() != &"FullBurst":
+			break
+	var damaged: int = 0
+	for z: Zombie in zs:
+		if not z.active or z.health < 260.0:
+			damaged += 1
+	var ended: bool = gv3.state_machine.current_name() != &"FullBurst"
+	_check("Full Burst: requiere barra llena, invulnerable, se eleva, misiles teledirigidos y onda final",
+		blocked and in_burst and invulnerable and max_y > 4.0 and damaged >= 4 and ended and consumed,
+		"bloqueado sin barra %s · estado %s · invulnerable %s · altura %.1f m · zombis alcanzados %d/5 · terminó %s" % [
+			blocked, in_burst, invulnerable, max_y, damaged, ended])
+	for z: Zombie in zs:
+		z.queue_free()
+	await _seconds(0.6)
+	gv3.recompute_stats()
+
+# =====================================================================
+# v3.1 · Transformación en vehículo y habilidad de vehículo de los 4 chasis
+# =====================================================================
+func _test_all_vehicles() -> void:
+	var lines: Array[String] = []
+	var all_ok: bool = true
+	for id: String in ["gv3", "sr5", "titan_v", "titan01"]:
+		await _reset_gv3(Vector3(20.0, 0.0, 100.0))
+		gv3.apply_chassis(_chassis(id))
+		gv3.max_health = 99999.0
+		gv3.health = 99999.0
+		await _frames(5)
+		await _tap(IN.TRANSFORM)
+		await _seconds(gv3.transform_duration + 0.15)
+		var vehicle_ok: bool = gv3.mode == MechaController.Mode.JET
+		var st: StringName = gv3.state_machine.current_name()
+		var expect: StringName = &"FlightMode" if gv3.vehicle_flies() else &"VehicleMode"
+		# Conducir/volar hacia delante (−Z, lejos de las coberturas)
+		Input.action_press(IN.MOVE_FORWARD)
+		await _seconds(1.6)
+		var speed: float = gv3.horizontal_speed()
+		Input.action_release(IN.MOVE_FORWARD)
+		# Habilidad del vehículo contra un zombi delante
+		var fwd := Vector3(-sin(gv3.facing_yaw), 0.0, -cos(gv3.facing_yaw))
+		if gv3.vehicle_flies():
+			fwd = gv3.camera_rig.get_aim_direction()
+			fwd.y = 0.0
+			fwd = fwd.normalized()
+		var zpos: Vector3 = gv3.global_position + fwd * (9.0 if id != "gv3" else 30.0)
+		zpos.y = 0.0
+		var z: Zombie = await _spawn_zombie("brute" if id == "titan01" else "runner", zpos)
+		z.health = 5000.0
+		z.process_mode = Node.PROCESS_MODE_DISABLED
+		await _frames(2)
+		z.process_mode = Node.PROCESS_MODE_INHERIT
+		var hp0: float = z.health
+		gv3.energy = gv3.max_energy
+		var ab := gv3.get_node("VehicleAbility") as VehicleAbility
+		if gv3.vehicle_flies():
+			gv3.camera_rig.pitch = atan2((z.get_aim_point() - gv3.camera_rig.get_aim_origin()).y,
+				Vector2(zpos.x - gv3.global_position.x, zpos.z - gv3.global_position.z).length())
+			await _frames(2)
+		await _tap(IN.SPECIAL)
+		await _seconds(2.2)
+		var used: bool = ab.cooldown > 0.0
+		var dmg: float = hp0 - z.health
+		z.queue_free()
+		await _tap(IN.TRANSFORM)
+		await _seconds(gv3.transform_duration + 0.2)
+		var back: bool = gv3.mode == MechaController.Mode.ROBOT
+		var min_speed: float = gv3.walk_speed * 1.6
+		var ok: bool = vehicle_ok and st == expect and speed > min_speed and used and dmg > 0.0 and back
+		all_ok = all_ok and ok
+		lines.append("%s→%s %s (%s, %.0f m/s, %s %d dmg)" % [id, gv3.chassis.vehicle_name, "✓" if ok else "✗", st, speed, ab.display_name(), int(dmg)])
+		await _seconds(0.5)
+	gv3.apply_chassis(_chassis("gv3"))
+	await _frames(5)
+	gv3.recompute_stats()
+	_check("Vehículos: los 4 se transforman, se mueven más rápido que a pie, usan su habilidad y vuelven a robot",
+		all_ok, " · ".join(lines))
+
+## GV-3: robot → guardián (C) vuela bajo y puede usar la espada; Q vuelve a robot.
+func _test_gv3_guardian() -> void:
+	await _reset_gv3(Vector3(20.0, 0.0, 100.0))
+	await _tap(IN.GUARDIAN)
+	await _seconds(gv3.transform_duration + 0.15)
+	var guardian: bool = gv3.mode == MechaController.Mode.GUARDIAN
+	var st: StringName = gv3.state_machine.current_name()
+	Input.action_press(IN.JUMP_ASCEND)
+	await _seconds(0.8)
+	Input.action_release(IN.JUMP_ASCEND)
+	var alt: float = gv3.global_position.y
+	await _seconds(1.0)
+	var held: bool = absf(gv3.global_position.y - alt) < 1.5  # vuelo bajo estable al soltar
+	await _tap(IN.MELEE)
+	await _frames(3)
+	var melee_ok: bool = gv3.state_machine.current_name() == &"MeleeAttack"
+	await _seconds(1.0)
+	await _tap(IN.TRANSFORM)
+	await _seconds(gv3.transform_duration + 0.2)
+	var back: bool = gv3.mode == MechaController.Mode.ROBOT
+	await _seconds(2.0)
+	_check("GV-3 Guardián: vuela, usa la espada y vuelve a robot",
+		guardian and st == &"FlightMode" and alt > 4.0 and held and melee_ok and back,
+		"guardián %s · estado %s · altura %.1f m (mantiene %s) · espada %s · robot %s" % [guardian, st, alt, held, melee_ok, back])
+
+# =====================================================================
+# v3.2 · HUD: botín apilado, cadena BREAK junto al combo, ayuda contextual,
+# fila R según la forma y tope de columnas de luz.
+# =====================================================================
+func _test_hud_readability() -> void:
+	await _reset_gv3(Vector3(20.0, 0.0, 100.0))
+	var hud := main.get_node("HUD") as HUD
+	if hud.is_picker_open():
+		hud._close_picker()
+	var ids: Array[String] = ["arms_power", "legs_sprint", "ranged_rail", "pack_wings"]
+	for id: String in ids:
+		hud._on_part(load("res://data/parts/%s.tres" % id) as PartData, false)
+	await _frames(3)
+	var visible_feed: int = 0
+	for f: Dictionary in hud._feed:
+		if (f.panel as Panel).visible:
+			visible_feed += 1
+	var newest_top: bool = (hud._feed[0].title as Label).text.contains("Alas de enlace")
+	GameFeelManager.report_break(gv3.global_position + Vector3(0, 0, -20), false)
+	GameFeelManager.report_break(gv3.global_position + Vector3(0, 0, -22), false)
+	await _frames(2)
+	var chain_ok: bool = hud._break_label.text == "BREAK ×2" and not hud._banner.text.contains("BREAK")
+	await _tap(IN.TRANSFORM)
+	await _seconds(gv3.transform_duration + 0.2)
+	await _frames(2)
+	var hint_ok: bool = hud._hint_panel.visible and hud._hint.text.contains("Q robot")
+	var special_ok: bool = hud._special_label.text.begins_with(gv3.chassis.vehicle_special_name.to_upper())
+	await _tap(IN.TRANSFORM)
+	await _seconds(gv3.transform_duration + 0.2)
+	for p: Node in get_tree().get_nodes_in_group(&"pickups"):
+		p.queue_free()
+	await _frames(2)
+	var rare := load("res://data/parts/arms_shield.tres") as PartData
+	for k: int in 6:
+		PartPickup.spawn(gv3.global_position + Vector3(60.0 + k * 3.0, 0.0, -60.0), PartPickup.Kind.PART, rare)
+	await _frames(3)
+	var pillars_ok: bool = PartPickup._pillars_alive <= PartPickup.MAX_PILLARS
+	for p: Node in get_tree().get_nodes_in_group(&"pickups"):
+		p.queue_free()
+	await _frames(2)
+	_check("HUD v3.2: botín apilado (3 máx.), BREAK ×N junto al combo sin cartel central, ayuda contextual, fila R por forma y tope de columnas",
+		visible_feed == 3 and newest_top and chain_ok and hint_ok and special_ok and pillars_ok,
+		"avisos %d (nuevo arriba %s) · cadena «%s» · ayuda %s «%s» · R «%s» · columnas %d" % [
+			visible_feed, newest_top, hud._break_label.text, hud._hint_panel.visible, hud._hint.text, hud._special_label.text, PartPickup._pillars_alive])
+
+# =====================================================================
+# v3.3 · Modelos .glb: piloto GV-3 (cabeza + mochila), sockets, materiales
+# compartidos, culling, limpieza de física/luces, fallback y accesorio de pieza.
+# =====================================================================
+func _test_glb_models() -> void:
+	var data: ChassisData = _chassis("gv3")
+	var v: Node3D = ChassisBuilder.build_visual(data)
+	var slots: PackedStringArray = v.get_meta(&"glb_slots", PackedStringArray())
+	var neck := v.find_child("Neck", true, false) as Node3D
+	var head_model := neck.get_node_or_null("Model_head") as Node3D
+	var proc_left: int = 0
+	for c: Node in neck.get_children():
+		if c is MeshInstance3D:
+			proc_left += 1
+	var thr := v.find_child("ThrusterFX_L", true, false) as Node3D
+	var socket_ok: bool = thr != null and thr.position.distance_to(Vector3(-0.6, -0.55, 1.3)) < 0.01 and thr.get_node_or_null("Flame") != null
+	var shared_mat: bool = false
+	var culled: bool = false
+	if head_model != null:
+		for mi: Node in head_model.find_children("*", "MeshInstance3D", true, false):
+			var m := mi as MeshInstance3D
+			culled = m.visibility_range_end == ModelLibrary.VIS_RANGE_ROBOT
+			var sm := m.get_surface_override_material(0) as ShaderMaterial
+			shared_mat = sm != null and sm.has_meta("role") and sm.shader.resource_path == ChassisBuilder.HULL_SHADER_PATH
+	var has_head: bool = head_model != null
+	var no_physics: bool = v.find_children("*", "CollisionObject3D", true, false).is_empty() \
+		and v.find_children("*", "Light3D", true, false).is_empty()
+	v.free()
+	# Fallback procedural: interruptor global apagado y carpeta inexistente.
+	ModelLibrary.enabled = false
+	var v2: Node3D = ChassisBuilder.build_visual(data)
+	var fb_off: bool = v2.find_child("Model_head", true, false) == null and v2.find_child("Visor", true, false) != null
+	v2.free()
+	ModelLibrary.enabled = true
+	var ghost: ChassisData = data.duplicate() as ChassisData
+	ghost.model_set = &"no_existe"
+	var v3: Node3D = ChassisBuilder.build_visual(ghost)
+	var fb_missing: bool = v3.find_child("Model_head", true, false) == null and v3.find_child("Visor", true, false) != null
+	v3.free()
+	# Limpieza de un .glb "sucio": cuerpo físico, forma y luz fuera; la malla se queda.
+	var dirty := Node3D.new()
+	var body := StaticBody3D.new()
+	var cs := CollisionShape3D.new()
+	cs.shape = BoxShape3D.new()
+	body.add_child(cs)
+	var inner := MeshInstance3D.new()
+	inner.mesh = BevelMesh.box(Vector3.ONE)
+	body.add_child(inner)
+	dirty.add_child(body)
+	dirty.add_child(OmniLight3D.new())
+	ModelLibrary.sanitize(dirty)
+	var clean: bool = dirty.find_children("*", "CollisionObject3D", true, false).is_empty() \
+		and dirty.find_children("*", "Light3D", true, false).is_empty() and dirty.find_children("*", "MeshInstance3D", true, false).size() == 1
+	dirty.free()
+	# En juego: el GV-3 de la escena usa los modelos y la pieza con .glb se acopla.
+	await _reset_gv3(Vector3(-80.0, 0.0, 95.0))
+	var live: bool = gv3.visual.find_child("Model_head", true, false) != null
+	var build := gv3.get_node("Build") as BuildManager
+	build.offer(load("res://data/parts/arms_shield.tres") as PartData)
+	await _frames(2)
+	var part_glb: bool = gv3.visual.find_child("Model_part", true, false) != null
+	build.unequip(PartData.Slot.ARMS)
+	await _frames(2)
+	_check("Modelos .glb: piloto GV-3 (cabeza+mochila), sockets, material compartido, culling, sin física/luces, fallback y pieza",
+		slots.has("head") and slots.has("backpack") and has_head and proc_left == 0 and socket_ok and shared_mat
+		and culled and no_physics and fb_off and fb_missing and clean and live and part_glb,
+		"slots %s · mallas procedurales en Neck %d · socket llama %s · material compartido %s · culling %s · sin física/luces %s · fallback %s/%s · limpieza %s · en juego %s · pieza .glb %s" % [
+			slots, proc_left, socket_ok, shared_mat, culled, no_physics, fb_off, fb_missing, clean, live, part_glb])

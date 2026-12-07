@@ -1,0 +1,18 @@
+[gd_resource type="Resource" script_class="PartData" format=3]
+
+[ext_resource type="Script" path="res://scripts/data/PartData.gd" id="1_dsyug"]
+
+[resource]
+script = ExtResource("1_dsyug")
+id = &"torso_reactor"
+display_name = "Reactor de alto rendimiento"
+description = "+20 % energía y recarga, +5 % reducción de daño"
+slot = 1
+rarity = 1
+stats = {
+"armor": 0.05,
+"energy_regen%": 0.2,
+"max_energy%": 0.2
+}
+attachment = 6
+tint = Color(0.3, 0.45, 0.8, 1)

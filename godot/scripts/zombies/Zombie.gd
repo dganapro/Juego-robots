@@ -1,0 +1,803 @@
+class_name Zombie
+extends CharacterBody3D
+## Zombi mutado guiado por datos (ZombieData). Se construye por código (cuerpo
+## por piezas con pivotes) y se reutiliza desde un pool del WaveDirector.
+## Roles (silueta legible en horda a 100 m):
+##   RUNNER  (Enjambre)  → encorvado hacia delante, brazos largos; salta y TREPA muros.
+##   BRUTE   (Blindado)  → masa ancha con UN brazo gigante y placas óseas frontales.
+##   SPITTER (Escupidor) → cuello largo y saco de ácido brillante en el pecho.
+## v3:
+##   · Barra de ruptura (Break): al llenarse queda roto (aturdido, ×daño recibido),
+##     suelta pieza/núcleo y, según el tipo, explota en área dañando a OTROS zombis.
+##   · Malabares: un lanzador (knockback.y alto) lo deja en el aire con gravedad baja
+##     para el combo aéreo; aterriza derribado.
+##   · Muerte con colapso animado (0,6 s) en vez de desaparecer de golpe.
+##   · Rendimiento: mallas biseladas compartidas (caché), 1 material de piel por tipo,
+##     sin sombras en piezas pequeñas, rango de visibilidad, separación con rejilla
+##     espacial cada 3 ticks y esquiva de obstáculos cada 3 ticks (antes: todo por tick).
+## Interfaz compartida: take_damage(), get_aim_point(), is_targetable(), grupo "enemies".
+
+signal died(zombie: Zombie)
+signal broken(zombie: Zombie)
+
+enum Z { CHASE, WINDUP, LEAP, RECOVER, STAGGER, AIRBORNE, DEAD }
+
+var data: ZombieData
+var health: float = 60.0
+var plates: float = 0.0
+var state: Z = Z.CHASE
+var active: bool = false
+var dying: bool = false
+
+var _gravity: float = 9.8
+var _state_t: float = 0.0
+var _attack_cd: float = 0.0
+var _leap_cd: float = 0.0
+var _poise_dmg: float = 0.0
+var _break: float = 0.0
+var _broken_t: float = 0.0
+var _target: Node3D
+var _mass: float = 1.0
+var _phase: float = 0.0
+var _visual: Node3D
+var _pivots: Dictionary[StringName, Node3D] = {}
+var _plate_nodes: Array[Node3D] = []
+var _sac: Node3D
+var _meshes: Array[MeshInstance3D] = []
+var _flash_mat: StandardMaterial3D
+var _glow_mat: StandardMaterial3D
+var _flash_t: float = 0.0
+var _flinch: float = 0.0
+var _shape: CollisionShape3D
+var _voice: AudioStreamPlayer3D
+var _strafe_sign: float = 1.0
+var _retarget_t: float = 0.0
+var _tick: int = 0
+var _sep: Vector3 = Vector3.ZERO
+var _avoid_n: Vector3 = Vector3.ZERO
+var _scale_var: float = 1.0
+var _halo: MeshInstance3D            # anillo de aturdimiento (malla y material compartidos)
+static var _halo_mesh: TorusMesh
+static var _halo_mats: Dictionary = {}
+
+static var _skin_cache: Dictionary = {}
+static var _mat_cache: Dictionary = {}
+static var _streams: Dictionary = {}
+
+static func create(p_data: ZombieData) -> Zombie:
+	var z := Zombie.new()
+	z.data = p_data
+	z.name = "Zombie_%s" % p_data.id
+	return z
+
+func _ready() -> void:
+	_gravity = float(ProjectSettings.get_setting("physics/3d/default_gravity", 9.8)) * 2.4
+	collision_layer = CollisionLayers.ENEMIES
+	collision_mask = CollisionLayers.ENEMY_BODY_MASK
+	floor_max_angle = deg_to_rad(50.0)
+	_mass = data.height / 3.6
+	_tick = randi() % 3
+	_build()
+	_load_streams()
+	deactivate()
+
+# =====================================================================
+# Pool
+# =====================================================================
+func activate(pos: Vector3) -> void:
+	global_position = pos
+	velocity = Vector3.ZERO
+	health = data.max_health
+	plates = data.armor_plates
+	_poise_dmg = 0.0
+	_break = 0.0
+	_broken_t = 0.0
+	_flash_t = 0.0
+	_attack_cd = randf_range(0.3, data.attack_cooldown)
+	_leap_cd = randf_range(0.5, 2.0)
+	_strafe_sign = 1.0 if randf() < 0.5 else -1.0
+	for p: Node3D in _plate_nodes:
+		p.visible = true
+	if _sac != null:
+		_sac.visible = true
+	# Variación de silueta: ±10 % de escala para que la horda no parezca clonada.
+	_scale_var = randf_range(0.9, 1.1)
+	_visual.scale = Vector3.ONE * _scale_var
+	_visual.rotation = Vector3.ZERO
+	_visual.position = Vector3.ZERO
+	_set_overlay(false)
+	if _halo != null:
+		_halo.visible = false
+	dying = false
+	_set_state(Z.CHASE)
+	active = true
+	visible = true
+	process_mode = Node.PROCESS_MODE_INHERIT
+	_shape.set_deferred("disabled", false)
+	add_to_group(&"enemies")
+	reset_physics_interpolation()
+
+func deactivate() -> void:
+	active = false
+	dying = false
+	visible = false
+	remove_from_group(&"enemies")
+	_shape.set_deferred("disabled", true)
+	process_mode = Node.PROCESS_MODE_DISABLED
+
+## Libre para el pool (ni vivo ni colapsando).
+func is_free() -> bool:
+	return not active and not dying
+
+func is_targetable() -> bool:
+	return active and state != Z.DEAD
+
+func is_broken() -> bool:
+	return _broken_t > 0.0
+
+func break_ratio() -> float:
+	return clampf(_break / maxf(data.break_gauge, 1.0), 0.0, 1.0)
+
+func get_aim_point() -> Vector3:
+	return global_position + Vector3.UP * data.height * 0.62 * _scale_var
+
+# =====================================================================
+# Comportamiento
+# =====================================================================
+func _physics_process(delta: float) -> void:
+	if dying:
+		_animate_death(delta)
+		return
+	if not active:
+		return
+	_tick += 1
+	_state_t += delta
+	_attack_cd -= delta
+	_leap_cd -= delta
+	_poise_dmg = maxf(_poise_dmg - data.poise * 0.25 * delta, 0.0)
+	if _broken_t > 0.0:
+		_broken_t -= delta
+		if _broken_t <= 0.0:
+			_break = 0.0
+	else:
+		_break = maxf(_break - data.break_gauge * 0.06 * delta, 0.0)
+	_update_flash(delta)
+	_retarget_t -= delta
+	if _retarget_t <= 0.0 or not _target_valid():
+		_target = _nearest_player()
+		_retarget_t = 0.5
+	if state == Z.AIRBORNE:
+		velocity.y -= _gravity * 0.45 * delta  # malabares: cae lento para el combo aéreo
+	elif not is_on_floor() or state == Z.LEAP:
+		velocity.y -= _gravity * delta
+
+	match state:
+		Z.CHASE:
+			_chase(delta)
+		Z.WINDUP:
+			_brake(delta, 30.0)
+			_face(_target_pos(), delta, 2.0)
+			if _state_t >= data.attack_windup:
+				_strike()
+		Z.LEAP:
+			if is_on_floor() and _state_t > 0.15:
+				if _target_valid() and _flat_dist() <= data.attack_range * 1.4:
+					_strike()
+				else:
+					_set_state(Z.RECOVER)
+		Z.RECOVER:
+			_brake(delta, 25.0)
+			if _state_t >= 0.45:
+				_set_state(Z.CHASE)
+		Z.STAGGER:
+			_brake(delta, 14.0)
+			var stun: float = (1.6 if data.role == ZombieData.Role.BRUTE else 0.8)
+			if _broken_t > 0.0:
+				stun = maxf(stun, data.break_stun)
+			if _state_t >= stun:
+				_set_state(Z.CHASE)
+		Z.AIRBORNE:
+			_brake(delta, 3.0)
+			if is_on_floor() and _state_t > 0.2 and velocity.y <= 0.0:
+				FX.dust(global_position, 0.6 * _mass)
+				_set_state(Z.STAGGER)  # aterriza derribado
+	move_and_slide()
+	_animate(delta)
+	_update_halo(delta)
+
+func _chase(delta: float) -> void:
+	if not _target_valid():
+		_brake(delta, 20.0)
+		return
+	var tp: Vector3 = _target_pos()
+	var to := Vector3(tp.x - global_position.x, 0.0, tp.z - global_position.z)
+	var dist: float = to.length()
+	var dir: Vector3 = to / maxf(dist, 0.01)
+	var desired: Vector3 = dir * data.move_speed
+	match data.role:
+		ZombieData.Role.SPITTER:
+			if dist < data.preferred_distance * 0.7:
+				desired = -dir * data.move_speed
+			elif dist < data.preferred_distance * 1.2:
+				desired = dir.cross(Vector3.UP) * _strafe_sign * data.move_speed * 0.6
+			if dist <= data.attack_range and _attack_cd <= 0.0 and _has_line_of_sight(tp):
+				_set_state(Z.WINDUP)
+				return
+		ZombieData.Role.RUNNER:
+			if dist <= data.attack_range and _attack_cd <= 0.0:
+				_set_state(Z.WINDUP)
+				return
+			if dist <= data.leap_range and dist > data.attack_range * 1.5 and _leap_cd <= 0.0 and is_on_floor():
+				_leap(dir, dist)
+				return
+		ZombieData.Role.BRUTE:
+			if dist <= data.attack_range * 0.9 and _attack_cd <= 0.0:
+				_set_state(Z.WINDUP)
+				return
+	# Separación y esquiva escalonadas: cada zombi recalcula 1 de cada 3 ticks.
+	if _tick % 3 == 0:
+		_sep = _separation()
+		_avoid_n = _obstacle_normal(desired)
+	desired += _sep * data.move_speed * 0.8
+	desired = _apply_avoid(desired)
+	var h := Vector3(velocity.x, 0.0, velocity.z).move_toward(desired, data.acceleration * delta)
+	velocity.x = h.x
+	velocity.z = h.z
+	# Trepador: si choca contra un muro y el objetivo está más alto, escala.
+	if data.role == ZombieData.Role.RUNNER and is_on_wall() and tp.y > global_position.y + 2.0:
+		velocity.y = data.climb_speed
+	_face(global_position + (h if h.length() > 1.0 else dir), delta, 1.0)
+
+func _leap(dir: Vector3, dist: float) -> void:
+	_set_state(Z.LEAP)
+	_leap_cd = 3.0
+	var t: float = clampf(dist / data.leap_speed, 0.3, 0.8)
+	velocity = dir * (dist / t) * 0.9
+	velocity.y = _gravity * t * 0.5 + (_target_pos().y - global_position.y) / t
+	_play(&"groan", 1.3)
+
+func _strike() -> void:
+	_attack_cd = data.attack_cooldown
+	if data.role == ZombieData.Role.SPITTER:
+		_spit()
+		_set_state(Z.RECOVER)
+		return
+	if data.role == ZombieData.Role.BRUTE:
+		# Golpe en área: afecta a todos los mechas dentro del alcance.
+		FX.shockwave(global_position + Vector3.UP * 0.5, data.attack_range, Color(1.0, 0.5, 0.25))
+		FX.dust(global_position + -global_basis.z * 4.0, 1.6)
+		GameFeelManager.add_trauma(0.5, global_position, true)
+		for p: Node in get_tree().get_nodes_in_group(&"player"):
+			var pl := p as Node3D
+			if pl.global_position.distance_to(global_position) <= data.attack_range + 2.0:
+				_hit_player(pl, true)
+	elif _target_valid() and _flat_dist() <= data.attack_range * 1.3 and absf(_target_pos().y - global_position.y) < data.height + 6.0:
+		_hit_player(_target, false)
+	_set_state(Z.RECOVER)
+
+func _hit_player(pl: Node3D, heavy: bool) -> void:
+	if not pl.has_method(&"take_damage"):
+		return
+	var dir: Vector3 = pl.global_position - global_position
+	dir.y = 0.0
+	dir = dir.normalized()
+	pl.call(&"take_damage", data.attack_damage, pl.global_position + Vector3.UP * 4.0,
+		dir * data.attack_knockback + Vector3.UP * (6.0 if heavy else 1.0), heavy, global_position)
+
+func _spit() -> void:
+	if not _target_valid():
+		return
+	var mouth: Vector3 = global_position + Vector3.UP * data.height * 0.85 - global_basis.z * 1.0
+	var tp: Vector3 = _target_pos() + Vector3.UP * 3.0
+	var tv: Variant = _target.get("velocity")
+	var g: float = 25.0
+	var flight: float = clampf(mouth.distance_to(tp) / data.projectile_speed, 0.6, 2.4)
+	if tv != null:
+		tp += (tv as Vector3) * flight * 0.5
+	var v: Vector3 = (tp - mouth) / flight
+	v.y += 0.5 * g * flight
+	Projectile.fire(self, mouth, v.normalized(), v.length(), {
+		"damage": data.projectile_damage, "heavy": false, "knockback": 8.0,
+		"mask": CollisionLayers.ENEMY_PROJECTILE_MASK, "color": data.color_glow,
+		"size": 0.8, "length": 0.8, "lifetime": 6.0, "gravity": g, "splash_radius": 5.0})
+	_play(&"groan", 1.6)
+
+# =====================================================================
+# Daño, ruptura y malabares
+# =====================================================================
+## break_damage < 0 → daño a distancia: rompe a un 35 % del daño (la espada rompe mejor).
+func take_damage(amount: float, hit_position: Vector3, knockback: Vector3 = Vector3.ZERO, heavy: bool = false,
+		source_position: Vector3 = Vector3.ZERO, poise_multiplier: float = 1.0, break_damage: float = -1.0) -> void:
+	if not active or state == Z.DEAD or amount <= 0.0:
+		return
+	var melee: bool = poise_multiplier >= 1.5
+	if plates > 0.0 and state != Z.STAGGER and state != Z.AIRBORNE and _from_front(source_position):
+		# Las placas absorben: la espada y los golpes pesados las rompen rápido.
+		plates -= amount * (2.0 if (melee or heavy) else 0.5)
+		amount *= (1.0 - data.plate_damage_reduction)
+		FX.impact(hit_position, (source_position - hit_position).normalized(), Color(1.0, 0.75, 0.4), false)
+		if plates <= 0.0:
+			_break_plates()
+	if _broken_t > 0.0:
+		amount *= data.break_damage_taken
+	health -= amount
+	_poise_dmg += amount * poise_multiplier * (1.5 if heavy else 1.0)
+	_flinch = 1.0
+	# Malabares: un empuje vertical fuerte lo deja en el aire (combo aéreo).
+	if knockback.y > 6.0:
+		velocity = Vector3(velocity.x * 0.3 + knockback.x / _mass, maxf(velocity.y, knockback.y / sqrt(_mass)), velocity.z * 0.3 + knockback.z / _mass)
+		_set_state(Z.AIRBORNE)
+	elif state == Z.AIRBORNE:
+		velocity.y = maxf(velocity.y, 4.5)  # golpes en el aire lo mantienen arriba
+		velocity += Vector3(knockback.x, 0.0, knockback.z) * 0.3 / _mass
+	else:
+		velocity += knockback / _mass
+	_flash()
+	var killed: bool = health <= 0.0
+	GameFeelManager.report_hit(hit_position, amount, heavy and melee, false, source_position, killed and data.role == ZombieData.Role.BRUTE)
+	if _broken_t <= 0.0:
+		_break += (amount * 0.35) if break_damage < 0.0 else break_damage
+		if _break >= data.break_gauge:
+			_on_break(hit_position)
+	if killed:
+		_die(hit_position)
+		return
+	if state == Z.AIRBORNE:
+		return
+	if _poise_dmg >= data.poise:
+		_poise_dmg = 0.0
+		_set_state(Z.STAGGER)
+		_play(&"hit", 0.8)
+	elif randf() < 0.3:
+		_play(&"hit", 1.0)
+
+## ¡BREAK! Efecto según el tipo y botín.
+func _on_break(hit_position: Vector3) -> void:
+	_break = data.break_gauge
+	_broken_t = maxf(data.break_stun, 0.6) + 2.0
+	FX.break_burst(get_aim_point(), data.color_glow)
+	GameFeelManager.report_break(hit_position, data.role == ZombieData.Role.BRUTE)
+	match data.role:
+		ZombieData.Role.BRUTE:
+			if plates > 0.0:
+				_break_plates()
+		ZombieData.Role.SPITTER:
+			if _sac != null:
+				_sac.visible = false  # el saco de ácido revienta
+	if data.break_aoe_radius > 0.0:
+		_break_aoe()
+	if state != Z.AIRBORNE:
+		_set_state(Z.STAGGER)
+	_drop_loot(true)
+	broken.emit(self)
+
+## Explosión de ruptura: daña y aturde a los demás zombis (nunca al jugador).
+func _break_aoe() -> void:
+	FX.shockwave(global_position + Vector3.UP * 0.6, data.break_aoe_radius, data.color_glow)
+	for e: Node3D in EnemyRegistry.near(get_tree(), global_position, data.break_aoe_radius).duplicate():
+		if e == self or not (e is Zombie) or not is_instance_valid(e):
+			continue
+		var to: Vector3 = e.global_position - global_position
+		if to.length() > data.break_aoe_radius:
+			continue
+		var dir: Vector3 = Vector3(to.x, 0.0, to.z).normalized()
+		(e as Zombie).take_damage(data.break_aoe_damage, (e as Zombie).get_aim_point(), dir * 14.0 + Vector3.UP * 3.0,
+			true, global_position, 2.0, data.break_aoe_damage * 0.5)
+
+func _drop_loot(from_break: bool) -> void:
+	var chain: int = GameFeelManager.current_break_chain() if from_break else 0
+	if from_break:
+		# Estallido de fragmentos de núcleo: pequeña recompensa inmediata en mitad de la horda.
+		var shards: int = mini(2 + chain, 6) if data.role != ZombieData.Role.RUNNER else mini(1 + (chain >> 1), 3)
+		for i: int in shards:
+			PartPickup.spawn(global_position, PartPickup.Kind.SHARD)
+	var part_chance: float = data.part_drop_chance * (1.0 if from_break else 0.25) * (1.0 + 0.2 * maxf(chain - 1, 0))
+	if randf() < part_chance:
+		var part: PartData = BuildManager.random_part((0.4 if data.role == ZombieData.Role.BRUTE else 0.0) + 0.1 * chain)
+		if part != null:
+			PartPickup.spawn(global_position, PartPickup.Kind.PART, part)
+			return
+	if randf() < data.core_drop_chance * (1.0 if from_break else 0.3):
+		PartPickup.spawn(global_position, PartPickup.Kind.CORE)
+
+func _from_front(source: Vector3) -> bool:
+	var to := source - global_position
+	to.y = 0.0
+	return to.length() > 0.1 and (-global_basis.z).dot(to.normalized()) > 0.25
+
+func _break_plates() -> void:
+	plates = 0.0
+	for p: Node3D in _plate_nodes:
+		if p.visible:
+			FX.explosion(p.global_position, 2.0)
+		p.visible = false
+	if state != Z.AIRBORNE:
+		_set_state(Z.STAGGER)
+
+func _die(hit_position: Vector3) -> void:
+	_set_state(Z.DEAD)
+	FX.gore(hit_position, Vector3.UP, true)
+	FX.ground_stain(global_position, data.height * 0.35)
+	_play(&"death", 1.0 / sqrt(_mass))
+	_drop_loot(false)
+	# Deja de ser enemigo YA (sin colisión ni grupo), pero colapsa 0,6 s antes de volver al pool.
+	active = false
+	dying = true
+	remove_from_group(&"enemies")
+	_shape.set_deferred("disabled", true)
+	_set_overlay(false)
+	_halo.visible = false
+	died.emit(self)
+
+func _animate_death(delta: float) -> void:
+	_state_t += delta
+	var k: float = clampf(_state_t / 0.6, 0.0, 1.0)
+	_visual.rotation.x = lerpf(0.0, -1.45, k * k)
+	_visual.position.y = -data.height * 0.15 * k
+	_visual.scale = Vector3.ONE * _scale_var * (1.0 - 0.25 * maxf(k - 0.6, 0.0) / 0.4)
+	velocity.x = move_toward(velocity.x, 0.0, 30.0 * delta)
+	velocity.z = move_toward(velocity.z, 0.0, 30.0 * delta)
+	global_position += Vector3(velocity.x, 0.0, velocity.z) * delta
+	if _state_t >= 0.75:
+		deactivate()
+
+## Destello blanco al recibir daño (sin Tweens: temporizador en el tick).
+func _flash() -> void:
+	_flash_t = 0.1
+	_set_overlay(true)
+	_flash_mat.albedo_color = Color(1.0, 1.0, 1.0, 0.8)
+
+func _update_flash(delta: float) -> void:
+	if _flash_t <= 0.0:
+		_flinch = maxf(_flinch - delta * 6.0, 0.0)
+		if _broken_t > 0.0:
+			# Roto: pulso naranja sobre todo el cuerpo (se lee a distancia en la horda).
+			_set_overlay(true)
+			_flash_mat.albedo_color = Color(1.0, 0.45, 0.1, 0.18 + 0.14 * sin(_state_t * 14.0))
+		elif _meshes[0].material_overlay != null:
+			_set_overlay(false)
+		return
+	_flash_t -= delta
+	_flinch = maxf(_flinch - delta * 6.0, 0.0)
+	_flash_mat.albedo_color.a = clampf(_flash_t / 0.1, 0.0, 1.0) * 0.8
+	if _flash_t <= 0.0:
+		_set_overlay(false)
+
+func _set_overlay(on: bool) -> void:
+	var m: Material = _flash_mat if on else null
+	if not _meshes.is_empty() and _meshes[0].material_overlay == m:
+		return
+	for mi: MeshInstance3D in _meshes:
+		mi.material_overlay = m
+
+# =====================================================================
+# Navegación (dirección directa + separación + esquiva)
+# =====================================================================
+func _set_state(s: Z) -> void:
+	state = s
+	_state_t = 0.0
+	if _glow_mat != null:
+		_glow_mat.emission_energy_multiplier = 7.0 if s == Z.WINDUP else (4.0 if _broken_t > 0.0 else 2.0)
+
+func _brake(delta: float, friction: float) -> void:
+	var h := Vector3(velocity.x, 0.0, velocity.z).move_toward(Vector3.ZERO, friction * delta)
+	velocity.x = h.x
+	velocity.z = h.z
+
+func _face(point: Vector3, delta: float, mult: float) -> void:
+	var to: Vector3 = point - global_position
+	if Vector2(to.x, to.z).length() < 0.3:
+		return
+	rotation.y = lerp_angle(rotation.y, atan2(-to.x, -to.z), 1.0 - exp(-data.turn_speed * mult * delta))
+
+func _target_valid() -> bool:
+	return is_instance_valid(_target) and (not "alive" in _target or _target.get("alive"))
+
+func _target_pos() -> Vector3:
+	return _target.global_position if is_instance_valid(_target) else global_position
+
+func _flat_dist() -> float:
+	var tp: Vector3 = _target_pos()
+	return Vector2(tp.x - global_position.x, tp.z - global_position.z).length()
+
+func _nearest_player() -> Node3D:
+	var best: Node3D = null
+	var best_d: float = INF
+	for p: Node in get_tree().get_nodes_in_group(&"player"):
+		var pl := p as Node3D
+		if "alive" in pl and not pl.get("alive"):
+			continue
+		var d: float = pl.global_position.distance_squared_to(global_position)
+		if d < best_d:
+			best_d = d
+			best = pl
+	return best
+
+## Separación con la rejilla espacial compartida (O(vecinos), no O(n)).
+func _separation() -> Vector3:
+	var push := Vector3.ZERO
+	var r: float = data.height * 0.7 + 1.5
+	for o: Node3D in EnemyRegistry.near(get_tree(), global_position, r):
+		if o == self:
+			continue
+		var d: Vector3 = global_position - o.global_position
+		d.y = 0.0
+		var l: float = d.length()
+		if l > 0.01 and l < r:
+			push += d / l * (1.0 - l / r)
+	return push.limit_length(1.0)
+
+## Normal del obstáculo delante (ZERO si no hay). El enjambre trepa: no rodea.
+func _obstacle_normal(desired: Vector3) -> Vector3:
+	if desired.length() < 0.1 or data.role == ZombieData.Role.RUNNER:
+		return Vector3.ZERO
+	var dir: Vector3 = desired.normalized()
+	var from: Vector3 = global_position + Vector3.UP * minf(1.5, data.height * 0.3)
+	var look: float = 4.0 + data.height * 0.5
+	var q := PhysicsRayQueryParameters3D.create(from, from + dir * look, CollisionLayers.SCENERY)
+	var hit: Dictionary = get_world_3d().direct_space_state.intersect_ray(q)
+	if hit.is_empty():
+		return Vector3.ZERO
+	var n: Vector3 = hit.normal
+	n.y = 0.0
+	return n.normalized()
+
+func _apply_avoid(desired: Vector3) -> Vector3:
+	if _avoid_n == Vector3.ZERO or desired.length() < 0.1:
+		return desired
+	var dir: Vector3 = desired.normalized()
+	if dir.dot(_avoid_n) > 0.2:
+		return desired  # ya se aleja del obstáculo
+	var tangent: Vector3 = _avoid_n.cross(Vector3.UP).normalized()
+	if tangent.dot(dir) < 0.0:
+		tangent = -tangent
+	return (tangent + _avoid_n * 0.5).normalized() * desired.length()
+
+func _has_line_of_sight(point: Vector3) -> bool:
+	var from: Vector3 = global_position + Vector3.UP * data.height * 0.85
+	var q := PhysicsRayQueryParameters3D.create(from, point + Vector3.UP * 3.0, CollisionLayers.SCENERY)
+	return get_world_3d().direct_space_state.intersect_ray(q).is_empty()
+
+# =====================================================================
+# Cuerpo procedural (siluetas por rol) y animación
+# =====================================================================
+func _build() -> void:
+	var h: float = data.height
+	var brute: bool = data.role == ZombieData.Role.BRUTE
+	var spitter: bool = data.role == ZombieData.Role.SPITTER
+	var shape := CapsuleShape3D.new()
+	shape.radius = h * (0.34 if brute else 0.26)
+	shape.height = maxf(h, shape.radius * 2.0 + 0.1)
+	_shape = CollisionShape3D.new()
+	_shape.shape = shape
+	_shape.position = Vector3(0.0, h * 0.5, 0.0)
+	add_child(_shape)
+
+	var skin: Material = _skin_material()
+	var bone: StandardMaterial3D = _material("bone", Color(0.62, 0.58, 0.48), 0.7, 0.0)
+	_glow_mat = _material("glow", data.color_glow, 0.3, 2.0).duplicate() as StandardMaterial3D
+	_flash_mat = StandardMaterial3D.new()
+	_flash_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	_flash_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	_flash_mat.albedo_color = Color(1, 1, 1, 0)
+
+	_visual = Node3D.new()
+	_visual.name = "Visual"
+	add_child(_visual)
+	var s: float = h / 3.6
+	var width: float = 1.6 if brute else (1.1 if spitter else 0.95)
+	var leg_len: float = (1.25 if brute else 1.45) * s
+	for side: int in [-1, 1]:
+		var sn: String = "L" if side < 0 else "R"
+		var hip := _pivot(_visual, "Hip_" + sn, Vector3(0.32 * s * width * side, leg_len, 0.0))
+		_box(hip, Vector3(0.38 * s * width, leg_len * 0.55, 0.42 * s), Vector3(0.0, -leg_len * 0.27, 0.0), skin)
+		var knee := _pivot(hip, "Knee_" + sn, Vector3(0.0, -leg_len * 0.55, 0.0))
+		_box(knee, Vector3(0.3 * s * width, leg_len * 0.48, 0.34 * s), Vector3(0.0, -leg_len * 0.22, 0.06 * s), skin)
+		_box(knee, Vector3(0.38 * s * width, 0.16 * s, 0.62 * s), Vector3(0.0, -leg_len * 0.45, -0.12 * s), bone, false)
+	var torso := _pivot(_visual, "Torso", Vector3(0.0, leg_len, 0.0))
+	torso.rotation.x = _hunch()
+	var torso_h: float = 1.2 * (1.15 if brute else 1.0)
+	_box(torso, Vector3(0.9 * width, torso_h, 0.62) * s, Vector3(0.0, 0.62 * s, 0.0), skin)
+	# Joroba / masa dorsal (silueta)
+	_box(torso, Vector3(0.7 * width, 0.6, 0.5) * s, Vector3(0.0, 0.95 * s, 0.28 * s), skin)
+	for k: int in 3:
+		_box(torso, Vector3(0.62 * width, 0.06, 0.08) * s, Vector3(0.0, (0.35 + k * 0.18) * s, -0.36 * s), bone, false)
+	var neck_len: float = 0.45 if spitter else 0.0
+	var head := _pivot(torso, "Head", Vector3(0.0, (1.32 + neck_len) * s, (-0.12 - neck_len * 0.6) * s))
+	if spitter:
+		_box(torso, Vector3(0.2, 0.7, 0.2) * s, Vector3(0.0, 1.45 * s, -0.25 * s), skin, false)
+	_box(head, Vector3(0.42, 0.46, 0.5) * s, Vector3.ZERO, skin)
+	_box(head, Vector3(0.32, 0.07, 0.05) * s, Vector3(0.0, 0.04 * s, -0.26 * s), _glow_mat, false)
+	_box(head, Vector3(0.34, 0.16, 0.24) * s, Vector3(0.0, -0.22 * s, -0.14 * s), skin, false)
+	for side: int in [-1, 1]:
+		var sn: String = "L" if side < 0 else "R"
+		# Bruto: brazo derecho gigante (lectura inmediata a distancia).
+		var giant: bool = brute and side > 0
+		var arm_len: float = (1.9 if giant else (1.35 if brute else 1.3)) * s
+		var arm_w: float = (0.5 if giant else 0.24) * width
+		var sh := _pivot(torso, "Shoulder_" + sn, Vector3(0.55 * s * width * side, 1.08 * s, 0.0))
+		_box(sh, Vector3(arm_w, arm_len * 0.5 / s, arm_w * 1.1) * s, Vector3(0.0, -arm_len * 0.25, 0.0), skin)
+		var el := _pivot(sh, "Elbow_" + sn, Vector3(0.0, -arm_len * 0.5, 0.0))
+		_box(el, Vector3(arm_w * 0.95, arm_len * 0.5 / s, arm_w) * s, Vector3(0.0, -arm_len * 0.25, 0.0), skin)
+		var fist: float = 0.62 if giant else 0.3
+		_box(el, Vector3(fist * width, fist * 0.85, fist) * s, Vector3(0.0, -arm_len * 0.52, -0.05 * s), bone, giant)
+		if giant:
+			_box(sh, Vector3(0.7, 0.35, 0.7) * s * width, Vector3(0.0, 0.1 * s, 0.0), bone)
+	if brute:
+		# Placas óseas frontales (blindaje que hay que romper).
+		for i: int in 3:
+			var plate := _box(torso, Vector3(1.0 * width, 0.36, 0.14) * s, Vector3(0.0, (0.3 + i * 0.38) * s, -0.42 * s), bone)
+			_plate_nodes.append(plate)
+		var helm := _box(head, Vector3(0.52, 0.22, 0.54) * s, Vector3(0.0, 0.22 * s, -0.05 * s), bone, false)
+		_plate_nodes.append(helm)
+	if spitter:
+		# Saco de ácido hinchado y brillante en el pecho (punto débil visible).
+		_sac = _box(torso, Vector3(0.85, 0.75, 0.6) * s, Vector3(0.0, 0.45 * s, -0.42 * s), _glow_mat, false)
+	for n: Node in _visual.find_children("*", "MeshInstance3D", true, false):
+		var mi := n as MeshInstance3D
+		mi.visibility_range_end = 190.0
+		mi.visibility_range_end_margin = 10.0
+		_meshes.append(mi)
+	_build_halo()
+	_voice = AudioStreamPlayer3D.new()
+	_voice.unit_size = 12.0
+	_voice.max_distance = 200.0
+	_voice.max_polyphony = 2
+	add_child(_voice)
+
+## Anillo sobre la cabeza: blanco = aturdido, naranja = ROTO (BREAK). Un nodo por
+## zombi del pool, malla y 2 materiales compartidos por todos.
+func _build_halo() -> void:
+	if _halo_mesh == null:
+		_halo_mesh = TorusMesh.new()
+		_halo_mesh.inner_radius = 0.75
+		_halo_mesh.outer_radius = 1.0
+		_halo_mesh.rings = 16
+		_halo_mesh.ring_segments = 4
+		for key: String in ["stun", "broken"]:
+			var m := StandardMaterial3D.new()
+			m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+			m.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
+			m.albedo_color = Color(1.0, 0.95, 0.75) if key == "stun" else Color(1.0, 0.5, 0.12)
+			_halo_mats[key] = m
+	_halo = MeshInstance3D.new()
+	_halo.mesh = _halo_mesh
+	_halo.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	_halo.scale = Vector3(1.0, 0.25, 1.0) * data.height * 0.18
+	_halo.position = Vector3(0.0, data.height * 1.08, 0.0)
+	_halo.visible = false
+	add_child(_halo)
+
+func _update_halo(delta: float) -> void:
+	# En horda solo se marcan los que importan: rotos (todos) y aturdidos que no
+	# sean enjambre (cientos de anillos blancos serían ruido visual).
+	var stunned: bool = (state == Z.STAGGER or state == Z.AIRBORNE) and data.role != ZombieData.Role.RUNNER
+	var show: bool = stunned or _broken_t > 0.0
+	_halo.visible = show
+	if show:
+		_halo.material_override = _halo_mats["broken" if _broken_t > 0.0 else "stun"]
+		_halo.rotation.y += delta * (9.0 if _broken_t > 0.0 else 5.0)
+
+func _hunch() -> float:
+	match data.role:
+		ZombieData.Role.RUNNER:
+			return deg_to_rad(-38.0)
+		ZombieData.Role.BRUTE:
+			return deg_to_rad(-18.0)
+	return deg_to_rad(-12.0)
+
+func _animate(delta: float) -> void:
+	var hs: float = Vector2(velocity.x, velocity.z).length()
+	var ratio: float = clampf(hs / maxf(data.move_speed, 1.0), 0.0, 1.4)
+	_phase += hs / (data.height * 0.9) * TAU * 0.5 * delta
+	var sw: float = sin(_phase) * 0.6 * ratio
+	var k: float = 1.0 - exp(-14.0 * delta)
+	_rx(&"Hip_L", sw, k)
+	_rx(&"Hip_R", -sw, k)
+	_rx(&"Knee_L", -maxf(0.0, cos(_phase)) * 0.8 * ratio, k)
+	_rx(&"Knee_R", -maxf(0.0, -cos(_phase)) * 0.8 * ratio, k)
+	var reach: float = 1.25 + sin(_phase * 0.5) * 0.15
+	if data.role == ZombieData.Role.RUNNER:
+		reach = 1.6 + sin(_phase) * 0.25  # brazos por delante, a la carrera
+	var arms: float = reach
+	match state:
+		Z.WINDUP:
+			arms = 2.6 if data.role != ZombieData.Role.SPITTER else 0.4
+		Z.LEAP:
+			arms = 2.0
+		Z.STAGGER, Z.AIRBORNE:
+			arms = 0.3 + sin(_state_t * 9.0) * 0.4
+		Z.RECOVER:
+			arms = 0.6
+	_rx(&"Shoulder_L", arms + sw * 0.3, k)
+	_rx(&"Shoulder_R", (arms * (1.15 if data.role == ZombieData.Role.BRUTE else 1.0)) - sw * 0.3, k)
+	var torso := _pivots.get(&"Torso") as Node3D
+	if torso != null:
+		var hunch: float = _hunch()
+		if state == Z.STAGGER or state == Z.AIRBORNE:
+			hunch = deg_to_rad(18.0)
+		elif state == Z.WINDUP and data.role == ZombieData.Role.SPITTER:
+			hunch = deg_to_rad(14.0)
+		elif state == Z.WINDUP and data.role == ZombieData.Role.BRUTE:
+			hunch = deg_to_rad(8.0)
+		hunch += _flinch * 0.35  # retroceso al recibir golpe
+		torso.rotation.x = lerpf(torso.rotation.x, hunch, k)
+		torso.rotation.z = sin(_phase) * 0.08 * ratio
+	var head := _pivots.get(&"Head") as Node3D
+	if head != null:
+		head.rotation.z = sin(_phase * 1.7) * 0.2
+	if _sac != null and _sac.visible:
+		var pulse: float = 1.0 + sin(_state_t * (12.0 if state == Z.WINDUP else 4.0)) * 0.08
+		_sac.scale = Vector3(pulse, pulse, pulse)
+	if state == Z.AIRBORNE:
+		_visual.rotation.x = lerpf(_visual.rotation.x, 0.6, k)
+	elif _visual.rotation.x != 0.0:
+		_visual.rotation.x = lerpf(_visual.rotation.x, 0.0, k)
+
+func _rx(n: StringName, a: float, k: float) -> void:
+	var p := _pivots.get(n) as Node3D
+	if p != null:
+		p.rotation.x = lerpf(p.rotation.x, a, k)
+
+func _pivot(parent: Node3D, n: String, pos: Vector3) -> Node3D:
+	var p := Node3D.new()
+	p.name = n
+	p.position = pos
+	parent.add_child(p)
+	_pivots[StringName(n)] = p
+	return p
+
+## Pieza biselada con malla compartida (BevelMesh la cachea por tamaño).
+func _box(parent: Node3D, size: Vector3, pos: Vector3, mat: Material, shadow: bool = true) -> MeshInstance3D:
+	var mi := MeshInstance3D.new()
+	mi.mesh = BevelMesh.box(size)
+	mi.position = pos
+	mi.material_override = mat
+	if not shadow or size.length() < 0.6 * data.height / 3.6:
+		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	parent.add_child(mi)
+	return mi
+
+func _skin_material() -> Material:
+	if _skin_cache.has(data.id):
+		return _skin_cache[data.id]
+	var m := ShaderMaterial.new()
+	m.shader = load("res://art/zombie/zombie_skin.gdshader")
+	m.set_shader_parameter(&"skin", data.color_skin)
+	m.set_shader_parameter(&"flesh", data.color_flesh)
+	m.set_shader_parameter(&"glow", data.color_glow)
+	m.set_shader_parameter(&"flesh_amount", 0.45 if data.role == ZombieData.Role.SPITTER else 0.28)
+	m.set_shader_parameter(&"rim_amount", {ZombieData.Role.RUNNER: 0.22, ZombieData.Role.SPITTER: 0.5, ZombieData.Role.BRUTE: 0.6}[data.role])
+	_skin_cache[data.id] = m
+	return m
+
+func _material(key: String, color: Color, rough: float, emission: float) -> StandardMaterial3D:
+	var k: String = "%s_%s" % [data.id, key]
+	if _mat_cache.has(k):
+		return _mat_cache[k]
+	var m := StandardMaterial3D.new()
+	m.albedo_color = color
+	m.roughness = rough
+	m.metallic = 0.0
+	if emission > 0.0:
+		m.emission_enabled = true
+		m.emission = color
+		m.emission_energy_multiplier = emission
+	_mat_cache[k] = m
+	return m
+
+func _load_streams() -> void:
+	if not _streams.is_empty():
+		return
+	for k: String in ["groan", "hit", "death"]:
+		var path: String = "res://audio/sfx/SFX_Zombie%s.wav" % k.capitalize()
+		if ResourceLoader.exists(path):
+			_streams[k] = load(path)
+
+func _play(kind: StringName, pitch: float) -> void:
+	var s: AudioStream = _streams.get(String(kind))
+	if s == null or _voice == null:
+		return
+	_voice.stream = s
+	_voice.pitch_scale = pitch * randf_range(0.9, 1.1) / sqrt(_mass)
+	_voice.play()

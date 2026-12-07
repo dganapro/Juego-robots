@@ -1,0 +1,14 @@
+[gd_resource type="Resource" script_class="UpgradeData" format=3]
+
+[ext_resource type="Script" path="res://scripts/data/UpgradeData.gd" id="1_h02aa"]
+
+[resource]
+script = ExtResource("1_h02aa")
+id = &"heat_sinks"
+display_name = "Disipadores"
+description = "+25 % de enfriamiento del arma"
+category = 2
+effects = {
+"heat_cooldown": 0.25
+}
+max_level = 2

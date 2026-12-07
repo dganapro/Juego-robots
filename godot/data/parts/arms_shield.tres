@@ -1,0 +1,20 @@
+[gd_resource type="Resource" script_class="PartData" format=3]
+
+[ext_resource type="Script" path="res://scripts/data/PartData.gd" id="1_hibpq"]
+
+[resource]
+script = ExtResource("1_hibpq")
+id = &"arms_shield"
+display_name = "Escudo de antebrazo"
+description = "+8 % reducción de daño, +30 % resistencia al aturdimiento"
+slot = 2
+rarity = 1
+stats = {
+"armor": 0.08,
+"stagger_threshold%": 0.3
+}
+attachment = 1
+tint = Color(0.85, 0.88, 0.92, 1)
+model_path = "res://art/models/parts/shield_kite.glb"
+socket = &"Elbow_R"
+model_offset = Vector3(0.75, -0.9, 0)

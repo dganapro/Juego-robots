@@ -1,0 +1,13 @@
+[gd_resource type="Resource" script_class="WaveData" format=3]
+
+[ext_resource type="Script" path="res://scripts/data/WaveData.gd" id="1_75oqo"]
+
+[resource]
+script = ExtResource("1_75oqo")
+budget = 20
+mix = {
+&"runner": 0.75,
+&"spitter": 0.25
+}
+spawn_interval = 0.5
+max_alive = 20

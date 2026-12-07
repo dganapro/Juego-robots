@@ -1,0 +1,14 @@
+[gd_resource type="Resource" script_class="PartData" format=3]
+
+[ext_resource type="Script" path="res://scripts/data/PartData.gd" id="1_eit3g"]
+
+[resource]
+script = ExtResource("1_eit3g")
+id = &"torso_reinforced"
+display_name = "Torso reforzado"
+description = "+12 % blindaje máximo"
+slot = 1
+stats = {
+"max_health%": 0.12
+}
+attachment = 6

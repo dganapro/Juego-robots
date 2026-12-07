@@ -1,0 +1,13 @@
+[gd_resource type="Resource" script_class="UpgradeData" format=3]
+
+[ext_resource type="Script" path="res://scripts/data/UpgradeData.gd" id="1_6bwyv"]
+
+[resource]
+script = ExtResource("1_6bwyv")
+id = &"vibro_edge"
+display_name = "Filo vibratorio"
+description = "+15 % de daño de espada"
+category = 3
+effects = {
+"melee_damage_mult": 0.15
+}

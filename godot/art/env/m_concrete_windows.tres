@@ -1,0 +1,14 @@
+[gd_resource type="ShaderMaterial" format=3]
+
+[ext_resource type="Shader" path="res://art/env/concrete.gdshader" id="1_fc6qs"]
+
+[resource]
+render_priority = 0
+shader = ExtResource("1_fc6qs")
+shader_parameter/base_color = Color(0.46, 0.45, 0.43, 1)
+shader_parameter/stain_color = null
+shader_parameter/panel_size = null
+shader_parameter/windows = 1.0
+shader_parameter/window_light = null
+shader_parameter/window_glow = null
+shader_parameter/scorch = 0.35

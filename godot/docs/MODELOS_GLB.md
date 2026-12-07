@@ -1,0 +1,96 @@
+# Modelos .glb modulares (v3.3)
+
+Los mechas siguen funcionando sobre el **rig procedural**: pivotes, animación, armas, espada y física. Cada pieza puede venir de un `.glb`. Lo que falte se construye por código como antes (fallback por pieza), así que se puede migrar de a una pieza.
+
+## 1. Carpetas
+
+```
+res://art/models/
+├── gv3/                  ← model_set del chasis (ChassisData.model_set = &"gv3")
+│   ├── head.glb          → pivote Neck
+│   ├── torso.glb         → Spine
+│   ├── pelvis.glb        → Pelvis
+│   ├── backpack.glb      → Backpack
+│   ├── upper_arm_l.glb   → Shoulder_L   (sin _r: se espeja la _l)
+│   ├── forearm_l.glb     → Elbow_L
+│   ├── thigh_l.glb       → Hip_L
+│   ├── shin_l.glb        → Knee_L
+│   ├── foot_l.glb        → Ankle_L
+│   └── vehicle.glb       → JetForm/Airframe (forma vehículo completa)
+├── sr5/ titan_v/ titan01/   (mismos nombres)
+└── parts/
+    └── shield_kite.glb   ← PartData.model_path (+ socket, model_offset)
+```
+
+Para activarlo:
+- **Chasis:** `model_set` en `tools/DataBuilder.gd`. Solo el GV-3 lo tiene (piloto).
+- **Pieza:** `_part_model(id, ruta, pivote, offset, espejo)` en `tools/DataBuilder.gd`.
+
+## 2. Convenciones de exportación (Blender → glTF 2.0 binario)
+
+| Regla | Por qué |
+|---|---|
+| Origen del objeto = articulación del pivote (base del cuello, hombro, cadera…) | La pieza rota con el pivote sin desplazarse |
+| Unidades de diseño: mecha de 8 m (GV-3); +Y arriba, **−Z al frente** | El rig ya escala al alto del chasis (`Rig.scale`) |
+| Una malla por pieza con **una superficie por material** | 1 draw call por material y pieza |
+| Material llamado con un rol: `hull_primary`, `hull_secondary`, `hull_accent`, `hull_dark`, `hull_joint`, `glow`, `glass`, `tire`, `flame` | Se sustituye por el material **compartido** del chasis (`mecha_hull.gdshader`): mismo color de escuadrón, sin texturas nuevas |
+| Color de vértice R = 1 en aristas/biseles (atributo `Col`) | El shader pone el desgaste en `COLOR.r` |
+| Sin colisiones, luces ni cámaras (si las hay, `ModelLibrary.sanitize` las borra) | La física usa solo la cápsula del mecha; capas intactas |
+| No nombrar nodos como pivotes del rig (`Neck`, `Spine`…). Excepción: `Wheel_*` en `vehicle.glb` | `find_child` encontraría el nodo equivocado; las ruedas sí se animan solas |
+| Presupuesto orientativo: cabeza ≤ 1,5 k triángulos, torso ≤ 3 k, vehículo ≤ 6 k | Web/móvil. El importador genera LOD automáticos |
+
+## 3. Sockets
+
+Son nodos vacíos con el nombre `Socket_<NodoDelRig>`. Al cargar la pieza, el nodo del rig se mueve a la posición del socket. Así las armas y los efectos salen del modelo nuevo.
+
+| Pieza | Sockets recomendados |
+|---|---|
+| backpack | `Socket_ThrusterFX_L`, `Socket_ThrusterFX_R`, `Socket_ThrusterFX_C` |
+| forearm_r / forearm_l | `Socket_WeaponMount_R` / `Socket_WeaponMount_L` |
+| arma (si va en el antebrazo) | `Socket_Muzzle_Primary`, `Socket_Muzzle_Secondary` |
+| foot_l / foot_r | `Socket_FootFX_L` / `Socket_FootFX_R` |
+| vehicle | `Socket_JetMuzzle_L`, `Socket_JetMuzzle_R`, `Socket_JetThrusterFX_L`, `Socket_JetThrusterFX_R`, `Socket_JetWeaponMount_L/R` |
+
+Las llamas cuelgan de los marcadores `ThrusterFX_*`: al moverse el marcador, la llama se mueve con él.
+
+## 4. Rendimiento
+
+- **Culling por distancia:** `visibility_range_end` de 220 m en piezas de chasis y 140 m en accesorios, además del culling por cámara de Godot.
+- **LOD:** los genera el importador (`meshes/generate_lods`, definido para todo el proyecto en `[importer_defaults]` de `project.godot`). Sin animaciones importadas ni bake de luz.
+- **Sombras:** las piezas pequeñas, emisivas y de cristal no proyectan sombra.
+- **Materiales:** los de rol se reutilizan, no se crea ninguno nuevo por pieza.
+- **Peso del build:** al exportar, Godot incluye solo la versión importada (`.scn` comprimido), no el `.glb` original.
+- **Escena guardada:** `GV3.tscn` guarda el Visual procedural, sin dependencia de los `.glb`. En ejecución, `MechaController` lo reconstruye con modelos si el chasis tiene `model_set`.
+- **Interruptor global:** `ModelLibrary.enabled = false` vuelve a todo procedural (calidad mínima o depuración).
+
+## 5. Probar con el piloto GV-3 antes de migrar
+
+1. **Muestras incluidas:** `gv3/head.glb` (casco con antena en V), `gv3/backpack.glb` (toberas con sockets) y `parts/shield_kite.glb` (escudo de la pieza «Escudo de antebrazo»). Para regenerarlas:
+   ```
+   godot --headless --path . -s res://tools/make_sample_models.gd
+   godot --headless --path . --import
+   ```
+2. **Reemplázalas** por tus exportaciones de Blender con el mismo nombre.
+3. **Regenera las escenas:**
+   ```
+   godot --headless --path . -s res://tools/build_scenes_cli.gd
+   ```
+4. **Prueba:**
+   ```
+   godot --headless --path . res://tests/TestRunner.tscn
+   ```
+   Lo cubre «Modelos .glb…». Verifica:
+   - que se cargaron los slots;
+   - que no quedan mallas procedurales en el pivote;
+   - que el socket mueve la llama;
+   - que se usa el material compartido;
+   - el culling;
+   - que no hay física ni luces;
+   - el fallback con el interruptor apagado y con una carpeta inexistente;
+   - la limpieza de un `.glb` «sucio»;
+   - el modelo en juego y la pieza con `.glb`.
+5. **Revisa a ojo:**
+   ```
+   xvfb-run godot --path . --rendering-driver opengl3 res://tests/Capture.tscn
+   ```
+6. **Cuando el GV-3 esté completo** (todas sus piezas), copia el patrón a `sr5/`, `titan_v/` y `titan01/` y pon su `model_set`.

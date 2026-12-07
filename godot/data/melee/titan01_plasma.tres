@@ -1,0 +1,236 @@
+[gd_resource type="Resource" script_class="MeleeData" format=3]
+
+[ext_resource type="Script" path="res://scripts/data/MeleeStep.gd" id="1_0cd5r"]
+[ext_resource type="Script" path="res://scripts/data/MeleeData.gd" id="2_4ggjr"]
+
+[sub_resource type="Resource" id="Resource_7liyo"]
+script = ExtResource("1_0cd5r")
+name = "Aéreo I"
+damage = 67.5
+knockback = 8.0
+startup = 0.08571428571428572
+active = 0.09
+recovery = 0.2285714285714286
+reach = 12.35
+arc_deg = 160.0
+lunge_speed = 10.0
+cancel_after = 0.13071428571428573
+hitstop = 0.08000000000000002
+trauma = 0.16
+launch = 6.0
+self_launch = 2.0
+burst_gain = 2.5
+
+[sub_resource type="Resource" id="Resource_vpbno"]
+script = ExtResource("1_0cd5r")
+name = "Aéreo II"
+damage = 75.0
+knockback = 8.0
+startup = 0.08571428571428572
+active = 0.09
+recovery = 0.2285714285714286
+reach = 12.35
+arc_deg = 160.0
+lunge_speed = 10.0
+cancel_after = 0.13071428571428573
+hitstop = 0.08000000000000002
+trauma = 0.16
+sweep = -1
+launch = 6.0
+self_launch = 2.0
+burst_gain = 2.5
+
+[sub_resource type="Resource" id="Resource_h10p5"]
+script = ExtResource("1_0cd5r")
+name = "Aéreo III"
+damage = 120.0
+poise_multiplier = 2.2
+knockback = 16.0
+heavy = true
+startup = 0.1142857142857143
+recovery = 0.3142857142857143
+reach = 13.0
+arc_deg = 180.0
+lunge_speed = 12.0
+cancel_after = 0.1642857142857143
+hitstop = 0.1
+trauma = 0.32
+sweep = 0
+launch = 7.5
+self_launch = 3.0
+burst_gain = 3.0
+
+[sub_resource type="Resource" id="Resource_kqfys"]
+script = ExtResource("1_0cd5r")
+name = "Corte cargado"
+damage = 180.0
+poise_multiplier = 2.2
+knockback = 30.0
+heavy = true
+active = 0.16
+recovery = 0.5714285714285715
+reach = 16.900000000000002
+arc_deg = 360.0
+lunge_speed = 26.0
+cancel_after = 0.18
+hitstop = 0.16000000000000003
+trauma = 0.48
+break_damage = 240.0
+aoe_radius = 15.6
+wave_distance = 60.0
+burst_gain = 6.0
+
+[sub_resource type="Resource" id="Resource_jbpt6"]
+script = ExtResource("1_0cd5r")
+name = "Barrido naval"
+damage = 130.0
+knockback = 24.0
+startup = 0.2
+active = 0.14
+recovery = 0.34
+reach = 13.0
+arc_deg = 200.0
+lunge_speed = 12.0
+cancel_after = 0.27
+hitstop = 0.045
+trauma = 0.16
+
+[sub_resource type="Resource" id="Resource_a7g8w"]
+script = ExtResource("1_0cd5r")
+name = "Martillo de quilla"
+damage = 220.0
+poise_multiplier = 2.2
+knockback = 34.0
+heavy = true
+startup = 0.3
+active = 0.14
+recovery = 0.46
+reach = 13.0
+arc_deg = 110.0
+lunge_speed = 16.0
+cancel_after = 0.37
+hitstop = 0.08
+trauma = 0.32
+sweep = 0
+
+[sub_resource type="Resource" id="Resource_wvmp8"]
+script = ExtResource("1_0cd5r")
+name = "Remate"
+damage = 255.0
+poise_multiplier = 2.2
+knockback = 34.0
+heavy = true
+startup = 0.28571428571428575
+active = 0.14
+recovery = 0.5714285714285715
+reach = 14.95
+arc_deg = 220.0
+lunge_speed = 22.0
+cancel_after = 0.35571428571428576
+hitstop = 0.13999999999999999
+trauma = 0.48
+sweep = 0
+break_damage = 300.0
+aoe_radius = 14.3
+burst_gain = 6.0
+
+[sub_resource type="Resource" id="Resource_fnp7c"]
+script = ExtResource("1_0cd5r")
+name = "Tajo pesado"
+damage = 142.5
+poise_multiplier = 2.2
+knockback = 26.0
+heavy = true
+startup = 0.2571428571428571
+active = 0.12
+recovery = 0.42857142857142855
+reach = 14.3
+arc_deg = 170.0
+cancel_after = 0.3171428571428571
+hitstop = 0.1
+trauma = 0.48
+break_damage = 165.0
+burst_gain = 4.0
+
+[sub_resource type="Resource" id="Resource_veowc"]
+script = ExtResource("1_0cd5r")
+name = "Lanzador"
+damage = 105.0
+poise_multiplier = 2.2
+knockback = 10.0
+heavy = true
+startup = 0.17142857142857143
+recovery = 0.4
+reach = 13.0
+arc_deg = 120.0
+lunge_speed = 14.0
+cancel_after = 0.22142857142857142
+hitstop = 0.1
+trauma = 0.48
+sweep = 0
+launch = 19.0
+self_launch = 17.0
+break_damage = 120.0
+burst_gain = 4.0
+
+[sub_resource type="Resource" id="Resource_6wse2"]
+script = ExtResource("1_0cd5r")
+name = "Picado"
+damage = 225.0
+poise_multiplier = 2.2
+knockback = 26.0
+heavy = true
+startup = 0.12
+recovery = 0.34
+reach = 13.0
+arc_deg = 360.0
+lunge_speed = 0.0
+cancel_after = 0.16999999999999998
+hitstop = 0.15000000000000002
+trauma = 0.48
+sweep = 0
+launch = 7.0
+break_damage = 240.0
+aoe_radius = 15.6
+plunge_speed = 70.0
+burst_gain = 5.0
+
+[sub_resource type="Resource" id="Resource_vd2h6"]
+script = ExtResource("1_0cd5r")
+name = "Sobrecarga"
+damage = 400.0
+poise_multiplier = 2.2
+knockback = 36.0
+heavy = true
+startup = 0.8
+active = 0.35
+recovery = 0.4
+reach = 30.0
+arc_deg = 360.0
+lunge_speed = 0.0
+cancel_after = 0.9750000000000001
+hitstop = 0.12
+trauma = 0.32
+
+[resource]
+script = ExtResource("2_4ggjr")
+weapon_name = "Hoja de plasma naval"
+archetype = 3
+combo = Array[ExtResource("1_0cd5r")]([SubResource("Resource_jbpt6"), SubResource("Resource_a7g8w")])
+combo_window = 0.4
+heavy_step = SubResource("Resource_fnp7c")
+launcher_step = SubResource("Resource_veowc")
+finisher_step = SubResource("Resource_wvmp8")
+aerial_combo = Array[ExtResource("1_0cd5r")]([SubResource("Resource_7liyo"), SubResource("Resource_vpbno"), SubResource("Resource_h10p5")])
+plunge_step = SubResource("Resource_6wse2")
+charged_step = SubResource("Resource_kqfys")
+charge_damage = PackedFloat32Array(1, 1.6, 2.5)
+special = 3
+special_name = "Sobrecarga"
+special_step = SubResource("Resource_vd2h6")
+special_cooldown = 25.0
+special_energy = 70.0
+blade_length = 8.5
+blade_width = 0.7
+blade_color = Color(0.5, 0.96, 1, 1)
+axe_head = true

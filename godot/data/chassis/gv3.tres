@@ -1,0 +1,25 @@
+[gd_resource type="Resource" script_class="ChassisData" format=3]
+
+[ext_resource type="Resource" path="res://data/melee/gv3_blade.tres" id="1_apb80"]
+[ext_resource type="Script" path="res://scripts/data/ChassisData.gd" id="2_cgue6"]
+
+[resource]
+script = ExtResource("2_cgue6")
+description = "Robot · caza · guardián (C). Robot: Barrena, embestida giratoria inmune. Caza: Cañón de riel que atraviesa la horda."
+armor = 0.1
+can_transform = true
+model_set = &"gv3"
+vehicle = 1
+guardian_mode = true
+vehicle_special = 1
+vehicle_special_name = "Cañón de riel"
+vehicle_special_cooldown = 8.0
+vehicle_special_energy = 25.0
+vehicle_special_damage = 260.0
+melee = ExtResource("1_apb80")
+color_primary = Color(0.6627451, 0.7372549, 0.8627451, 1)
+color_secondary = Color(0.3529412, 0.4509804, 0.627451, 1)
+color_dark = Color(0.18039216, 0.23137255, 0.3372549, 1)
+color_accent = Color(1, 0.5411765, 0.23921569, 1)
+color_glow = Color(0.49803922, 0.8901961, 1, 1)
+color_flame = Color(1, 0.6039216, 0.3137255, 1)

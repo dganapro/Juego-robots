@@ -1,0 +1,60 @@
+; Engine configuration file.
+; GV-3 · Corte vertical
+
+config_version=5
+
+[application]
+
+config/name="Escuadrón Gaviota"
+config/description="Corte vertical de acción de mechas en tercera persona protagonizado por el GV-3."
+run/main_scene="res://scenes/Main.tscn"
+config/features=PackedStringArray("4.7", "Forward Plus")
+config/icon="res://icon.svg"
+
+[autoload]
+
+InputSetup="*res://autoloads/InputSetup.gd"
+GameFeelManager="*res://autoloads/GameFeelManager.gd"
+
+[display]
+
+window/size/viewport_width=1920
+window/size/viewport_height=1080
+window/stretch/mode="canvas_items"
+window/stretch/aspect="expand"
+
+[input_devices]
+
+pointing/emulate_mouse_from_touch=false
+
+[layer_names]
+
+3d_physics/layer_1="Escenario"
+3d_physics/layer_2="Jugador"
+3d_physics/layer_3="Enemigos"
+3d_physics/layer_4="Proyectiles jugador"
+3d_physics/layer_5="Proyectiles enemigos"
+
+[physics]
+
+common/physics_ticks_per_second=60
+common/max_physics_steps_per_frame=8
+common/physics_interpolation=true
+3d/default_gravity=9.8
+
+[rendering]
+
+anti_aliasing/quality/msaa_3d=2
+anti_aliasing/quality/screen_space_aa=0
+lights_and_shadows/directional_shadow/size=4096
+lights_and_shadows/directional_shadow/size.mobile=2048
+lights_and_shadows/directional_shadow/soft_shadow_filter_quality=2
+
+[importer_defaults]
+
+scene={
+"animation/import": false,
+"meshes/light_baking": 0,
+"meshes/generate_lods": true,
+"meshes/create_shadow_meshes": true
+}

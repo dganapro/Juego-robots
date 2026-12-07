@@ -1,0 +1,1034 @@
+class_name HUD
+extends CanvasLayer
+## HUD de cabina construido por código. v2: hangar (elegir chasis), cartas de
+## mejora entre oleadas, panel de horda, espada/especial y marcadores de golpe.
+## Escucha señales del mecha, WeaponSystem, MeleeSystem, WaveDirector y
+## GameFeelManager. Un HUD por jugador: en cooperativo cada uno se asocia a su
+## mecha con player_index (y a su SubViewport en pantalla dividida).
+## F1 ayuda · F3 depuración · H hangar (entre oleadas) · 1-4 elegir.
+## v3.2 · jerarquía limpia (nada tapa el centro de la acción):
+##   arriba-izq. forma/estado · arriba-der. horda · abajo-izq. AP/EN/BURST ·
+##   abajo-der. ARSENAL (ráfaga, cañón y habilidad R de la forma actual, con barras) ·
+##   derecha-centro combo + cadena BREAK ×N · izquierda-centro botín (máx. 3 avisos) ·
+##   abajo-centro UNA línea de ayuda contextual (se desvanece; F1 = panel completo).
+
+const C_HUD := Color(0.50, 0.91, 1.0)
+const C_HUD_DIM := Color(0.50, 0.91, 1.0, 0.35)
+const C_WARN := Color(1.0, 0.62, 0.24)
+const C_DANGER := Color(1.0, 0.30, 0.24)
+const C_OK := Color(0.45, 1.0, 0.6)
+const C_BG := Color(0.02, 0.06, 0.09, 0.62)
+const CATEGORY_COLORS: Array[Color] = [Color(0.55, 0.75, 1.0), Color(1.0, 0.65, 0.3), Color(1.0, 0.85, 0.35), Color(0.5, 1.0, 0.75)]
+const CATEGORY_NAMES: Array[String] = ["CHASIS", "PROPULSORES", "ARMAS", "ESPADA"]
+
+@export var player_index: int = 0
+
+var mecha: MechaController
+var weapons: WeaponSystem
+var melee: MeleeSystem
+var director: WaveDirector
+
+var _root: Control
+var _overlay: HudOverlay
+var _hp_bar: HudBar
+var _hp_label: Label
+var _en_bar: HudBar
+var _mode_label: Label
+var _state_label: Label
+var _speed_label: Label
+var _heat_label: Label
+var _cannon_label: Label
+var _special_label: Label
+var _arms_panel: Panel
+var _wave_label: Label
+var _horde_label: Label
+var _score_label: Label
+var _warning: Label
+var _center_msg: Label
+var _banner: Label
+var _help: Label
+var _debug: Label
+var _damage_flash: ColorRect
+var _numbers: Array[Dictionary] = []
+var _num_pool: Array[Label] = []       # pool de rótulos de daño (antes: Label nuevo por golpe)
+var _burst_bar: HudBar
+var _burst_label: Label
+var _combo_label: Label
+var _combo_sub: Label
+var _combo_hits: int = 0
+var _combo_t: float = 0.0
+var _break_label: Label
+var _break_t: float = 0.0
+var _feed: Array[Dictionary] = []      # avisos de botín: {panel, title, desc, t}
+var _hint_panel: Panel
+var _hint: Label
+var _hint_t: float = 0.0
+var _help_panel: Panel
+var _heat_bar: HudBar
+var _cannon_bar: HudBar
+var _special_bar: HudBar
+var _special_key: Label
+var _fire_key: Label
+var _cannon_key: Label
+var _last_special_text: String = ""
+var _last_input_pad: bool = false
+var _last_form: int = -1
+var _break_floats: int = 0
+var _charge_ratio: float = -1.0
+var _charge_level: int = 0
+var build: BuildManager
+
+const MAX_NUMBERS: int = 40
+const FEED_SIZE: int = 3
+const FEED_TIME: float = 4.0
+const HINT_TIME: float = 7.0
+const C_BREAK := Color(1.0, 0.58, 0.18)
+const COMBO_RESET: float = 2.5
+const LABEL_NAMES: Dictionary = {"combo": "", "launcher": "LANZADOR", "finisher": "REMATE", "aerial": "AÉREO",
+	"plunge": "PICADO", "charged": "CARGADO", "heavy": "PESADO", "special": "ESPECIAL"}
+var _time: float = 0.0
+var _banner_t: float = 0.0
+
+var _picker: Control
+var _picker_title: Label
+var _picker_timer: Label
+var _picker_cards: HBoxContainer
+var _picker_mode: String = ""      # "", "hangar", "upgrade"
+var _picker_items: Array = []
+var _chassis_list: Array[ChassisData] = []
+var _first_hangar_done: bool = false
+
+func _ready() -> void:
+	layer = 10
+	# En web (Compatibility/WebGL2) cada luz dinámica cuesta una pasada por objeto: sin destellos.
+	if OS.has_feature("web"):
+		FX.lights_enabled = false
+	for f: String in ResourceLoader.list_directory("res://data/chassis/"):
+		if f.ends_with(".tres") or f.ends_with(".res"):
+			var c := load("res://data/chassis/" + f) as ChassisData
+			if c != null:
+				_chassis_list.append(c)
+	_chassis_list.sort_custom(func(a: ChassisData, b: ChassisData) -> bool: return int(a.style) < int(b.style))
+	_build()
+	_bind.call_deferred()
+
+# =====================================================================
+# Construcción
+# =====================================================================
+func _build() -> void:
+	_root = Control.new()
+	_root.name = "Root"
+	_root.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_root.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_root.physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF
+	add_child(_root)
+
+	_damage_flash = ColorRect.new()
+	_damage_flash.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_damage_flash.color = Color(C_DANGER, 0.0)
+	_damage_flash.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_root.add_child(_damage_flash)
+
+	_overlay = HudOverlay.new()
+	_overlay.hud = self
+	_overlay.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_overlay.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_root.add_child(_overlay)
+
+	var top := _panel(_root, Vector2(24, 24), Vector2(330, 92))
+	_mode_label = _label(top, "GV-3 · ROBOT", 24, C_HUD, Vector2(14, 6))
+	_state_label = _label(top, "IDLE", 15, C_HUD_DIM, Vector2(16, 40))
+	_speed_label = _label(top, "0 km/h", 15, C_HUD, Vector2(16, 62))
+
+	var horde := _panel(_root, Vector2(-304, 24), Vector2(280, 92), false, true)
+	_wave_label = _label(horde, "HANGAR", 24, C_HUD, Vector2(14, 6))
+	_horde_label = _label(horde, "", 15, C_HUD, Vector2(16, 40))
+	_score_label = _label(horde, "", 14, C_HUD_DIM, Vector2(16, 62))
+
+	var vitals := _panel(_root, Vector2(24, -150), Vector2(420, 126), true)
+	_label(vitals, "AP", 16, C_HUD, Vector2(14, 12))
+	_hp_bar = _bar(vitals, Vector2(52, 14), Vector2(270, 18), C_HUD)
+	_hp_label = _label(vitals, "1200", 22, C_HUD, Vector2(334, 6))
+	_label(vitals, "EN", 16, C_HUD, Vector2(14, 56))
+	_en_bar = _bar(vitals, Vector2(52, 58), Vector2(350, 14), C_WARN)
+	_burst_label = _label(vitals, "BURST", 14, Color(1.0, 0.82, 0.35), Vector2(14, 90))
+	_burst_bar = _bar(vitals, Vector2(80, 94), Vector2(322, 10), Color(1.0, 0.82, 0.35))
+	_burst_bar.value = 0.0
+
+	# Contador de combo estilo GB4 (derecha, centro)
+	_combo_label = _label(_root, "", 44, Color(1.0, 0.86, 0.45), Vector2.ZERO)
+	_combo_label.anchor_left = 1.0
+	_combo_label.anchor_right = 1.0
+	_combo_label.anchor_top = 0.42
+	_combo_label.anchor_bottom = 0.42
+	_combo_label.offset_left = -300.0
+	_combo_label.offset_right = -36.0
+	_combo_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	_combo_label.add_theme_constant_override(&"outline_size", 8)
+	_combo_sub = _label(_root, "", 18, C_HUD, Vector2.ZERO)
+	_combo_sub.anchor_left = 1.0
+	_combo_sub.anchor_right = 1.0
+	_combo_sub.anchor_top = 0.42
+	_combo_sub.anchor_bottom = 0.42
+	_combo_sub.offset_left = -300.0
+	_combo_sub.offset_right = -38.0
+	_combo_sub.offset_top = 54.0
+	_combo_sub.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	_combo_sub.add_theme_constant_override(&"outline_size", 5)
+	# Cadena de ruptura bajo el combo (antes: rótulo gigante + cartel en el centro).
+	_break_label = _label(_root, "", 26, C_BREAK, Vector2.ZERO)
+	_break_label.anchor_left = 1.0
+	_break_label.anchor_right = 1.0
+	_break_label.anchor_top = 0.42
+	_break_label.anchor_bottom = 0.42
+	_break_label.offset_left = -300.0
+	_break_label.offset_right = -38.0
+	_break_label.offset_top = 82.0
+	_break_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	_break_label.add_theme_constant_override(&"outline_size", 7)
+	# Botín: hasta 3 avisos apilados a la izquierda, con fondo y borde de rareza.
+	for i: int in FEED_SIZE:
+		var fp := _panel(_root, Vector2(24, 0), Vector2(380, 54))
+		fp.anchor_top = 0.36
+		fp.anchor_bottom = 0.36
+		fp.offset_top = i * 62.0
+		fp.offset_bottom = fp.offset_top + 54.0
+		(fp.get_theme_stylebox(&"panel") as StyleBoxFlat).border_width_left = 5
+		fp.visible = false
+		var ft := _label(fp, "", 17, C_OK, Vector2(14, 5))
+		var fd := _label(fp, "", 13, Color(0.85, 0.92, 0.95), Vector2(14, 29))
+		fd.clip_text = true
+		fd.size = Vector2(356, 20)
+		_feed.append({"panel": fp, "title": ft, "desc": fd, "t": 0.0})
+	# Ayuda contextual: una sola línea discreta abajo al centro.
+	_hint_panel = _panel(_root, Vector2(-430, -64), Vector2(860, 36), true)
+	_hint_panel.anchor_left = 0.5
+	_hint_panel.anchor_right = 0.5
+	_hint = _label(_hint_panel, "", 17, C_HUD, Vector2.ZERO)
+	_hint.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_hint.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	# Pool de rótulos flotantes (daño y BREAK!)
+	for i: int in MAX_NUMBERS:
+		var nl := _label(_overlay, "", 18, Color.WHITE, Vector2.ZERO)
+		nl.add_theme_constant_override(&"outline_size", 6)
+		nl.visible = false
+		_num_pool.append(nl)
+
+	# ARSENAL: cada fila = tecla + nombre/estado + barra. Sin línea de ayuda diminuta.
+	var arms := _panel(_root, Vector2(-404, -150), Vector2(380, 126), true, true)
+	_arms_panel = arms
+	_fire_key = _key_chip(arms, "CLIC", Vector2(12, 10))
+	_heat_label = _label(arms, "RÁFAGA", 17, C_HUD, Vector2(78, 6))
+	_heat_bar = _bar(arms, Vector2(80, 30), Vector2(284, 6), C_WARN)
+	_heat_bar.value = 0.0
+	_cannon_key = _key_chip(arms, "CLIC D", Vector2(12, 46))
+	_cannon_label = _label(arms, "CAÑÓN · LISTO", 17, C_HUD, Vector2(78, 42))
+	_cannon_bar = _bar(arms, Vector2(80, 66), Vector2(284, 6), C_HUD)
+	_special_key = _key_chip(arms, "R", Vector2(12, 84))
+	_special_label = _label(arms, "ESPECIAL", 18, C_OK, Vector2(78, 80))
+	_special_bar = _bar(arms, Vector2(80, 106), Vector2(284, 8), C_OK)
+
+	_warning = _label(_root, "", 22, C_DANGER, Vector2.ZERO)
+	_centered(_warning, 0.5, Rect2(-220, 70, 440, 30))
+	_center_msg = _label(_root, "", 34, C_DANGER, Vector2.ZERO)
+	_centered(_center_msg, 0.5, Rect2(-400, -130, 800, 50))
+	_banner = _label(_root, "", 46, C_HUD, Vector2.ZERO)
+	_centered(_banner, 0.28, Rect2(-500, -30, 1000, 60))
+	_banner.add_theme_constant_override(&"outline_size", 8)
+
+	_build_help_panel()
+
+	_debug = _label(_root, "", 13, C_HUD_DIM, Vector2(24, 124))
+	_debug.visible = false
+	_build_picker()
+
+## Chip de tecla (fondo claro, texto oscuro): se lee de un vistazo.
+func _key_chip(parent: Control, text: String, pos: Vector2) -> Label:
+	var l := Label.new()
+	l.text = text
+	l.position = pos
+	l.size = Vector2(58, 24)
+	l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	l.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	l.add_theme_font_size_override(&"font_size", 13)
+	l.add_theme_color_override(&"font_color", Color(0.02, 0.06, 0.09))
+	var sb := StyleBoxFlat.new()
+	sb.bg_color = Color(C_HUD, 0.85)
+	sb.set_corner_radius_all(4)
+	l.add_theme_stylebox_override(&"normal", sb)
+	l.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	parent.add_child(l)
+	return l
+
+## Panel de ayuda completo (F1): controles por sección, letra legible.
+func _build_help_panel() -> void:
+	_help_panel = _panel(_root, Vector2(-430, -230), Vector2(860, 420))
+	_help_panel.anchor_left = 0.5
+	_help_panel.anchor_right = 0.5
+	_help_panel.anchor_top = 0.5
+	_help_panel.anchor_bottom = 0.5
+	(_help_panel.get_theme_stylebox(&"panel") as StyleBoxFlat).bg_color = Color(0.02, 0.05, 0.08, 0.9)
+	_label(_help_panel, "CONTROLES · F1 para cerrar", 22, C_HUD, Vector2(24, 14))
+	var cols: Array = [
+		["MOVIMIENTO", "WASD · mover", "Mouse · mirar", "Shift · Quick Boost / turbo", "Espacio · saltar / subir", "Ctrl · bajar / freno de mano"],
+		["COMBATE", "Clic · ráfaga", "Clic der. · cañón", "F · golpe ligero", "G · pesado (mantener = carga)", "F→G lanzador · F F F→G remate", "En el aire: F aéreo · G picado"],
+		["FORMAS", "Q · robot ↔ vehículo", "C · Guardián (GV-3)", "R · habilidad de la forma", "V · Full Burst (barra llena)", "E · fijar blanco", "H · hangar · F3 depuración"],
+	]
+	for c: int in cols.size():
+		var lines: Array = cols[c]
+		for i: int in lines.size():
+			_label(_help_panel, lines[i], 17 if i == 0 else 15, C_HUD if i == 0 else Color(0.88, 0.95, 1.0), Vector2(24 + c * 280, 60 + i * 30))
+	_help_panel.visible = false
+	_help = _label(_help_panel, "", 1, C_HUD, Vector2.ZERO)  # compatibilidad con código que alterna _help
+
+func _build_picker() -> void:
+	_picker = Control.new()
+	_picker.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_picker.mouse_filter = Control.MOUSE_FILTER_STOP
+	_picker.visible = false
+	_root.add_child(_picker)
+	var dim := ColorRect.new()
+	dim.set_anchors_preset(Control.PRESET_FULL_RECT)
+	dim.color = Color(0.01, 0.03, 0.05, 0.55)
+	dim.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_picker.add_child(dim)
+	var box := VBoxContainer.new()
+	box.set_anchors_preset(Control.PRESET_CENTER)
+	box.offset_left = -620
+	box.offset_right = 620
+	box.offset_top = -270
+	box.offset_bottom = 270
+	box.add_theme_constant_override(&"separation", 14)
+	_picker.add_child(box)
+	_picker_title = _label(box, "", 34, C_HUD, Vector2.ZERO)
+	_picker_title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_picker_timer = _label(box, "", 16, C_HUD_DIM, Vector2.ZERO)
+	_picker_timer.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_picker_cards = HBoxContainer.new()
+	_picker_cards.alignment = BoxContainer.ALIGNMENT_CENTER
+	_picker_cards.add_theme_constant_override(&"separation", 16)
+	box.add_child(_picker_cards)
+
+## Ancla un Label al centro horizontal; anchor_y 0 = arriba, 0.5 = centro.
+func _centered(l: Label, anchor_y: float, rect: Rect2) -> void:
+	l.anchor_left = 0.5
+	l.anchor_right = 0.5
+	l.anchor_top = anchor_y
+	l.anchor_bottom = anchor_y
+	l.offset_left = rect.position.x
+	l.offset_right = rect.position.x + rect.size.x
+	l.offset_top = rect.position.y
+	l.offset_bottom = rect.position.y + rect.size.y
+	l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+
+func _panel(parent: Control, pos: Vector2, size: Vector2, bottom: bool = false, right: bool = false) -> Panel:
+	var p := Panel.new()
+	var sb := StyleBoxFlat.new()
+	sb.bg_color = C_BG
+	sb.border_color = C_HUD_DIM
+	sb.border_width_left = 2
+	sb.corner_radius_top_right = 10
+	sb.corner_radius_bottom_left = 10
+	p.add_theme_stylebox_override(&"panel", sb)
+	p.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	p.anchor_left = 1.0 if right else 0.0
+	p.anchor_right = p.anchor_left
+	p.anchor_top = 1.0 if bottom else 0.0
+	p.anchor_bottom = p.anchor_top
+	p.offset_left = pos.x
+	p.offset_top = pos.y
+	p.offset_right = pos.x + size.x
+	p.offset_bottom = pos.y + size.y
+	parent.add_child(p)
+	return p
+
+func _label(parent: Control, text: String, font_size: int, color: Color, pos: Vector2) -> Label:
+	var l := Label.new()
+	l.text = text
+	l.position = pos
+	l.add_theme_font_size_override(&"font_size", font_size)
+	l.add_theme_color_override(&"font_color", color)
+	l.add_theme_color_override(&"font_outline_color", Color(0, 0, 0, 0.8))
+	l.add_theme_constant_override(&"outline_size", 4)
+	l.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	parent.add_child(l)
+	return l
+
+## Barra fina propia (2 rectángulos). ProgressBar imponía una altura mínima de
+## ~24 px por su tema y las barras de 6–10 px del arsenal tapaban el texto.
+func _bar(parent: Control, pos: Vector2, size: Vector2, color: Color) -> HudBar:
+	var b := HudBar.new()
+	b.position = pos
+	b.size = size
+	b.custom_minimum_size = size
+	b.fill_color = color
+	b.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	parent.add_child(b)
+	return b
+
+class HudBar extends Control:
+	var fill_color: Color = Color.WHITE:
+		set(v):
+			if v != fill_color:
+				fill_color = v
+				queue_redraw()
+	var value: float = 1.0:
+		set(v):
+			v = clampf(v, 0.0, 1.0)
+			if absf(v - value) > 0.001:
+				value = v
+				queue_redraw()
+
+	func _draw() -> void:
+		draw_rect(Rect2(Vector2.ZERO, size), Color(fill_color, 0.14))
+		draw_rect(Rect2(Vector2.ZERO, size), Color(fill_color, 0.4), false, 1.0)
+		if value > 0.0:
+			draw_rect(Rect2(Vector2.ZERO, Vector2(size.x * value, size.y)), fill_color)
+
+# =====================================================================
+# Conexión con el juego
+# =====================================================================
+func _bind() -> void:
+	for p: Node in get_tree().get_nodes_in_group(&"player"):
+		if int(p.get("player_index")) == player_index:
+			mecha = p as MechaController
+	if mecha == null:
+		push_warning("[HUD] No se encontró el mecha del jugador %d." % player_index)
+		return
+	weapons = mecha.get_node_or_null("WeaponSystem") as WeaponSystem
+	melee = mecha.get_node_or_null("MeleeSystem") as MeleeSystem
+	var scene_root: Node = get_tree().current_scene if get_tree().current_scene != null else get_parent()
+	director = scene_root.find_child("WaveDirector", true, false) as WaveDirector
+	if director == null and get_parent() != null:
+		director = get_parent().find_child("WaveDirector", true, false) as WaveDirector
+	mecha.health_changed.connect(_on_health_changed)
+	mecha.energy_changed.connect(func(c: float, m: float) -> void: _en_bar.value = c / m)
+	mecha.mode_changed.connect(func(_m: MechaController.Mode) -> void: _refresh_mode())
+	mecha.chassis_changed.connect(func(_d: ChassisData) -> void: _refresh_mode())
+	mecha.state_changed.connect(func(s: StringName) -> void: _state_label.text = String(s).to_upper())
+	mecha.died.connect(func() -> void: _center_msg.text = "SISTEMAS CAÍDOS · REINICIANDO")
+	mecha.respawned.connect(func() -> void: _center_msg.text = "")
+	if weapons != null:
+		weapons.heat_changed.connect(_on_heat_changed)
+		weapons.secondary_changed.connect(_on_secondary_changed)
+	if melee != null:
+		melee.special_changed.connect(_on_special_changed)
+		melee.hit_landed.connect(_on_melee_hit)
+		melee.charge_changed.connect(func(r: float, lvl: int) -> void:
+			_charge_ratio = r if lvl >= 0 else -1.0
+			_charge_level = maxi(lvl, 0))
+	mecha.burst_changed.connect(_on_burst_changed)
+	build = mecha.get_node_or_null("Build") as BuildManager
+	if build != null:
+		build.part_equipped.connect(_on_part)
+	GameFeelManager.break_registered.connect(_on_break)
+	GameFeelManager.impact_registered.connect(_on_impact)
+	GameFeelManager.player_damaged.connect(_on_player_damaged)
+	if director != null:
+		director.wave_started.connect(func(w: int) -> void:
+			_show_banner("OLEADA %d" % w, C_DANGER)
+			if _picker_mode == "upgrade":
+				_close_picker())
+		director.wave_cleared.connect(func(w: int) -> void: _show_banner("OLEADA %d SUPERADA" % w, C_OK))
+		director.upgrade_offered.connect(_on_upgrade_offered)
+		if not director.is_running():
+			_open_hangar()
+	_on_health_changed(mecha.health, mecha.max_health)
+	_refresh_mode()
+
+func _refresh_mode() -> void:
+	var cname: String = mecha.chassis.display_name if mecha.chassis != null else "MECHA"
+	var form: String = "ROBOT"
+	if mecha.mode == MechaController.Mode.JET:
+		form = mecha.chassis.vehicle_name if mecha.chassis != null else "VEHÍCULO"
+	elif mecha.mode == MechaController.Mode.GUARDIAN:
+		form = "GUARDIÁN"
+	_mode_label.text = "%s · %s" % [cname.to_upper(), form]
+	_last_special_text = ""
+	_refresh_special()
+	# La ayuda se rehace al cambiar de forma O de chasis (el nombre del vehículo cambia).
+	var form_key: int = int(mecha.mode) * 16 + (int(mecha.chassis.style) if mecha.chassis != null else 0)
+	if form_key != _last_form:
+		_last_form = form_key
+		_show_hint()
+
+func _on_health_changed(current: float, maximum: float) -> void:
+	_hp_bar.value = current / maximum
+	_hp_label.text = str(int(ceil(current)))
+	var col: Color = C_DANGER if current / maximum < 0.3 else C_HUD
+	_hp_label.add_theme_color_override(&"font_color", col)
+	_hp_bar.fill_color = col
+
+## Fila R del arsenal: habilidad de la forma ACTUAL (robot/guardián → espada;
+## vehículo → habilidad del vehículo). Solo toca los nodos si el texto cambió.
+func _refresh_special() -> void:
+	if mecha == null:
+		return
+	var sname: String = ""
+	var ratio: float = 1.0
+	var cost: float = 0.0
+	if mecha.mode == MechaController.Mode.JET:
+		var ab := mecha.get_node_or_null("VehicleAbility") as VehicleAbility
+		if ab != null and ab.display_name() != "":
+			sname = ab.display_name()
+			ratio = ab.ready_ratio()
+			cost = ab.energy_cost()
+	elif melee != null and melee.data != null:
+		sname = melee.data.special_name
+		ratio = 1.0 - clampf(melee.special_cooldown / maxf(melee.data.special_cooldown * melee.special_cooldown_mult, 0.01), 0.0, 1.0)
+		cost = melee.data.special_energy
+	var enough: bool = mecha.energy >= cost
+	var txt: String
+	var col: Color
+	if sname == "":
+		txt = "—"
+		col = C_HUD_DIM
+	elif ratio >= 1.0:
+		txt = "%s · %s" % [sname.to_upper(), "LISTO" if enough else "SIN ENERGÍA"]
+		col = C_OK if enough else C_WARN
+	else:
+		txt = "%s · %d%%" % [sname.to_upper(), int(ratio * 100.0)]
+		col = C_HUD_DIM
+	_special_bar.value = ratio
+	if txt == _last_special_text:
+		return
+	_last_special_text = txt
+	_special_label.text = txt
+	_special_label.add_theme_color_override(&"font_color", col)
+	_special_bar.fill_color = C_OK if ratio >= 1.0 else C_HUD
+
+## Compatibilidad (v3.1 llamaba a estas dos).
+func _refresh_vehicle_special() -> void:
+	_refresh_special()
+
+func _on_heat_changed(heat: float, overheated: bool) -> void:
+	_heat_label.text = "RÁFAGA · SOBRECALENTADA" if overheated else "RÁFAGA · CALOR %d%%" % int(heat)
+	_heat_label.add_theme_color_override(&"font_color", C_DANGER if overheated else (C_WARN if heat > 70.0 else C_HUD))
+	_heat_bar.value = heat / 100.0
+	_heat_bar.fill_color = C_DANGER if overheated else C_WARN
+
+func _on_secondary_changed(ratio: float) -> void:
+	_cannon_label.text = "CAÑÓN · LISTO" if ratio >= 1.0 else "CAÑÓN · %d%%" % int(ratio * 100.0)
+	_cannon_label.add_theme_color_override(&"font_color", C_HUD if ratio >= 1.0 else C_HUD_DIM)
+	_cannon_bar.value = ratio
+
+func _on_special_changed(_ratio: float) -> void:
+	_refresh_special()
+
+func _on_impact(world_position: Vector3, damage: float, heavy: bool, target_is_player: bool) -> void:
+	if target_is_player:
+		return
+	_overlay.hit_marker(heavy)
+	var jitter := Vector3(randf_range(-1.2, 1.2), randf_range(0.0, 1.0), randf_range(-1.2, 1.2))
+	# En hordas grandes solo se muestran los números de golpes fuertes (menos ruido visual).
+	if not heavy and director != null and director.alive_count() > 18 and _numbers.size() > 12:
+		return
+	_float_text(str(int(round(damage))), world_position + jitter, 24 if heavy else 16, C_WARN if heavy else Color(1, 1, 1), heavy, 0.9)
+
+## Rótulo flotante desde el pool (recicla el más viejo si no hay libres).
+func _float_text(text: String, pos: Vector3, font_size: int, color: Color, heavy: bool, duration: float) -> void:
+	var l: Label = null
+	for c: Label in _num_pool:
+		if not c.visible and not c.has_meta(&"busy"):
+			l = c
+			break
+	if l == null:
+		var oldest: Dictionary = _numbers.pop_front()
+		l = oldest.label
+	l.set_meta(&"busy", true)
+	l.text = text
+	l.add_theme_font_size_override(&"font_size", font_size)
+	l.add_theme_color_override(&"font_color", color)
+	l.reset_size()
+	_numbers.append({"label": l, "pos": pos, "t": 0.0, "heavy": heavy, "dur": duration})
+
+func _on_melee_hit(_target: Node3D, _damage: float, _broke: bool) -> void:
+	_combo_hits += 1
+	_combo_t = COMBO_RESET
+	_combo_label.text = "%d HITS" % _combo_hits
+	_combo_label.scale = Vector2.ONE * 1.25
+	_combo_label.pivot_offset = _combo_label.size * Vector2(1.0, 0.5)
+	var tag: String = LABEL_NAMES.get(melee.last_label, "")
+	if tag != "":
+		_combo_sub.text = tag
+
+## BREAK: rótulo pequeño sobre el enemigo (máx. 2 a la vez) + contador de cadena
+## junto al combo. Sin cartel central: el centro queda libre para la acción.
+func _on_break(world_position: Vector3, big: bool) -> void:
+	var chain: int = GameFeelManager.current_break_chain()
+	if _break_floats < 2 or big:
+		_float_text("BREAK", world_position + Vector3.UP * 3.0, 30 if big else 24, C_BREAK, false, 0.9)
+		_break_floats += 1
+	_break_label.text = "BREAK ×%d" % chain if chain > 1 else "BREAK!"
+	_break_label.add_theme_font_size_override(&"font_size", 26 + mini(chain, 6) * 2)
+	_break_label.scale = Vector2.ONE * 1.2
+	_break_label.pivot_offset = _break_label.size * Vector2(1.0, 0.5)
+	_break_t = GameFeelManager.BREAK_CHAIN_WINDOW
+
+func _on_burst_changed(value: float, maximum: float) -> void:
+	_burst_bar.value = value / maxf(maximum, 1.0)
+
+func _on_part(part: PartData, salvaged: bool) -> void:
+	if salvaged:
+		_push_feed("RECICLADA · +BURST", "%s · %s" % [PartData.slot_name(part.slot), part.display_name], C_HUD_DIM)
+	else:
+		_push_feed("PIEZA · %s · %s" % [PartData.slot_name(part.slot), part.display_name], part.description, PartData.rarity_color(part.rarity))
+
+## Aviso de botín: el más nuevo arriba; los demás bajan y el más viejo se recicla.
+func _push_feed(title: String, desc: String, color: Color) -> void:
+	for i: int in range(FEED_SIZE - 1, 0, -1):
+		var dst: Dictionary = _feed[i]
+		var src: Dictionary = _feed[i - 1]
+		(dst.title as Label).text = (src.title as Label).text
+		(dst.title as Label).add_theme_color_override(&"font_color", (src.title as Label).get_theme_color(&"font_color"))
+		(dst.desc as Label).text = (src.desc as Label).text
+		(dst.panel.get_theme_stylebox(&"panel") as StyleBoxFlat).border_color = (src.panel.get_theme_stylebox(&"panel") as StyleBoxFlat).border_color
+		dst.t = src.t
+	var top: Dictionary = _feed[0]
+	(top.title as Label).text = title
+	(top.title as Label).add_theme_color_override(&"font_color", color)
+	(top.desc as Label).text = desc
+	var sb := (top.panel as Panel).get_theme_stylebox(&"panel").duplicate() as StyleBoxFlat
+	sb.border_color = color
+	(top.panel as Panel).add_theme_stylebox_override(&"panel", sb)
+	top.t = FEED_TIME
+
+func _on_player_damaged(amount: float, source_position: Vector3) -> void:
+	_overlay.add_damage_indicator(source_position, clampf(amount / 120.0, 0.35, 1.0))
+	_damage_flash.color.a = clampf(amount / 300.0, 0.08, 0.35)
+
+func _show_banner(text: String, color: Color) -> void:
+	_banner.text = text
+	_banner.add_theme_color_override(&"font_color", color)
+	_banner_t = 2.6
+
+# =====================================================================
+# Hangar y cartas de mejora
+# =====================================================================
+func _open_hangar() -> void:
+	_picker_mode = "hangar"
+	_picker_items = _chassis_list.duplicate()
+	_picker_title.text = "HANGAR · ELIGE TU MECHA" if not _first_hangar_done else "HANGAR · CAMBIAR DE MECHA"
+	_picker_timer.text = ("Toca un mecha" if DisplayServer.is_touchscreen_available() else "1-4 o clic") + " · las mejoras se conservan al cambiar"
+	_clear_cards()
+	for i: int in _chassis_list.size():
+		var c: ChassisData = _chassis_list[i]
+		var lines: Array[String] = [c.role, "", c.description, ""]
+		var card := _card(i, c.display_name, lines, c.color_accent)
+		var stats_box := VBoxContainer.new()
+		stats_box.add_theme_constant_override(&"separation", 4)
+		stats_box.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		card.get_child(0).add_child(stats_box)
+		_stat_row(stats_box, "Velocidad", float(c.stats.get("walk_speed", 17.0)) / 21.0)
+		_stat_row(stats_box, "Blindaje", (float(c.stats.get("max_health", 1200.0)) / 2000.0) * 0.6 + c.armor * 1.6)
+		_stat_row(stats_box, "Energía", float(c.stats.get("max_energy", 100.0)) / 120.0)
+		_stat_row(stats_box, "Espada", c.melee_affinity / 1.3)
+		_stat_row(stats_box, "Armas", c.gun_affinity / 1.1)
+	_show_picker()
+
+func _on_upgrade_offered(idx: int, choices: Array) -> void:
+	if idx != player_index or choices.is_empty():
+		return
+	_picker_mode = "upgrade"
+	_picker_items = choices
+	_picker_title.text = "MEJORA DEL MECHA"
+	_clear_cards()
+	var up := mecha.get_node_or_null("Upgrades") as UpgradeManager
+	for i: int in choices.size():
+		var u: UpgradeData = choices[i]
+		var lvl: int = up.level_of(u.id) if up != null else 0
+		_card(i, u.display_name, [CATEGORY_NAMES[u.category], "", u.description, "", "Nivel %d → %d de %d" % [lvl, lvl + 1, u.max_level]],
+			CATEGORY_COLORS[u.category])
+	_show_picker()
+
+func _card(i: int, title: String, lines: Array[String], accent: Color) -> Button:
+	var b := Button.new()
+	b.custom_minimum_size = Vector2(290, 400)
+	b.focus_mode = Control.FOCUS_NONE
+	var sb := StyleBoxFlat.new()
+	sb.bg_color = Color(0.03, 0.08, 0.12, 0.92)
+	sb.border_color = accent
+	sb.set_border_width_all(1)
+	sb.border_width_top = 5
+	sb.corner_radius_top_right = 14
+	sb.corner_radius_bottom_left = 14
+	var hover := sb.duplicate() as StyleBoxFlat
+	hover.bg_color = Color(0.06, 0.14, 0.2, 0.96)
+	b.add_theme_stylebox_override(&"normal", sb)
+	b.add_theme_stylebox_override(&"hover", hover)
+	b.add_theme_stylebox_override(&"pressed", hover)
+	var v := VBoxContainer.new()
+	v.set_anchors_preset(Control.PRESET_FULL_RECT)
+	v.offset_left = 16
+	v.offset_right = -16
+	v.offset_top = 14
+	v.offset_bottom = -12
+	v.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	v.add_theme_constant_override(&"separation", 2)
+	b.add_child(v)
+	_label(v, "[%d]" % (i + 1), 14, C_HUD_DIM, Vector2.ZERO)
+	var t := _label(v, title.to_upper(), 22, accent, Vector2.ZERO)
+	t.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	for line: String in lines:
+		var l := _label(v, line, 14, C_HUD if line.length() < 30 else Color(0.85, 0.92, 0.95), Vector2.ZERO)
+		l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	b.pressed.connect(_pick.bind(i))
+	_picker_cards.add_child(b)
+	return b
+
+func _stat_row(parent: Control, text: String, value: float) -> void:
+	var row := HBoxContainer.new()
+	row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	parent.add_child(row)
+	var l := _label(row, text, 12, C_HUD_DIM, Vector2.ZERO)
+	l.custom_minimum_size = Vector2(80, 0)
+	var bar := _bar(row, Vector2.ZERO, Vector2(160, 8), C_HUD)
+	bar.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	bar.value = clampf(value, 0.05, 1.0)
+
+func _clear_cards() -> void:
+	for c: Node in _picker_cards.get_children():
+		_picker_cards.remove_child(c)
+		c.queue_free()
+
+func _show_picker() -> void:
+	_picker.visible = true
+	if DisplayServer.get_name() != "headless" and not DisplayServer.is_touchscreen_available():
+		Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+
+func _close_picker() -> void:
+	_picker.visible = false
+	_picker_mode = ""
+	if DisplayServer.get_name() != "headless" and not DisplayServer.is_touchscreen_available():
+		Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
+
+## Elegir una opción del panel abierto (clic, teclas 1-4 o cruceta).
+func _pick(i: int) -> void:
+	if i < 0 or i >= _picker_items.size():
+		return
+	match _picker_mode:
+		"hangar":
+			mecha.apply_chassis(_picker_items[i])
+			_first_hangar_done = true
+			_close_picker()
+			if director != null and not director.is_running():
+				director.start()
+				_show_banner("PREPARADO · LA HORDA SE ACERCA", C_WARN)
+		"upgrade":
+			if director != null and director.choose_upgrade(player_index, i):
+				_show_banner((_picker_items[i] as UpgradeData).display_name.to_upper(), C_OK)
+			_close_picker()
+
+## En celular: el panel de armas sube bajo el panel de horda (abajo a la derecha
+## están los botones táctiles) y se oculta la ayuda de teclado.
+func set_touch_layout(on: bool) -> void:
+	if _arms_panel == null:
+		return
+	_arms_panel.anchor_top = 0.0 if on else 1.0
+	_arms_panel.anchor_bottom = _arms_panel.anchor_top
+	_arms_panel.offset_top = 124.0 if on else -150.0
+	_arms_panel.offset_bottom = _arms_panel.offset_top + 126.0
+	_arms_panel.offset_left = -404.0 if on else -404.0
+	_arms_panel.offset_right = _arms_panel.offset_left + 380.0
+	if on:
+		_help_panel.visible = false
+		_hint_t = 0.0
+		_hint_panel.visible = false
+
+## Elegir tocando la pantalla (controles táctiles sin emulación de mouse).
+func pick_at(screen_pos: Vector2) -> void:
+	var cards: Array[Node] = _picker_cards.get_children()
+	for i: int in cards.size():
+		var c := cards[i] as Control
+		if c != null and c.get_global_rect().has_point(screen_pos):
+			_pick(i)
+			return
+
+## API para pruebas y para un futuro menú de red.
+func pick(i: int) -> void:
+	_pick(i)
+
+func is_picker_open() -> bool:
+	return _picker.visible
+
+func picker_mode() -> String:
+	return _picker_mode
+
+# =====================================================================
+# Actualización
+# =====================================================================
+func _unhandled_input(event: InputEvent) -> void:
+	if event is InputEventKey and event.pressed and not event.echo:
+		var key := event as InputEventKey
+		if key.physical_keycode == KEY_F1:
+			_help_panel.visible = not _help_panel.visible
+			_help.visible = _help_panel.visible
+		elif key.physical_keycode == KEY_F3:
+			_debug.visible = not _debug.visible
+		elif _picker.visible and key.physical_keycode >= KEY_1 and key.physical_keycode <= KEY_4 \
+				and (mecha == null or mecha.input.uses_mouse()):
+			# Respaldo directo por evento: un toque de tecla nunca se pierde.
+			_pick(int(key.physical_keycode - KEY_1))
+			get_viewport().set_input_as_handled()
+
+func _process(delta: float) -> void:
+	var real_dt: float = minf(delta / maxf(Engine.time_scale, 0.001), 0.1)
+	_time += real_dt
+	_damage_flash.color.a = move_toward(_damage_flash.color.a, 0.0, real_dt * 0.8)
+	_banner_t -= real_dt
+	_banner.modulate.a = clampf(_banner_t / 0.6, 0.0, 1.0)
+	if mecha == null:
+		return
+	_update_hint(real_dt)
+	_update_feed(real_dt)
+	_poll_picker_input()
+	_speed_label.text = "%d km/h" % int(mecha.velocity.length() * 3.6)
+	_update_horde()
+	var warn: String = ""
+	if weapons != null and weapons.overheated:
+		warn = "¡SOBRECALENTAMIENTO DEL ARMA!"
+	elif melee != null and melee.overheated > 0.0:
+		warn = "NÚCLEO SOBRECALENTADO · VULNERABLE"
+	elif mecha.energy < mecha.boost_energy_cost:
+		warn = "ENERGÍA BAJA"
+	elif mecha.health / mecha.max_health < 0.3:
+		warn = "BLINDAJE CRÍTICO"
+	_warning.text = warn
+	_warning.visible = warn != "" and fmod(_time, 0.6) < 0.4
+	_refresh_special()
+	if _debug.visible:
+		_debug.text = "FPS %d · estado %s · vel %s · energía %.0f · time_scale %.2f\n%s" % [
+			Engine.get_frames_per_second(), mecha.state_machine.current_name(), mecha.velocity.snapped(Vector3.ONE * 0.1),
+			mecha.energy, Engine.time_scale, " · ".join(mecha.state_machine.history.slice(-6))]
+	_combo_t -= real_dt
+	if _combo_t <= 0.0 and _combo_hits > 0:
+		_combo_hits = 0
+		_combo_label.text = ""
+		_combo_sub.text = ""
+	_combo_label.scale = _combo_label.scale.move_toward(Vector2.ONE, real_dt * 2.5)
+	_combo_label.modulate.a = clampf(_combo_t / 0.5, 0.0, 1.0)
+	_combo_sub.modulate.a = _combo_label.modulate.a
+	_break_t -= real_dt
+	_break_label.modulate.a = clampf(_break_t / 0.8, 0.0, 1.0)
+	_break_label.scale = _break_label.scale.move_toward(Vector2.ONE, real_dt * 2.0)
+	if mecha.burst >= mecha.burst_max:
+		_burst_label.text = "V · FULL BURST"
+		_burst_label.modulate.a = 0.55 + 0.45 * sin(_time * 10.0)
+	else:
+		_burst_label.text = "BURST"
+		_burst_label.modulate.a = 1.0
+	_update_numbers(real_dt)
+	_overlay.queue_redraw()
+
+# =====================================================================
+# Ayuda contextual y botín
+# =====================================================================
+## Una línea según la forma actual y el dispositivo (teclado o mando). En táctil
+## no se muestra: los botones ya llevan su nombre.
+func _show_hint() -> void:
+	if mecha == null or (get_tree().root.find_child("TouchControls", true, false) != null
+			and (get_tree().root.find_child("TouchControls", true, false) as TouchControls).enabled):
+		return
+	_hint.text = _hint_text(not mecha.input.uses_mouse())
+	_hint_t = HINT_TIME
+
+func _hint_text(pad: bool) -> String:
+	var vname: String = mecha.chassis.vehicle_name if mecha.chassis != null else "VEHÍCULO"
+	match mecha.mode:
+		MechaController.Mode.JET:
+			if mecha.is_flying_form():
+				return ("RT ráfaga · B boost · A subir · LB bajar · RB habilidad · L3 robot" if pad
+					else "Espacio subir · Ctrl bajar · Shift boost · R habilidad · Q robot · C guardián")
+			return ("B turbo · A salto · LB freno · RB habilidad · L3 robot" if pad
+				else "Shift turbo · Espacio salto · Ctrl freno · R habilidad · Q robot · atropella zombis")
+		MechaController.Mode.GUARDIAN:
+			return "Vuelo bajo · F/G espada · R especial · Q robot" if not pad else "Vuelo bajo · X/Y espada · L3 robot"
+	return ("X ligero · Y pesado (mantener) · RB especial · L3 %s · Back burst · RT/LT disparo" % vname if pad
+		else "F ligero · G pesado (mantener) · R especial · Q %s · V burst · F1 controles" % vname)
+
+func _update_hint(dt: float) -> void:
+	var pad: bool = not mecha.input.uses_mouse()
+	if pad != _last_input_pad:
+		_last_input_pad = pad
+		_special_key.text = "RB" if pad else "R"
+		_fire_key.text = "RT" if pad else "CLIC"
+		_cannon_key.text = "LT" if pad else "CLIC D"
+		if _hint_t > 0.0:
+			_hint.text = _hint_text(pad)
+	_hint_t -= dt
+	_hint_panel.visible = _hint_t > 0.0 and not _picker.visible and not _help_panel.visible
+	_hint_panel.modulate.a = clampf(_hint_t / 1.0, 0.0, 1.0)
+
+func _update_feed(dt: float) -> void:
+	for f: Dictionary in _feed:
+		f.t = float(f.t) - dt
+		var p: Panel = f.panel
+		p.visible = float(f.t) > 0.0
+		p.modulate.a = clampf(float(f.t) / 0.6, 0.0, 1.0)
+
+func _poll_picker_input() -> void:
+	var picks: Array[StringName] = [InputSetup.PICK_1, InputSetup.PICK_2, InputSetup.PICK_3, InputSetup.PICK_4]
+	if _picker.visible:
+		for i: int in picks.size():
+			if mecha.input.just_pressed(picks[i]):
+				_pick(i)
+				return
+		if _picker_mode == "upgrade" and director != null:
+			_picker_timer.text = "1-3 o clic · la siguiente oleada empieza en %d s" % int(ceil(director.time_left()))
+	elif mecha.input.just_pressed(InputSetup.HANGAR) and director != null \
+			and (director.phase == WaveDirector.Phase.INTERMISSION or not director.is_running()):
+		_open_hangar()
+
+func _update_horde() -> void:
+	if director == null:
+		_wave_label.text = "PRUEBAS"
+		return
+	match director.phase:
+		WaveDirector.Phase.IDLE:
+			_wave_label.text = "HANGAR"
+			_horde_label.text = "Elige un mecha para empezar"
+		WaveDirector.Phase.INTERMISSION:
+			_wave_label.text = "DESCANSO" if director.wave > 0 else "PREPARADO"
+			_horde_label.text = "Siguiente oleada en %d s · H hangar" % int(ceil(director.time_left()))
+		_:
+			_wave_label.text = "OLEADA %d" % director.wave
+			_horde_label.text = "Zombis activos: %d" % director.alive_count()
+	_score_label.text = "Bajas %d · Puntos %d · Récord oleada %d" % [director.kills, director.score, director.best_wave]
+
+func _update_numbers(dt: float) -> void:
+	var cam: Camera3D = get_viewport().get_camera_3d()
+	for i: int in range(_numbers.size() - 1, -1, -1):
+		var n: Dictionary = _numbers[i]
+		var label: Label = n.label
+		n.t += dt
+		var dur: float = n.get("dur", 1.0)
+		var t: float = n.t / dur
+		if t > 1.0 or cam == null:
+			if label.text == "BREAK":
+				_break_floats = maxi(_break_floats - 1, 0)
+			label.visible = false
+			label.remove_meta(&"busy")
+			_numbers.remove_at(i)
+			continue
+		var world: Vector3 = n.pos + Vector3.UP * (t * 7.0)
+		if cam.is_position_behind(world):
+			label.visible = false
+			continue
+		label.visible = true
+		var screen: Vector2 = cam.unproject_position(world)
+		var pop: float = 1.0 + maxf(0.0, 0.25 - t) * (3.0 if n.heavy else 1.6)
+		label.scale = Vector2.ONE * pop
+		label.position = screen - label.size * 0.5 * pop
+		label.modulate.a = clampf((1.0 - t) / 0.4, 0.0, 1.0)
+
+## Capa de dibujo: retícula, arcos de calor/cañón/especial, marcador de golpe,
+## marca de blanco e indicadores de daño direccional.
+class HudOverlay extends Control:
+	var hud: HUD
+	var _indicators: Array[Dictionary] = []
+	var _spin: float = 0.0
+	var _hit_t: float = 0.0
+	var _hit_heavy: bool = false
+
+	func add_damage_indicator(source: Vector3, strength: float) -> void:
+		_indicators.append({"source": source, "t": 0.0, "strength": strength})
+
+	func hit_marker(heavy: bool) -> void:
+		_hit_t = 0.14 if not heavy else 0.22
+		_hit_heavy = heavy
+
+	func _process(delta: float) -> void:
+		var real_dt: float = minf(delta / maxf(Engine.time_scale, 0.001), 0.1)
+		_spin += real_dt * 2.0
+		_hit_t = maxf(_hit_t - real_dt, 0.0)
+		for i: int in range(_indicators.size() - 1, -1, -1):
+			_indicators[i].t += real_dt
+			if _indicators[i].t > 1.6:
+				_indicators.remove_at(i)
+
+	func _draw() -> void:
+		if hud == null or hud.mecha == null:
+			return
+		var center: Vector2 = size * 0.5
+		var w: WeaponSystem = hud.weapons
+		var col: Color = HUD.C_HUD
+		if w != null and is_instance_valid(w.target):
+			col = HUD.C_DANGER if w.hard_lock else HUD.C_WARN
+		var spread: float = 14.0 + (w.heat * 0.12 if w != null else 0.0)
+		for a: float in [0.0, PI * 0.5, PI, PI * 1.5]:
+			var d := Vector2(cos(a), sin(a))
+			draw_line(center + d * spread, center + d * (spread + 12.0), col, 2.0, true)
+		draw_circle(center, 2.0, col)
+		if _hit_t > 0.0:
+			var hc: Color = Color(1.0, 0.85, 0.4) if _hit_heavy else Color(1, 1, 1)
+			var r1: float = 18.0 if not _hit_heavy else 24.0
+			for a: float in [PI * 0.25, PI * 0.75, PI * 1.25, PI * 1.75]:
+				var d := Vector2(cos(a), sin(a))
+				draw_line(center + d * 8.0, center + d * r1, hc, 3.0, true)
+		if w != null:
+			var heat_r: float = clampf(w.heat / 100.0, 0.0, 1.0)
+			draw_arc(center, 46.0, deg_to_rad(-40.0), deg_to_rad(40.0), 24, HUD.C_HUD_DIM, 2.0, true)
+			if heat_r > 0.0:
+				draw_arc(center, 46.0, deg_to_rad(40.0 - 80.0 * heat_r), deg_to_rad(40.0), 24, HUD.C_DANGER if w.overheated else HUD.C_WARN, 4.0, true)
+			var cd: float = 1.0 - clampf(w._secondary_cd / maxf(w.secondary_cooldown * w.secondary_cooldown_mult, 0.01), 0.0, 1.0)
+			draw_arc(center, 46.0, deg_to_rad(140.0), deg_to_rad(220.0), 24, HUD.C_HUD_DIM, 2.0, true)
+			draw_arc(center, 46.0, deg_to_rad(220.0 - 80.0 * cd), deg_to_rad(220.0), 24, HUD.C_HUD if cd >= 1.0 else HUD.C_HUD_DIM, 4.0, true)
+			_draw_target(w)
+		var m: MeleeSystem = hud.melee
+		if m != null and m.data != null:
+			var full: float = maxf(m.data.special_cooldown * m.special_cooldown_mult, 0.01)
+			var sp: float = 1.0 - clampf(m.special_cooldown / full, 0.0, 1.0)
+			draw_arc(center, 56.0, deg_to_rad(60.0), deg_to_rad(120.0), 16, HUD.C_HUD_DIM, 2.0, true)
+			draw_arc(center, 56.0, deg_to_rad(120.0 - 60.0 * sp), deg_to_rad(120.0), 16, HUD.C_OK if sp >= 1.0 else HUD.C_HUD_DIM, 4.0, true)
+		if hud._charge_ratio >= 0.0:
+			var cc: Color = [HUD.C_HUD, Color(1.0, 0.8, 0.3), Color(1.0, 0.45, 0.2)][clampi(hud._charge_level, 0, 2)]
+			draw_arc(center, 70.0, 0.0, TAU, 48, Color(cc, 0.25), 3.0, true)
+			draw_arc(center, 70.0, -PI * 0.5, -PI * 0.5 + TAU * hud._charge_ratio, 48, cc, 6.0, true)
+			for k: int in 2:
+				var a: float = -PI * 0.5 + TAU * [0.45, 1.0][k]
+				draw_circle(center + Vector2(cos(a), sin(a)) * 70.0, 4.0, cc if hud._charge_level > k else HUD.C_HUD_DIM)
+		_draw_damage_indicators(center)
+
+	func _draw_target(w: WeaponSystem) -> void:
+		if not is_instance_valid(w.target):
+			return
+		var cam: Camera3D = get_viewport().get_camera_3d()
+		var point: Vector3 = w._target_point(w.target)
+		if cam == null or cam.is_position_behind(point):
+			return
+		var p: Vector2 = cam.unproject_position(point)
+		var dist: float = cam.global_position.distance_to(point)
+		var s: float = clampf(2400.0 / maxf(dist, 1.0), 22.0, 70.0)
+		var col: Color = HUD.C_DANGER if w.hard_lock else HUD.C_WARN
+		var c: float = s * 0.35
+		for corner: Vector2 in [Vector2(-1, -1), Vector2(1, -1), Vector2(1, 1), Vector2(-1, 1)]:
+			var o: Vector2 = p + corner * s
+			draw_line(o, o - Vector2(corner.x * c, 0.0), col, 2.0, true)
+			draw_line(o, o - Vector2(0.0, corner.y * c), col, 2.0, true)
+		if w.hard_lock:
+			var pts := PackedVector2Array()
+			for k: int in 5:
+				var a: float = _spin + k * PI * 0.5
+				pts.append(p + Vector2(cos(a), sin(a)) * (s * 0.55))
+			draw_polyline(pts, col, 2.0, true)
+		draw_string(get_theme_default_font(), p + Vector2(s + 6.0, -s + 14.0), "%d m" % int(dist), HORIZONTAL_ALIGNMENT_LEFT, -1, 14, col)
+
+	func _draw_damage_indicators(center: Vector2) -> void:
+		var cam: Camera3D = get_viewport().get_camera_3d()
+		if cam == null:
+			return
+		var player_pos: Vector3 = hud.mecha.global_position
+		for ind: Dictionary in _indicators:
+			var to: Vector3 = (ind.source as Vector3) - player_pos
+			var local: Vector3 = cam.global_basis.inverse() * to
+			var ang: float = atan2(local.x, -local.z) - PI * 0.5
+			var t: float = ind.t
+			var alpha: float = clampf(1.0 - t / 1.6, 0.0, 1.0) * (ind.strength as float)
+			var col := Color(HUD.C_DANGER, alpha)
+			var r: float = 150.0
+			draw_arc(center, r, ang - 0.32, ang + 0.32, 20, col, 7.0, true)
+			var tip: Vector2 = center + Vector2(cos(ang), sin(ang)) * (r + 22.0)
+			var base_l: Vector2 = center + Vector2(cos(ang - 0.09), sin(ang - 0.09)) * (r + 8.0)
+			var base_r: Vector2 = center + Vector2(cos(ang + 0.09), sin(ang + 0.09)) * (r + 8.0)
+			draw_colored_polygon(PackedVector2Array([tip, base_l, base_r]), col)

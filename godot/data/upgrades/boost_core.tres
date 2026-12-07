@@ -1,0 +1,14 @@
+[gd_resource type="Resource" script_class="UpgradeData" format=3]
+
+[ext_resource type="Script" path="res://scripts/data/UpgradeData.gd" id="1_05044"]
+
+[resource]
+script = ExtResource("1_05044")
+id = &"boost_core"
+display_name = "Boost extendido"
+description = "+12 % de distancia de Quick Boost y −10 % de coste"
+category = 1
+effects = {
+"boost_distance": 0.12,
+"boost_energy_cost": -0.1
+}

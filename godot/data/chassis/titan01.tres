@@ -1,0 +1,55 @@
+[gd_resource type="Resource" script_class="ChassisData" format=3]
+
+[ext_resource type="Resource" path="res://data/melee/titan01_plasma.tres" id="1_k8vey"]
+[ext_resource type="Script" path="res://scripts/data/ChassisData.gd" id="2_vxlpn"]
+
+[resource]
+script = ExtResource("2_vxlpn")
+id = &"titan01"
+display_name = "TITÁN-01"
+role = "Coloso naval"
+description = "Coloso naval; se transforma en acorazado terrestre que aplasta la horda. Robot: Sobrecarga (tajo de 360°). Acorazado: Cañón de tormenta."
+style = 3
+height = 10.5
+radius = 2.8
+mass = 2.0
+stats = {
+"boost_distance": 9.0,
+"boost_energy_cost": 22.0,
+"energy_regen": 28.0,
+"gravity_multiplier": 3.0,
+"ground_acceleration": 36.0,
+"ground_friction": 30.0,
+"hover_energy_per_sec": 42.0,
+"jump_velocity": 13.0,
+"max_health": 2000.0,
+"ram_damage": 140.0,
+"ram_min_speed": 9.0,
+"stagger_threshold": 260.0,
+"turn_speed": 6.0,
+"vehicle_acceleration": 28.0,
+"vehicle_grip": 60.0,
+"vehicle_speed": 32.0,
+"vehicle_turn_speed": 1.7,
+"walk_speed": 13.0
+}
+armor = 0.25
+can_transform = true
+vehicle = 4
+vehicle_name = "ACORAZADO"
+vehicle_special = 4
+vehicle_special_name = "Cañón de tormenta"
+vehicle_special_cooldown = 10.0
+vehicle_special_energy = 35.0
+vehicle_special_damage = 420.0
+melee = ExtResource("1_k8vey")
+melee_affinity = 1.2
+gun_affinity = 1.1
+color_primary = Color(0.49019608, 0.53333336, 0.5803922, 1)
+color_secondary = Color(0.35686275, 0.39215687, 0.4392157, 1)
+color_dark = Color(0.08235294, 0.09411765, 0.11372549, 1)
+color_accent = Color(0.49803922, 0.2, 0.13333334, 1)
+color_glow = Color(0.43529412, 0.9529412, 1, 1)
+color_flame = Color(0.49803922, 0.95686275, 1, 1)
+wear = 0.6
+grime = 0.55

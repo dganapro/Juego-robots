@@ -1,0 +1,14 @@
+[gd_resource type="Resource" script_class="PartData" format=3]
+
+[ext_resource type="Script" path="res://scripts/data/PartData.gd" id="1_3e0hm"]
+
+[resource]
+script = ExtResource("1_3e0hm")
+id = &"ranged_cooler"
+display_name = "Cañón refrigerado"
+description = "−35 % calor de la ráfaga, +10 % cadencia"
+slot = 6
+stats = {
+"heat_mult%": -0.35,
+"primary_rate_mult%": 0.1
+}

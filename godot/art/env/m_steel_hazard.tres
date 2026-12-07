@@ -1,0 +1,13 @@
+[gd_resource type="ShaderMaterial" format=3]
+
+[ext_resource type="Shader" path="res://art/env/steel.gdshader" id="1_m5dvr"]
+
+[resource]
+render_priority = 0
+shader = ExtResource("1_m5dvr")
+shader_parameter/paint_color = Color(0.36, 0.38, 0.4, 1)
+shader_parameter/rust_color = null
+shader_parameter/rib_frequency = null
+shader_parameter/rib_strength = 0.0
+shader_parameter/rust = 0.25
+shader_parameter/hazard = 1.0

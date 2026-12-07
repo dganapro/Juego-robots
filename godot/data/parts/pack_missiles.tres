@@ -1,0 +1,16 @@
+[gd_resource type="Resource" script_class="PartData" format=3]
+
+[ext_resource type="Script" path="res://scripts/data/PartData.gd" id="1_f6imd"]
+
+[resource]
+script = ExtResource("1_f6imd")
+id = &"pack_missiles"
+display_name = "Lanzamisiles de mochila"
+description = "Cada disparo de cañón suelta 4 misiles teledirigidos"
+slot = 4
+rarity = 1
+stats = {
+"missile_count": 4
+}
+attachment = 2
+tint = Color(0.45, 0.5, 0.4, 1)

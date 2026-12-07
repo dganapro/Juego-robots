@@ -1,0 +1,14 @@
+[gd_resource type="Resource" script_class="PartData" format=3]
+
+[ext_resource type="Script" path="res://scripts/data/PartData.gd" id="1_tcflq"]
+
+[resource]
+script = ExtResource("1_tcflq")
+id = &"head_scout"
+display_name = "Sensor de exploración"
+description = "+10 % alcance de fijación, +15 % carga de Burst"
+stats = {
+"burst_gain_mult%": 0.15,
+"soft_lock_range%": 0.1
+}
+attachment = 5

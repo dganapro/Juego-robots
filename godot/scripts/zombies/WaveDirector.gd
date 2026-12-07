@@ -1,0 +1,262 @@
+class_name WaveDirector
+extends Node3D
+## Director de hordas: oleadas por presupuesto de amenaza, pool de zombis,
+## aparición fuera de la vista del jugador, descanso con mejoras entre oleadas
+## y récord guardado en user://progress.cfg.
+## Datos: res://data/waves/*.tres y res://data/zombies/*.tres (DataBuilder).
+## Tras la última oleada definida escala +20 % de presupuesto por oleada.
+
+signal wave_started(wave: int)
+signal wave_cleared(wave: int)
+signal intermission_started(seconds: float)
+signal zombie_killed(zombie: Zombie)
+signal alive_changed(alive: int, remaining_budget: int)
+signal upgrade_offered(player_index: int, choices: Array)
+
+enum Phase { IDLE, SPAWNING, CLEARING, INTERMISSION }
+
+@export var autostart: bool = false
+@export var first_delay: float = 2.5
+@export var intermission_time: float = 12.0
+## Tope de zombis vivos (rendimiento). En web conviene ≤ 36.
+@export var hard_alive_cap: int = 36
+@export var spawn_min_distance: float = 55.0
+@export var spawn_points_path: NodePath = ^"../Arena/Spawns/ZombieSpawns"
+
+var phase: Phase = Phase.IDLE
+var wave: int = 0
+var kills: int = 0
+var score: int = 0
+var best_wave: int = 0
+
+var _waves: Array[WaveData] = []
+var _types: Dictionary = {}           # id → ZombieData
+var _pools: Dictionary = {}           # id → Array[Zombie]
+var _alive: Array[Zombie] = []
+var _budget: int = 0
+var _spawn_t: float = 0.0
+var _phase_t: float = 0.0
+var _current: WaveData
+var _spawn_points: Array[Node3D] = []
+var _pending_picks: Dictionary = {}   # player_index → Array[UpgradeData]
+
+const SAVE_PATH: String = "user://progress.cfg"
+
+func _ready() -> void:
+	for path: String in _list("res://data/waves/"):
+		var w := load(path) as WaveData
+		if w != null:
+			_waves.append(w)
+	for path: String in _list("res://data/zombies/"):
+		var z := load(path) as ZombieData
+		if z != null:
+			_types[z.id] = z
+			_pools[z.id] = []
+	var sp: Node = get_node_or_null(spawn_points_path)
+	if sp != null:
+		for c: Node in sp.get_children():
+			if c is Node3D:
+				_spawn_points.append(c as Node3D)
+	_load_progress()
+	if autostart:
+		start()
+
+static func _list(dir: String) -> Array[String]:
+	var out: Array[String] = []
+	for f: String in ResourceLoader.list_directory(dir):
+		if f.ends_with(".tres") or f.ends_with(".res"):
+			out.append(dir + f)
+	out.sort()
+	return out
+
+## Empieza (o reinicia) la partida de hordas.
+func start() -> void:
+	for z: Zombie in _alive.duplicate():
+		z.deactivate()
+	_alive.clear()
+	wave = 0
+	kills = 0
+	score = 0
+	phase = Phase.INTERMISSION
+	_phase_t = intermission_time - first_delay
+
+func is_running() -> bool:
+	return phase != Phase.IDLE
+
+func alive_count() -> int:
+	return _alive.size()
+
+func _physics_process(delta: float) -> void:
+	_phase_t += delta
+	match phase:
+		Phase.SPAWNING:
+			_spawn_t -= delta
+			var cap: int = mini(_current.max_alive, hard_alive_cap)
+			while _spawn_t <= 0.0 and _budget > 0 and _alive.size() < cap:
+				_spawn_one()
+				_spawn_t += _current.spawn_interval
+			if _spawn_t < 0.0:
+				_spawn_t = 0.0
+			if _budget <= 0:
+				phase = Phase.CLEARING
+		Phase.CLEARING:
+			if _alive.is_empty():
+				_on_wave_cleared()
+		Phase.INTERMISSION:
+			if _phase_t >= intermission_time or (wave > 0 and _pending_picks.is_empty() and _phase_t >= 3.0):
+				_begin_wave()
+
+func _begin_wave() -> void:
+	_pending_picks.clear()
+	wave += 1
+	_current = _wave_data(wave)
+	_budget = _current.budget
+	_spawn_t = 0.0
+	phase = Phase.SPAWNING
+	wave_started.emit(wave)
+	alive_changed.emit(_alive.size(), _budget)
+
+func _wave_data(n: int) -> WaveData:
+	if _waves.is_empty():
+		var w := WaveData.new()
+		w.budget = 8 + n * 4
+		return w
+	if n <= _waves.size():
+		return _waves[n - 1]
+	var last: WaveData = _waves[-1]
+	var w := last.duplicate() as WaveData
+	w.budget = int(last.budget * pow(1.2, n - _waves.size()))
+	w.max_alive = mini(last.max_alive + 2 * (n - _waves.size()), hard_alive_cap)
+	return w
+
+func _on_wave_cleared() -> void:
+	wave_cleared.emit(wave)
+	if wave > best_wave:
+		best_wave = wave
+		_save_progress()
+	phase = Phase.INTERMISSION
+	_phase_t = 0.0
+	intermission_started.emit(intermission_time)
+	# Ofrecer 3 mejoras a cada jugador.
+	for p: Node in get_tree().get_nodes_in_group(&"player"):
+		var up := p.get_node_or_null("Upgrades") as UpgradeManager
+		if up == null:
+			continue
+		var choices: Array = up.roll(3)
+		if choices.is_empty():
+			continue
+		var idx: int = int(p.get("player_index"))
+		_pending_picks[idx] = choices
+		upgrade_offered.emit(idx, choices)
+
+## Lo llama el HUD cuando un jugador elige una carta (0..2).
+func choose_upgrade(player_index: int, choice: int) -> bool:
+	if not _pending_picks.has(player_index):
+		return false
+	var choices: Array = _pending_picks[player_index]
+	if choice < 0 or choice >= choices.size():
+		return false
+	for p: Node in get_tree().get_nodes_in_group(&"player"):
+		if int(p.get("player_index")) == player_index:
+			(p.get_node("Upgrades") as UpgradeManager).apply(choices[choice])
+	_pending_picks.erase(player_index)
+	return true
+
+func pending_choices(player_index: int) -> Array:
+	return _pending_picks.get(player_index, [])
+
+func time_left() -> float:
+	return maxf(intermission_time - _phase_t, 0.0) if phase == Phase.INTERMISSION else 0.0
+
+# =====================================================================
+# Aparición y pool
+# =====================================================================
+func _spawn_one() -> void:
+	var id: StringName = _pick_type()
+	var data: ZombieData = _types.get(id)
+	if data == null:
+		_budget = 0
+		return
+	if data.threat_cost > _budget and id != &"runner":
+		id = &"runner"
+		data = _types.get(id, data)
+	var z: Zombie = _take_from_pool(id)
+	z.activate(_pick_spawn_point() + Vector3(randf_range(-4.0, 4.0), 0.0, randf_range(-4.0, 4.0)))
+	_alive.append(z)
+	_budget -= data.threat_cost
+	alive_changed.emit(_alive.size(), _budget)
+
+func _pick_type() -> StringName:
+	var total: float = 0.0
+	for k: Variant in _current.mix:
+		if _types.has(StringName(k)):
+			total += float(_current.mix[k])
+	var r: float = randf() * total
+	for k: Variant in _current.mix:
+		if not _types.has(StringName(k)):
+			continue
+		r -= float(_current.mix[k])
+		if r <= 0.0:
+			return StringName(k)
+	return &"runner"
+
+func _take_from_pool(id: StringName) -> Zombie:
+	var pool: Array = _pools[id]
+	for z: Zombie in pool:
+		if z.is_free():
+			return z
+	var nz: Zombie = Zombie.create(_types[id])
+	nz.died.connect(_on_zombie_died)
+	add_child(nz)
+	pool.append(nz)
+	return nz
+
+func _on_zombie_died(z: Zombie) -> void:
+	_alive.erase(z)
+	kills += 1
+	score += z.data.score * maxi(wave, 1)
+	zombie_killed.emit(z)
+	alive_changed.emit(_alive.size(), _budget)
+
+## Prefiere puntos lejos de los jugadores y fuera de la vista de la cámara.
+func _pick_spawn_point() -> Vector3:
+	if _spawn_points.is_empty():
+		var a: float = randf() * TAU
+		return Vector3(cos(a), 0.0, sin(a)) * 100.0
+	var players: Array[Node3D] = []
+	for p: Node in get_tree().get_nodes_in_group(&"player"):
+		players.append(p as Node3D)
+	var cam: Camera3D = get_viewport().get_camera_3d()
+	var best: Vector3 = _spawn_points[0].global_position
+	var best_score: float = -INF
+	for sp: Node3D in _spawn_points:
+		var pos: Vector3 = sp.global_position
+		var nearest: float = INF
+		for pl: Node3D in players:
+			nearest = minf(nearest, pos.distance_to(pl.global_position))
+		var s: float = randf() * 30.0
+		s += 40.0 if nearest >= spawn_min_distance else -100.0
+		s -= absf(nearest - 90.0) * 0.3
+		if cam != null:
+			var to: Vector3 = (pos - cam.global_position).normalized()
+			if (-cam.global_basis.z).dot(to) < 0.3:
+				s += 25.0
+		if s > best_score:
+			best_score = s
+			best = pos
+	return best
+
+# =====================================================================
+# Progreso persistente
+# =====================================================================
+func _load_progress() -> void:
+	var cfg := ConfigFile.new()
+	if cfg.load(SAVE_PATH) == OK:
+		best_wave = int(cfg.get_value("horde", "best_wave", 0))
+
+func _save_progress() -> void:
+	var cfg := ConfigFile.new()
+	cfg.load(SAVE_PATH)
+	cfg.set_value("horde", "best_wave", best_wave)
+	cfg.set_value("horde", "total_kills", int(cfg.get_value("horde", "total_kills", 0)) + kills)
+	cfg.save(SAVE_PATH)

@@ -1,0 +1,16 @@
+[gd_resource type="Resource" script_class="PartData" format=3]
+
+[ext_resource type="Script" path="res://scripts/data/PartData.gd" id="1_0pqyh"]
+
+[resource]
+script = ExtResource("1_0pqyh")
+id = &"pack_thruster"
+display_name = "Mochila de propulsión"
+description = "−20 % coste de Quick Boost, +10 % velocidad de caza"
+slot = 4
+stats = {
+"boost_energy_cost%": -0.2,
+"flight_speed%": 0.1
+}
+attachment = 4
+tint = Color(0.35, 0.38, 0.42, 1)

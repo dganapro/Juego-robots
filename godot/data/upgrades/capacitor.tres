@@ -1,0 +1,14 @@
+[gd_resource type="Resource" script_class="UpgradeData" format=3]
+
+[ext_resource type="Script" path="res://scripts/data/UpgradeData.gd" id="1_nfmi5"]
+
+[resource]
+script = ExtResource("1_nfmi5")
+id = &"capacitor"
+display_name = "Condensador"
+description = "+15 % de energía máxima y recarga"
+category = 1
+effects = {
+"energy_regen": 0.15,
+"max_energy": 0.15
+}

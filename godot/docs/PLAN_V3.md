@@ -1,0 +1,245 @@
+# v3 · Estilo Gundam Breaker 4, ligero
+
+Este documento cubre el diagnóstico de peso y rendimiento, la arquitectura nueva y el estado de las pruebas.
+Base: v2.1 (horda, 4 chasis, espadas, mejoras, táctil).
+
+## 1. Diagnóstico de peso y rendimiento (antes → después)
+
+| # | Problema (v2.1) | Coste | Solución v3 | Archivo |
+|---|---|---|---|---|
+| 1 | Cada zombi recorría el grupo `enemies` en cada tick para separarse | O(n²) y un Array nuevo por zombi y tick | `EnemyRegistry`: una lista por tick y una rejilla de 8 m. La separación se recalcula 1 de cada 3 ticks y solo mira los vecinos | `scripts/core/EnemyRegistry.gd`, `Zombie.gd` |
+| 2 | Raycast de esquiva por zombi en cada tick | 36 raycasts por tick | Escalonado: 1 de cada 3 ticks, con la normal en caché | `Zombie.gd` |
+| 3 | Cada zombi creaba unas 25 `BoxMesh` propias | Cientos de mallas únicas y VRAM | `BevelMesh.box()` en caché: todo el pool comparte las mallas. Un material de piel por tipo | `BevelMesh.gd`, `Zombie.gd` |
+| 4 | Destello de daño con un `Tween` nuevo por golpe | Asignaciones en horda | Temporizador en el tick | `Zombie.gd` |
+| 5 | Cada efecto creaba `CPUParticles3D`, `QuadMesh`, `Gradient`, `Curve` y una `OmniLight3D` | Picos de memoria. Las luces dinámicas son lo más caro | Pool de 48 emisores, mallas y curvas compartidas, **máx. 4 luces** (0 en web y móvil), manchas y ondas en pool | `scripts/fx/FX.gd` |
+| 6 | Cada proyectil creaba su material y su malla, y una luz si era pesado o esfera | 11 materiales/s por arma | Caché por color y tamaño; luz solo en pesados y nunca en calidad baja; `PhysicsRayQueryParameters3D` reutilizado | `Projectile.gd` |
+| 7 | `MeleeSystem` y `SlashWave` creaban la forma y la consulta en cada tick activo | Asignaciones por golpe | Forma y consulta en caché | `MeleeSystem.gd`, `SlashWave.gd` |
+| 8 | `WeaponSystem._update_aim` recorría `enemies` en cada tick | O(n) por tick | Re-búsqueda a 10 Hz con `EnemyRegistry`; raycast de apuntado reutilizado | `WeaponSystem.gd` |
+| 9 | `find_child("FootFX")` en cada paso y `set_shader_parameter` × materiales en cada tick | Búsqueda en el árbol | Pies en caché; `ground_ref` solo si la altura cambia > 5 cm | `MechaController.gd` |
+| 10 | HUD: un `Label` nuevo por número de daño | Nodos creados y destruidos sin parar | Pool de 40 rótulos | `HUD.gd` |
+| 11 | Arena CSG (se recalcula al cargar) y sombra direccional de 8192 con 4 cortes | Carga lenta y GPU | `StaticBody3D` + `BoxShape3D` + mallas compartidas + `MultiMeshInstance3D` (horizonte, escombros, farolas, cráteres). Sombra de 4096 (2048 en móvil), 2 cortes, 180 m | `tools/ArenaBuilder.gd`, `project.godot` |
+| 12 | Resorte de la cámara (Euler explícito) divergía con pocos FPS | Cámara bajo el suelo en móvil o web lento | Sub-pasos de ≤ 1/120 s y límite de 2,5 m | `CameraRig.gd` |
+| 13 | Recursos sin uso | — | Eliminados `art/prototype/` (shader de rejilla y 5 materiales) y `art/gv3/` (7 materiales sustituidos por `ChassisBuilder`) | — |
+
+**Peso del build web.**
+- El motor (`index.wasm` ≈ 37,7 MB sin comprimir) es casi todo el peso.
+- El `.pck` del juego pesa menos de 1 MB: todo es procedural (sin texturas ni modelos) y el audio se importa comprimido (QOA).
+- GitHub Pages sirve el wasm con gzip, unos 9 MB de transferencia.
+- Siguiente ahorro posible: una plantilla web propia (`scons platform=web target=template_release optimize=size disable_3d_physics=no module_text_server_adv_enabled=no module_text_server_fb_enabled=yes` y quitar módulos sin uso: webrtc, webxr, openxr, navigation 2D, etc.). Bajaría el wasm unos 8 a 12 MB. Exige compilar Emscripten; no está incluido.
+
+**Calidad automática.**
+- Web: `FX.lights_enabled = false`.
+- Táctil (`TouchControls`):
+  - escala 3D al 0,7, sin MSAA;
+  - 24 zombis como máximo;
+  - `FX.set_low_quality(true)`: sin luces de destello y 60 % de partículas.
+- El SSAO del `Environment` solo actúa en Forward+. Compatibility (web) lo ignora sin coste.
+
+## 2. Arquitectura v3
+
+```
+scripts/core/BevelMesh.gd        Cajas biseladas en caché (COLOR rojo = arista → desgaste en shaders)
+scripts/core/EnemyRegistry.gd    Lista de enemigos por tick + rejilla espacial
+tools/ArenaBuilder.gd            Ciudad industrial destruida (mismas colisiones y spawns que v2)
+art/env/*.gdshader               Asfalto (líneas viales, grietas, charcos), hormigón (juntas, manchas, ventanas), acero (nervios, óxido, peligro)
+art/zombie/zombie_skin.gdshader  Piel moteada con venas emisivas que pulsan
+art/mecha/mecha_hull.gdshader    Desgaste en los biseles reales (antes: atlas UV de BoxMesh)
+
+scripts/data/MeleeStep.gd        + launch, self_launch, break_damage, aoe_radius, wave_distance, plunge_speed, burst_gain
+scripts/data/MeleeData.gd        + archetype, heavy/launcher/finisher/aerial_combo/plunge/charged, niveles de carga, dual_wield, axe_head
+scripts/data/PartData.gd         Pieza: ranura, rareza, stats ("%" = MULTIPLY), accesorio visual
+scripts/data/ZombieData.gd       + break_gauge, break_stun, break_damage_taken, break_aoe_*, *_drop_chance
+
+scripts/combat/MeleeSystem.gd    resolve(kind) → golpe según contexto, area_hit, plunge_impact, charge_changed, hit_landed
+scripts/mecha/states/MeleeAttack.gd  carga (nivel 0–2), combo aéreo, picado, cancelaciones (boost, especial, DISPARO)
+scripts/mecha/states/FullBurst.gd    4 salvas de misiles teledirigidos + rayo + onda final, invulnerable
+scripts/combat/Projectile.gd     + misiles (homing_target, turn_rate)
+scripts/combat/WeaponSystem.gd   + missile_count (salva con el cañón), heat_mult
+
+scripts/build/BuildManager.gd    7 ranuras, equipado automático por rareza, reciclado en barra Burst, accesorios
+scripts/build/PartPickup.gd      Botín con imán (pieza o núcleo)
+MechaController.rebuild_modifiers()  ÚNICA vía: clear → Upgrades.contribute → Build.contribute → recompute
+```
+
+### Controles nuevos
+
+| Acción | Teclado | Mando | Táctil |
+|---|---|---|---|
+| Golpe pesado (mantener = carga) | G | Y | PESADO |
+| Full Burst | V | Back/Select | BURST (aparece con la barra llena) |
+| Transformar | Q | L3 (antes Y) | TRANSF. |
+| Hangar | H | Start (antes Back) | HANGAR |
+
+### Árbol de golpes (por chasis, en `DataBuilder._heavy_tree`)
+
+| Entrada | Golpe | Efecto |
+|---|---|---|
+| F ×N | combo | Combo base de cada arma (se conserva de v2) |
+| G | pesado | Ruptura alta |
+| F → G | lanzador | Eleva al zombi (malabares) y el mecha sube detrás |
+| F F F → G | remate | Golpe en área, gran ruptura |
+| En el aire: F | aéreo I-II-III | El mecha queda suspendido |
+| En el aire: G | picado | Caída vertical con explosión en área |
+| Mantener G | cargado | Nivel 1 a 0,45 s, nivel 2 a 1,0 s: ×1,6 / ×2,5 de daño, giro, onda de tajo e invulnerabilidad en el nivel 2 |
+
+Arquetipos:
+- GV-3: sable de haz (equilibrado).
+- SR-5: hojas gemelas (rápidas, poco hit-stop, segunda hoja visible).
+- TITÁN-V: mandoble (lento, ×2,9 de carga, más sacudida).
+- TITÁN-01: alabarda (alcance de 13 m, cabeza de hacha).
+
+### Bucle de ruptura
+
+Romper → pieza → build más fuerte → arrasar la siguiente oleada.
+
+| Zombi | Barra | Al romperse | Botín |
+|---|---|---|---|
+| Enjambre | 45 | Aturdido | 3 % pieza, 12 % núcleo |
+| Escupidor | 110 | Revienta el saco de ácido y daña a los zombis cercanos (11 m) | 30 % pieza, 40 % núcleo |
+| Blindado | 520 | Pierde las placas, queda aturdido 3 s con ×2 de daño y explota sobre los zombis cercanos (14 m) | 85 % pieza (más raras), núcleo seguro |
+
+- La espada rompe con `break_damage`; los disparos rompen al 35 % de su daño.
+- El núcleo repara un 8 % del blindaje, da 30 de energía y +10 de Burst.
+
+### Barra de Full Burst
+
+- Se llena con los impactos cuerpo a cuerpo (`burst_gain` de cada golpe, ×1,5 si rompe), con la onda de tajo y con las piezas recicladas.
+- Las piezas y mejoras `burst_gain_mult` aceleran la carga; `burst_missiles` añade misiles a cada salva.
+
+## 3. Compatibilidad
+
+- `take_damage` mantiene sus 6 parámetros. Zombie acepta un 7.º opcional (`break_damage`).
+- Las capas de colisión, los grupos y las señales de v2 no cambian.
+- Los modificadores ahora se reconstruyen desde cero (mejoras + piezas). Los porcentajes se suman: +15 % de mejora y +12 % de pieza dan ×1,27, sin efecto bola de nieve.
+
+## 4. Pruebas
+
+Ejecutar `godot --headless --path . res://tests/TestRunner.tscn`: **26 de 26**. Son las 20 de v2 más 6 nuevas:
+- pesado, lanzador y remate;
+- carga de nivel 2;
+- combo aéreo y picado;
+- malabares y ruptura con botín;
+- piezas (estadísticas, misiles, reciclado, convivencia con mejoras, imán);
+- Full Burst.
+
+Capturas: `xvfb-run godot --path . --rendering-driver opengl3 res://tests/Capture.tscn`.
+
+---
+
+# v3.1 · Transformaciones de los 4 chasis y pulido visual y jugable
+
+## Transformación y habilidades por forma
+
+Q (L3 en mando, TRANSF. en táctil) alterna entre robot y vehículo. R usa la habilidad de la forma actual.
+
+| Chasis | Vehículo | Habilidad en robot | Habilidad en vehículo |
+|---|---|---|---|
+| GV-3 | Caza (vuela) + Guardián (C, o LB+Q, o botón GUARDIÁN) | Barrena | **Cañón de riel**: rayo perforante de 220 m |
+| SR-5 | Moto de asalto | Descarga estática | **Esquiva relámpago**: embestida eléctrica invulnerable |
+| TITÁN-V | Transporte blindado de 6 ruedas | Onda de tajo | **Derrape**: trompo de 360° en dos pasadas |
+| TITÁN-01 | Acorazado terrestre sobre orugas | Sobrecarga | **Cañón de tormenta**: 10 pulsos en un cono de 30° |
+
+Las habilidades de vehículo vienen de la web (`juego-robots`). Los vehículos de tierra:
+- tienen conducción tipo arcade relativa a la cámara, con giro limitado y agarre lateral (derrape);
+- frenan con Ctrl/LB (freno de mano), usan Shift como turbo y saltan con Espacio;
+- **atropellan zombis** según su velocidad y masa.
+
+## Archivos tocados en v3.1
+
+| Archivo | Cambio |
+|---|---|
+| `scripts/data/ChassisData.gd` | Enums `Vehicle` y `VehicleSpecial`; datos del vehículo y de su habilidad; `vehicle_flies()` |
+| `scripts/mecha/MechaController.gd` | `Mode.GUARDIAN`; `is_vehicle()`, `is_flying_form()`, `is_ground_vehicle()` y `next_mode()`; estadísticas de vehículo de tierra; rumbo controlado por el vehículo; ruedas animadas; pose de Guardián |
+| `scripts/mecha/MechaState.gd` | `try_transform()` (también Guardián) y `try_vehicle_special()`; `neutral_state` → `VehicleMode` |
+| `scripts/mecha/states/VehicleMode.gd` (nuevo) | Conducción, freno de mano, salto, turbo y atropello |
+| `scripts/combat/VehicleAbility.gd` (nuevo) | Las 4 habilidades de vehículo; `overrides_movement()` |
+| `scripts/mecha/states/{FlightMode,Transform,QuickBoost,Stagger,MeleeAttack}.gd` | Modos genéricos; Guardián; turbo en tierra; cancelación en Full Burst; el golpe aéreo persigue al enemigo lanzado |
+| `scripts/mecha/chassis/ChassisBuilder.gd` | Moto, transporte y acorazado. Detalle de Mobile Suit para los 4 (careta, ceja, mejillas, tomas del pecho, escotilla, faldones, núcleo y verniers de la mochila). Costuras de energía y contorno por material |
+| `art/mecha/mecha_hull.gdshader` | Rugosidad y metal por panel; costuras de energía que pulsan; contorno (rim) |
+| `scripts/build/BuildManager.gd` | Los accesorios usan el shader de casco (biseles, paneles, energía) |
+| `scripts/build/PartPickup.gd` | Fragmentos de núcleo (`SHARD`); columna de luz sin luz real para piezas raras y épicas; destello al recoger |
+| `autoloads/GameFeelManager.gd` | Cadena de rupturas (`current_break_chain()`, ventana de 6 s) |
+| `scripts/zombies/Zombie.gd` | Anillo de aturdido/roto (malla compartida); pulso naranja al estar roto; estallido de fragmentos; botín que mejora con la cadena |
+| `art/zombie/zombie_skin.gdshader` | Contorno teñido por tipo (lectura en la horda) |
+| `scripts/combat/MeleeSystem.gd` | Hit-stop y sacudida que crecen con la cadena (tope +35 %); empujón de cámara direccional; FOV en lanzador, remate, cargado y picado |
+| `art/env/{concrete,steel,asphalt}.gdshader` | Oclusión de contacto con el suelo, aristas más definidas, rozaduras, huellas y manchas de aceite |
+| `tools/ArenaBuilder.gd` | Niebla de altura, más contraste sol/ambiente, bordillos con MultiMesh |
+| `scripts/fx/FX.gd` | `beam()` en pool de 6 |
+| `scripts/ui/HUD.gd`, `TouchControls.gd`, `autoloads/InputSetup.gd`, `scripts/player/MechaInput.gd` | Nombre de la forma; habilidad del vehículo en el panel; «BREAK ×N»; botón GUARDIÁN; acción `guardian` (C) |
+| `tools/DataBuilder.gd`, `tools/SceneBuilder.gd` | Datos de vehículos; nodos `VehicleMode` y `VehicleAbility` |
+
+Rendimiento:
+- Sin texturas ni luces nuevas.
+- Mallas y materiales compartidos (anillo, columna, rayo), un solo nodo de anillo por zombi del pool y consultas de física reutilizadas.
+
+## Pruebas
+
+`godot --headless --path . res://tests/TestRunner.tscn` → **28 de 28**. Las 2 nuevas:
+- los 4 vehículos se transforman, se mueven, usan su habilidad y vuelven a robot;
+- el Guardián del GV-3 vuela, usa la espada y vuelve a robot.
+
+Al tocar estos sistemas, conviene revisar en particular:
+- Cancelación controlada.
+- Transformación a caza.
+- Ruptura.
+- Piezas.
+- Full Burst.
+- Estrés.
+
+---
+
+# v3.2 · HUD limpio, siluetas de vehículos y lectura en horda
+
+## Archivos modificados
+
+| Archivo | Cambio |
+|---|---|
+| `scripts/ui/HUD.gd` | Distribución de la pantalla: arriba-izq. forma; arriba-der. horda; abajo-izq. AP/EN/BURST; **abajo-der. ARSENAL** (chip de tecla CLIC/RT, CLIC D/LT, R/RB + nombre + barra para ráfaga, cañón y habilidad de la forma ACTUAL); derecha-centro combo y **BREAK ×N**; **izquierda-centro botín** (3 avisos apilados con fondo y borde de rareza); abajo-centro **una línea de ayuda contextual** (según forma y dispositivo; 7 s y se desvanece; F1 abre un panel de controles de 3 columnas). Se quitan la ayuda de 2 líneas de 14 px, el cartel central «¡BREAK!» y el aviso de pieza sobre las barras. Los números de daño son más pequeños y en hordas de más de 18 solo se muestran los fuertes. Máx. 2 rótulos «BREAK» flotantes a la vez. La fila R solo toca nodos si su texto cambia. Barras finas propias (`HudBar`): ProgressBar imponía ~24 px de alto y tapaba el texto |
+| `scripts/ui/TouchControls.gd` | El botón de especial lleva el nombre corto de la habilidad de la forma actual y su anillo de recarga sirve también para la habilidad del vehículo; el botón de transformar dice a qué forma pasa (MOTO, ROBOT…) |
+| `scripts/mecha/chassis/ChassisBuilder.gd` | Siluetas rehechas. **Caza**: morro en 2 tramos, delta con LERX, canards, derivas en V, toberas con anillo. **Moto**: más ancha (neumático trasero gordo, carenado y flancos, manillar con puños, vainas con cañones, barra de luz y toberas dobles). **Transporte**: cabina baja + módulo de carga alto, 6 ruedas con guardabarros, rejillas, pilotos y torreta remota pequeña. **Acorazado**: bajo y ancho (6,8 m), orugas con eslabones, faldones inclinados, cuña con espolón, una torreta grande con 2 cañones largos y un puente pequeño detrás |
+| `scripts/mecha/states/FlightMode.gd` | Guardián: vuelo bajo estable; mantiene la altura al soltar subir/bajar, entre 2,5 y 14 m sobre el suelo (raycast cada 6 ticks) |
+| `scripts/mecha/states/VehicleMode.gd` | Polvo del derrape (deslizamiento lateral o trompo) cada 0,12 s como máximo y una sacudida leve según la masa |
+| `scripts/zombies/Zombie.gd` | Anillo: los rotos siempre; los aturdidos solo si no son enjambre. Contorno del enjambre más suave (0,22) |
+| `scripts/build/PartPickup.gd` | Máx. 4 columnas de luz a la vez (las épicas siempre) y más transparentes |
+| `scripts/camera/CameraRig.gd` | Empujes de cámara limitados (velocidad máx. 9 y ×0,45 si llegan con menos de 60 ms de separación); FOV entre −12° y +12°; la sacudida rinde menos cuanto más alta está |
+| `scripts/fx/FX.gd` | Las partículas bajan al 70 % con más de 20 zombis y al 50 % con más de 32 (usa la lista en caché de `EnemyRegistry`) |
+| `tests/test_runner.gd` | Test nuevo de HUD (botín apilado, BREAK ×N sin cartel, ayuda contextual, fila R por forma, tope de columnas). El test del Guardián comprueba también que mantiene la altura |
+| `tests/capture.gd` | Capturas de cada vehículo en marcha visto desde atrás y del HUD con botín y cadena |
+
+Peso y rendimiento: 0 texturas y 0 luces nuevas. Todo reutiliza mallas y materiales en caché. Las siluetas añaden unas decenas de cajas biseladas compartidas por vehículo (solo visibles en forma vehículo).
+
+## Pruebas
+
+`godot --headless --path . res://tests/TestRunner.tscn` → **29 de 29**.
+
+Al tocar cada sistema, conviene revisar:
+
+| Si tocas… | Revisa |
+|---|---|
+| HUD | «HUD v3.2», «Controles táctiles», «Hangar» |
+| Vehículos | «Vehículos: los 4 se transforman…», «GV-3 Guardián» |
+| Cámara/FX | «Estrés» y el visual con `tests/Capture.tscn` |
+
+---
+
+# v3.3 · Modelos .glb modulares con fallback procedural
+
+Guía de carpetas, sockets y flujo de trabajo: `docs/MODELOS_GLB.md`.
+
+| Archivo | Cambio |
+|---|---|
+| `scripts/core/ModelLibrary.gd` (nuevo) | Rutas por `model_set`/slot y caché, que también recuerda las ausencias. `instantiate_visual()` y `sanitize()` quitan colisiones, cuerpos, luces, cámaras y animadores. Cambia materiales por rol al material compartido, aplica culling por distancia y quita sombras a piezas pequeñas. Además: sockets, `xform_to` y el interruptor `enabled` |
+| `scripts/data/ChassisData.gd` | `model_set` |
+| `scripts/data/PartData.gd` | `model_path`, `socket`, `model_offset`, `model_rotation_deg`, `mirror_pair` |
+| `scripts/mecha/chassis/ChassisBuilder.gd` | `_apply_models()`: cada pieza `.glb` sustituye a las mallas procedurales de su pivote; espeja la `_l` si falta la `_r`; añade `vehicle.glb` al Airframe; alinea los sockets. `restyle()` también recolorea los materiales por superficie |
+| `scripts/build/BuildManager.gd` | `_glb_pieces()`: accesorios desde `.glb` (materiales por rol con el tinte de la pieza, opción espejada). Si no hay modelo, usa el accesorio procedural |
+| `scripts/mecha/MechaController.gd` | En `_ready` reconstruye el Visual con modelos si hay `model_set`; `_bind_visual` también recoge los materiales por superficie (residuos y suelo) |
+| `tools/SceneBuilder.gd` | La escena se guarda con el Visual procedural, sin dependencias `.glb` |
+| `tools/DataBuilder.gd` | GV-3 con `model_set = &"gv3"` (piloto); «Escudo de antebrazo» con `parts/shield_kite.glb`; `_part_model()` |
+| `tools/make_sample_models.gd` (nuevo) | Genera los `.glb` de muestra con `GLTFDocument` (una superficie por rol, `COLOR` en biseles, sockets) |
+| `project.godot` | `[importer_defaults]` para escenas: LOD y mallas de sombra sí; animación y bake de luz no |
+| `tests/test_runner.gd` | Test «Modelos .glb…». El test de piezas parte de una build limpia (el botín aleatorio de pruebas anteriores podía equipar piezas) |
+
+Peso: los 3 `.glb` de muestra pesan unos 180 KB de fuente; al exportar solo va la versión importada y comprimida.
+
+Pruebas: **30 de 30**. Si tocas modelos, revisa «Modelos .glb…», «Chasis: los 4 se aplican…», «Vehículos…» y «Piezas…».

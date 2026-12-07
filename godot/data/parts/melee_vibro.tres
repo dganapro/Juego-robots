@@ -1,0 +1,14 @@
+[gd_resource type="Resource" script_class="PartData" format=3]
+
+[ext_resource type="Script" path="res://scripts/data/PartData.gd" id="1_nb8w0"]
+
+[resource]
+script = ExtResource("1_nb8w0")
+id = &"melee_vibro"
+display_name = "Filo vibratorio"
+description = "+40 % daño de ruptura (Break)"
+slot = 5
+rarity = 1
+stats = {
+"break_mult%": 0.4
+}

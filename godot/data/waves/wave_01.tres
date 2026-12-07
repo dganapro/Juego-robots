@@ -1,0 +1,9 @@
+[gd_resource type="Resource" script_class="WaveData" format=3]
+
+[ext_resource type="Script" path="res://scripts/data/WaveData.gd" id="1_m4as8"]
+
+[resource]
+script = ExtResource("1_m4as8")
+budget = 10
+spawn_interval = 0.55
+max_alive = 14

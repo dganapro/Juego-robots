@@ -1,0 +1,399 @@
+class_name FX
+extends RefCounted
+## Efectos visuales de "juice" creados por código (sin escenas extra):
+## destello de boca, chispas, polvo, explosiones, estela de boost, rupturas…
+## v3 — optimizado para portátil/web/móvil:
+##   · POOL de emisores CPUParticles3D reutilizados en ronda (antes: un nodo,
+##     una QuadMesh, un Gradient y una Curve NUEVOS por efecto).
+##   · Mallas, rampas y curvas compartidas; materiales en caché por color.
+##   · POOL de 4 luces de destello como máximo (antes: una OmniLight por efecto,
+##     lo más caro en Forward+/Mobile). En web/móvil se desactivan (lights_enabled).
+##   · Manchas y ondas expansivas también en pool.
+##   · particle_scale reduce la cantidad de partículas en dispositivos modestos.
+## Funciona igual en Forward+, Mobile y Compatibility.
+
+## Ajustes de calidad (TouchControls / web los bajan al iniciar).
+static var lights_enabled: bool = true
+static var particle_scale: float = 1.0
+
+const MAX_EMITTERS: int = 48
+const MAX_LIGHTS: int = 4
+const MAX_STAINS: int = 24
+const MAX_RINGS: int = 8
+const MAX_BEAMS: int = 6
+
+static var _mats: Dictionary = {}
+static var _quads: Dictionary = {}
+static var _ramp: Gradient
+static var _curve: Curve
+static var _emitters: Array[CPUParticles3D] = []
+static var _emit_i: int = 0
+static var _lights: Array[OmniLight3D] = []
+static var _light_i: int = 0
+static var _stains: Array[MeshInstance3D] = []
+static var _stain_i: int = 0
+static var _rings: Array[MeshInstance3D] = []
+static var _ring_i: int = 0
+static var _disc: CylinderMesh
+static var _torus: TorusMesh
+static var _beams: Array[MeshInstance3D] = []
+static var _beam_i: int = 0
+static var _beam_mesh: BoxMesh
+
+static func _root() -> Node:
+	var tree := Engine.get_main_loop() as SceneTree
+	return tree.current_scene if tree.current_scene != null else tree.root
+
+## Llamar al arrancar en web/móvil: sin luces de destello y menos partículas.
+static func set_low_quality(low: bool) -> void:
+	lights_enabled = not low
+	particle_scale = 0.6 if low else 1.0
+
+static func _glow(color: Color, energy: float = 4.0) -> StandardMaterial3D:
+	var key: String = "%s_%.1f" % [color.to_html(), energy]
+	if _mats.has(key):
+		return _mats[key]
+	var m := StandardMaterial3D.new()
+	m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	m.albedo_color = color
+	m.emission_enabled = true
+	m.emission = color
+	m.emission_energy_multiplier = energy
+	m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	m.vertex_color_use_as_albedo = true
+	m.billboard_mode = BaseMaterial3D.BILLBOARD_PARTICLES
+	_mats[key] = m
+	return m
+
+static func _quad(color: Color, size: float, energy: float) -> QuadMesh:
+	var key: String = "%s_%.2f_%.1f" % [color.to_html(), size, energy]
+	if _quads.has(key):
+		return _quads[key]
+	var q := QuadMesh.new()
+	q.size = Vector2(size, size)
+	q.material = _glow(color, energy)
+	_quads[key] = q
+	return q
+
+static func _shared_curves() -> void:
+	if _ramp != null:
+		return
+	_ramp = Gradient.new()
+	_ramp.set_color(0, Color(1, 1, 1, 1))
+	_ramp.set_color(1, Color(1, 1, 1, 0))
+	_curve = Curve.new()
+	_curve.add_point(Vector2(0.0, 1.0))
+	_curve.add_point(Vector2(1.0, 0.2))
+
+static func _next_emitter() -> CPUParticles3D:
+	_shared_curves()
+	var root: Node = _root()
+	# Limpia emisores liberados con la escena anterior.
+	if not _emitters.is_empty() and not is_instance_valid(_emitters[0]):
+		_emitters = _emitters.filter(func(e: CPUParticles3D) -> bool: return is_instance_valid(e))
+		_emit_i = 0
+	var p: CPUParticles3D
+	if _emitters.size() < MAX_EMITTERS:
+		p = CPUParticles3D.new()
+		p.one_shot = true
+		p.explosiveness = 1.0
+		p.color_ramp = _ramp
+		p.scale_amount_curve = _curve
+		p.local_coords = false
+		p.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		root.add_child(p)
+		_emitters.append(p)
+	else:
+		_emit_i = (_emit_i + 1) % _emitters.size()
+		p = _emitters[_emit_i]
+		if p.get_parent() != root:
+			p.reparent(root, false)
+	# Restablecer lo que cada efecto puede cambiar.
+	p.emission_shape = CPUParticles3D.EMISSION_SHAPE_POINT
+	p.damping_min = 0.0
+	p.damping_max = 0.0
+	p.spread = 45.0
+	p.gravity = Vector3(0.0, -9.8, 0.0)
+	return p
+
+## Menos partículas cuanto más grande es la horda: muchos impactos a la vez no
+## saturan la pantalla ni la CPU (la lista ya está en caché en EnemyRegistry).
+static func _crowd_scale() -> float:
+	var n: int = EnemyRegistry._list.size()
+	return 1.0 if n < 20 else (0.7 if n < 32 else 0.5)
+
+static func _particles(pos: Vector3, amount: int, lifetime: float, color: Color, size: float, energy: float = 4.0) -> CPUParticles3D:
+	var p: CPUParticles3D = _next_emitter()
+	p.emitting = false
+	p.amount = maxi(int(amount * particle_scale * _crowd_scale()), 2)
+	p.lifetime = lifetime
+	p.mesh = _quad(color, size, energy)
+	p.global_position = pos
+	p.restart()
+	p.emitting = true
+	return p
+
+static func _flash_light(pos: Vector3, color: Color, energy: float, radius: float, duration: float) -> void:
+	if not lights_enabled:
+		return
+	var root: Node = _root()
+	if not _lights.is_empty() and not is_instance_valid(_lights[0]):
+		_lights.clear()
+		_light_i = 0
+	var l: OmniLight3D
+	if _lights.size() < MAX_LIGHTS:
+		l = OmniLight3D.new()
+		l.shadow_enabled = false
+		root.add_child(l)
+		_lights.append(l)
+	else:
+		_light_i = (_light_i + 1) % _lights.size()
+		l = _lights[_light_i]
+	l.light_color = color
+	l.light_energy = energy
+	l.omni_range = radius
+	l.visible = true
+	l.global_position = pos
+	var tw := _fresh_tween(l)
+	tw.tween_property(l, "light_energy", 0.0, duration)
+	tw.tween_callback(func() -> void: l.visible = false)
+
+## Tween nuevo matando el anterior del mismo nodo reciclado.
+static func _fresh_tween(n: Node) -> Tween:
+	if n.has_meta(&"fx_tw"):
+		var old: Variant = n.get_meta(&"fx_tw")
+		if old is Tween and (old as Tween).is_valid():
+			(old as Tween).kill()
+	var tw := n.create_tween()
+	n.set_meta(&"fx_tw", tw)
+	return tw
+
+## Destello en la boca del arma.
+static func muzzle_flash(pos: Vector3, dir: Vector3, color: Color, heavy: bool) -> void:
+	var p := _particles(pos, 10 if heavy else 4, 0.09 if not heavy else 0.16, color, 0.9 if heavy else 0.5)
+	p.direction = dir
+	p.spread = 18.0
+	p.initial_velocity_min = 8.0
+	p.initial_velocity_max = 22.0 if heavy else 14.0
+	p.gravity = Vector3.ZERO
+	if heavy:
+		_flash_light(pos, color, 6.0, 10.0, 0.08)
+
+## Chispas metálicas donde impacta un proyectil.
+static func impact(pos: Vector3, normal: Vector3, color: Color, heavy: bool) -> void:
+	var p := _particles(pos, 26 if heavy else 9, 0.45 if heavy else 0.3, color, 0.45 if heavy else 0.3)
+	p.direction = normal if normal != Vector3.ZERO else Vector3.UP
+	p.spread = 55.0
+	p.initial_velocity_min = 10.0
+	p.initial_velocity_max = 34.0 if heavy else 20.0
+	p.gravity = Vector3(0.0, -30.0, 0.0)
+	if heavy:
+		_flash_light(pos + normal * 0.5, color, 5.0, 12.0, 0.12)
+		var ring := _particles(pos, 14, 0.35, Color(1.0, 0.85, 0.6), 1.6)
+		ring.direction = normal
+		ring.spread = 90.0
+		ring.initial_velocity_min = 4.0
+		ring.initial_velocity_max = 9.0
+		ring.gravity = Vector3.ZERO
+
+## Polvo al pisar o aterrizar.
+static func dust(pos: Vector3, strength: float) -> void:
+	var p := _particles(pos + Vector3.UP * 0.2, int(8 * strength) + 4, 0.7, Color(0.75, 0.72, 0.66, 0.6), snappedf(1.4 * strength + 0.6, 0.25), 0.3)
+	p.direction = Vector3.UP
+	p.spread = 80.0
+	p.initial_velocity_min = 3.0 * strength
+	p.initial_velocity_max = 9.0 * strength
+	p.gravity = Vector3(0.0, -4.0, 0.0)
+	p.damping_min = 4.0
+	p.damping_max = 6.0
+
+## Explosión (enemigo destruido, GV-3 derribado).
+static func explosion(pos: Vector3, radius: float) -> void:
+	var fire := _particles(pos, 40, 0.8, Color(1.0, 0.55, 0.18), snappedf(radius * 0.5, 0.25))
+	fire.direction = Vector3.UP
+	fire.spread = 180.0
+	fire.initial_velocity_min = radius * 1.5
+	fire.initial_velocity_max = radius * 4.0
+	fire.gravity = Vector3(0.0, -6.0, 0.0)
+	fire.damping_min = 3.0
+	fire.damping_max = 5.0
+	var debris := _particles(pos, 24, 1.4, Color(1.0, 0.8, 0.5), 0.5)
+	debris.direction = Vector3.UP
+	debris.spread = 70.0
+	debris.initial_velocity_min = 15.0
+	debris.initial_velocity_max = 40.0
+	debris.gravity = Vector3(0.0, -40.0, 0.0)
+	_flash_light(pos, Color(1.0, 0.6, 0.3), 14.0, radius * 6.0, 0.5)
+	GameFeelManager.add_trauma(0.55, pos, true)
+
+## Estela del Quick Boost.
+static func boost_burst(mecha: Node3D, dir: Vector3) -> void:
+	var p := _particles(mecha.global_position + Vector3.UP * 4.5, 22, 0.35, Color(0.55, 0.9, 1.0), 0.9)
+	p.direction = -dir
+	p.spread = 25.0
+	p.initial_velocity_min = 18.0
+	p.initial_velocity_max = 40.0
+	p.gravity = Vector3.ZERO
+	p.emission_shape = CPUParticles3D.EMISSION_SHAPE_SPHERE
+	p.emission_sphere_radius = 1.6
+	dust(mecha.global_position, 0.8)
+
+## Impacto de espada: chispas en abanico perpendiculares al corte.
+static func slash_impact(pos: Vector3, dir: Vector3, color: Color, heavy: bool) -> void:
+	var p := _particles(pos, 22 if heavy else 12, 0.32, color, 0.55 if heavy else 0.4)
+	p.direction = dir
+	p.spread = 70.0
+	p.initial_velocity_min = 14.0
+	p.initial_velocity_max = 42.0 if heavy else 28.0
+	p.gravity = Vector3(0.0, -25.0, 0.0)
+	if heavy:
+		_flash_light(pos, color, 7.0, 14.0, 0.1)
+
+## Residuo orgánico de zombi (oscuro, sin exceso).
+static func gore(pos: Vector3, dir: Vector3, heavy: bool) -> void:
+	var p := _particles(pos, 18 if heavy else 8, 0.7, Color(0.22, 0.28, 0.08, 0.9), 0.6 if heavy else 0.45, 0.15)
+	p.direction = (dir + Vector3.UP * 0.6).normalized()
+	p.spread = 45.0
+	p.initial_velocity_min = 6.0
+	p.initial_velocity_max = 18.0
+	p.gravity = Vector3(0.0, -30.0, 0.0)
+
+## Destello de carga (nivel 1 y 2 del golpe pesado, inicio del Full Burst).
+static func charge_flash(pos: Vector3, color: Color, level: int) -> void:
+	var p := _particles(pos, 16 + level * 10, 0.4, color, 0.6 + level * 0.2)
+	p.direction = Vector3.UP
+	p.spread = 180.0
+	p.initial_velocity_min = 4.0
+	p.initial_velocity_max = 10.0 + level * 6.0
+	p.gravity = Vector3.ZERO
+	p.emission_shape = CPUParticles3D.EMISSION_SHAPE_SPHERE
+	p.emission_sphere_radius = 2.5
+	_flash_light(pos, color, 3.0 + level * 2.0, 10.0 + level * 4.0, 0.2)
+
+## ¡BREAK!: anillo y esquirlas brillantes con el color de la mutación.
+static func break_burst(pos: Vector3, color: Color) -> void:
+	var shards := _particles(pos, 30, 0.55, Color(1.0, 0.95, 0.7), 0.5, 6.0)
+	shards.direction = Vector3.UP
+	shards.spread = 180.0
+	shards.initial_velocity_min = 12.0
+	shards.initial_velocity_max = 30.0
+	shards.gravity = Vector3(0.0, -35.0, 0.0)
+	var glow := _particles(pos, 14, 0.4, color, 1.4, 5.0)
+	glow.direction = Vector3.UP
+	glow.spread = 180.0
+	glow.initial_velocity_min = 3.0
+	glow.initial_velocity_max = 8.0
+	glow.gravity = Vector3.ZERO
+	_flash_light(pos, color, 6.0, 16.0, 0.25)
+
+## Mancha en el suelo que se desvanece (pool de 24; la más vieja se reutiliza).
+static func ground_stain(pos: Vector3, radius: float) -> void:
+	var root: Node = _root()
+	if not _stains.is_empty() and not is_instance_valid(_stains[0]):
+		_stains.clear()
+		_stain_i = 0
+	if _disc == null:
+		_disc = CylinderMesh.new()
+		_disc.top_radius = 1.0
+		_disc.bottom_radius = 1.0
+		_disc.height = 0.04
+		_disc.radial_segments = 16
+	var mi: MeshInstance3D
+	if _stains.size() < MAX_STAINS:
+		mi = MeshInstance3D.new()
+		mi.mesh = _disc
+		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		var mat := StandardMaterial3D.new()
+		mat.albedo_color = Color(0.10, 0.13, 0.05, 0.75)
+		mat.roughness = 0.25
+		mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+		mi.material_override = mat
+		root.add_child(mi)
+		_stains.append(mi)
+	else:
+		_stain_i = (_stain_i + 1) % _stains.size()
+		mi = _stains[_stain_i]
+	var m := mi.material_override as StandardMaterial3D
+	m.albedo_color.a = 0.75
+	mi.visible = true
+	mi.global_position = Vector3(pos.x, pos.y + 0.03, pos.z)
+	mi.rotation.y = randf() * TAU
+	mi.scale = Vector3(radius * (1.0 + randf() * 0.4), 1.0, radius * (0.7 + randf() * 0.4))
+	var tw := _fresh_tween(mi)
+	tw.tween_interval(6.0)
+	tw.tween_property(m, "albedo_color:a", 0.0, 3.0)
+	tw.tween_callback(func() -> void: mi.visible = false)
+
+## Onda expansiva plana (pool de 8).
+static func shockwave(pos: Vector3, radius: float, color: Color) -> void:
+	var root: Node = _root()
+	if not _rings.is_empty() and not is_instance_valid(_rings[0]):
+		_rings.clear()
+		_ring_i = 0
+	if _torus == null:
+		_torus = TorusMesh.new()
+		_torus.inner_radius = 0.85
+		_torus.outer_radius = 1.0
+		_torus.rings = 32
+		_torus.ring_segments = 4
+	var mi: MeshInstance3D
+	if _rings.size() < MAX_RINGS:
+		mi = MeshInstance3D.new()
+		mi.mesh = _torus
+		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		var mat := StandardMaterial3D.new()
+		mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		mat.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
+		mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+		mi.material_override = mat
+		root.add_child(mi)
+		_rings.append(mi)
+	else:
+		_ring_i = (_ring_i + 1) % _rings.size()
+		mi = _rings[_ring_i]
+	var m := mi.material_override as StandardMaterial3D
+	m.albedo_color = Color(color, 0.9)
+	mi.visible = true
+	mi.global_position = pos
+	mi.scale = Vector3(1.0, 0.3, 1.0)
+	var tw := _fresh_tween(mi)
+	tw.set_parallel(true)
+	tw.tween_property(mi, "scale", Vector3(radius, 0.3, radius), 0.35).set_ease(Tween.EASE_OUT).set_trans(Tween.TRANS_CUBIC)
+	tw.tween_property(m, "albedo_color:a", 0.0, 0.4)
+	tw.chain().tween_callback(func() -> void: mi.visible = false)
+	_flash_light(pos + Vector3.UP * 2.0, color, 8.0, radius * 1.5, 0.3)
+
+## Rayo recto (cañón de riel, cañón de tormenta): caja aditiva que se desvanece. Pool de 6.
+static func beam(from: Vector3, to: Vector3, color: Color, width: float) -> void:
+	var root: Node = _root()
+	if not _beams.is_empty() and not is_instance_valid(_beams[0]):
+		_beams.clear()
+		_beam_i = 0
+	if _beam_mesh == null:
+		_beam_mesh = BoxMesh.new()
+		_beam_mesh.size = Vector3(1.0, 1.0, 1.0)
+	var mi: MeshInstance3D
+	if _beams.size() < MAX_BEAMS:
+		mi = MeshInstance3D.new()
+		mi.mesh = _beam_mesh
+		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		var mat := StandardMaterial3D.new()
+		mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		mat.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
+		mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+		mi.material_override = mat
+		root.add_child(mi)
+		_beams.append(mi)
+	else:
+		_beam_i = (_beam_i + 1) % _beams.size()
+		mi = _beams[_beam_i]
+	var m := mi.material_override as StandardMaterial3D
+	m.albedo_color = Color(color, 1.0)
+	var length: float = maxf(from.distance_to(to), 0.1)
+	var dir: Vector3 = (to - from) / length
+	mi.visible = true
+	mi.global_transform = Transform3D(Basis.looking_at(dir, Vector3.UP if absf(dir.y) < 0.98 else Vector3.RIGHT) * Basis.from_scale(Vector3(width, width, length)), (from + to) * 0.5)
+	var tw := _fresh_tween(mi)
+	tw.tween_property(m, "albedo_color:a", 0.0, 0.3)
+	tw.tween_callback(func() -> void: mi.visible = false)
+	_flash_light(from, color, 6.0, 14.0, 0.15)

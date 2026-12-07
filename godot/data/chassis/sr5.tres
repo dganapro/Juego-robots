@@ -1,0 +1,52 @@
+[gd_resource type="Resource" script_class="ChassisData" format=3]
+
+[ext_resource type="Resource" path="res://data/melee/sr5_twin_blades.tres" id="1_1qyij"]
+[ext_resource type="Script" path="res://scripts/data/ChassisData.gd" id="2_ffelb"]
+
+[resource]
+script = ExtResource("2_ffelb")
+id = &"sr5"
+display_name = "SR-5 Centella"
+role = "Duelista ágil"
+description = "El más rápido y frágil. Se transforma en moto de asalto. Robot: Descarga estática. Moto: Esquiva relámpago, embestida eléctrica inmune."
+style = 1
+height = 8.4
+radius = 1.8
+mass = 0.8
+stats = {
+"boost_distance": 14.0,
+"boost_energy_cost": 13.0,
+"boost_iframes": 0.2,
+"energy_regen": 40.0,
+"ground_acceleration": 78.0,
+"hover_energy_per_sec": 20.0,
+"jump_velocity": 18.0,
+"max_energy": 120.0,
+"max_health": 950.0,
+"ram_damage": 45.0,
+"stagger_threshold": 90.0,
+"turn_speed": 13.0,
+"vehicle_acceleration": 52.0,
+"vehicle_grip": 70.0,
+"vehicle_speed": 58.0,
+"vehicle_turn_speed": 3.4,
+"walk_speed": 21.0
+}
+can_transform = true
+vehicle = 2
+vehicle_name = "MOTO"
+vehicle_special = 2
+vehicle_special_name = "Esquiva relámpago"
+vehicle_special_cooldown = 4.0
+vehicle_special_energy = 15.0
+vehicle_special_damage = 120.0
+melee = ExtResource("1_1qyij")
+melee_affinity = 1.25
+gun_affinity = 0.9
+color_primary = Color(0.7882353, 0.81960785, 0.8627451, 1)
+color_secondary = Color(0.22745098, 0.2627451, 0.32156864, 1)
+color_dark = Color(0.08627451, 0.105882354, 0.14901961, 1)
+color_accent = Color(0.11372549, 0.56078434, 0.6039216, 1)
+color_glow = Color(0.37254903, 0.9098039, 1, 1)
+color_flame = Color(0.37254903, 0.9098039, 1, 1)
+wear = 0.25

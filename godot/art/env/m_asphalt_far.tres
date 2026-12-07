@@ -1,0 +1,13 @@
+[gd_resource type="ShaderMaterial" format=3]
+
+[ext_resource type="Shader" path="res://art/env/asphalt.gdshader" id="1_yrpbo"]
+
+[resource]
+render_priority = 0
+shader = ExtResource("1_yrpbo")
+shader_parameter/base_color = Color(0.11, 0.11, 0.115, 1)
+shader_parameter/patch_color = null
+shader_parameter/line_color = null
+shader_parameter/road_half_width = 400.0
+shader_parameter/crack_scale = null
+shader_parameter/puddle_amount = 0.1

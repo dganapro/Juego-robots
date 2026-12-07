@@ -1,0 +1,30 @@
+[gd_resource type="Resource" script_class="ZombieData" format=3]
+
+[ext_resource type="Script" path="res://scripts/data/ZombieData.gd" id="1_cahkh"]
+
+[resource]
+script = ExtResource("1_cahkh")
+id = &"spitter"
+display_name = "Escupidor"
+role = 2
+height = 5.0
+max_health = 160.0
+poise = 80.0
+move_speed = 12.0
+acceleration = 22.0
+threat_cost = 3
+score = 40
+attack_range = 75.0
+attack_damage = 0.0
+attack_windup = 0.7
+attack_cooldown = 2.6
+preferred_distance = 45.0
+projectile_damage = 45.0
+break_gauge = 110.0
+break_stun = 1.4
+break_aoe_radius = 11.0
+break_aoe_damage = 70.0
+part_drop_chance = 0.3
+core_drop_chance = 0.4
+color_skin = Color(0.4, 0.44, 0.24, 1)
+color_glow = Color(0.6, 1, 0.2, 1)

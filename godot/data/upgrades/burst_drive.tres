@@ -1,0 +1,13 @@
+[gd_resource type="Resource" script_class="UpgradeData" format=3]
+
+[ext_resource type="Script" path="res://scripts/data/UpgradeData.gd" id="1_fgbdc"]
+
+[resource]
+script = ExtResource("1_fgbdc")
+id = &"burst_drive"
+display_name = "Impulsor Burst"
+description = "+20 % de carga de la barra de Full Burst"
+category = 3
+effects = {
+"burst_gain_mult": 0.2
+}

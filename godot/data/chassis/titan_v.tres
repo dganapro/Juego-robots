@@ -1,0 +1,53 @@
+[gd_resource type="Resource" script_class="ChassisData" format=3]
+
+[ext_resource type="Resource" path="res://data/melee/titan_v_sword.tres" id="1_rmsim"]
+[ext_resource type="Script" path="res://scripts/data/ChassisData.gd" id="2_qja3t"]
+
+[resource]
+script = ExtResource("2_qja3t")
+id = &"titan_v"
+display_name = "TITÁN-V"
+role = "Guardián pesado"
+description = "Guardián de espada pesada; se transforma en transporte blindado. Robot: Onda de tajo. Transporte: Derrape, trompo que barre la horda."
+style = 2
+height = 9.0
+radius = 2.4
+mass = 1.4
+stats = {
+"boost_distance": 11.0,
+"boost_energy_cost": 18.0,
+"gravity_multiplier": 2.8,
+"ground_acceleration": 48.0,
+"ground_friction": 38.0,
+"hover_energy_per_sec": 30.0,
+"jump_velocity": 15.0,
+"max_health": 1500.0,
+"ram_damage": 90.0,
+"stagger_threshold": 170.0,
+"turn_speed": 8.0,
+"vehicle_acceleration": 30.0,
+"vehicle_grip": 42.0,
+"vehicle_speed": 44.0,
+"vehicle_turn_speed": 2.4,
+"walk_speed": 15.0
+}
+armor = 0.2
+can_transform = true
+vehicle = 3
+vehicle_name = "TRANSPORTE"
+vehicle_special = 3
+vehicle_special_name = "Derrape"
+vehicle_special_cooldown = 3.5
+vehicle_special_energy = 18.0
+vehicle_special_damage = 180.0
+melee = ExtResource("1_rmsim")
+melee_affinity = 1.3
+gun_affinity = 0.85
+color_primary = Color(0.5529412, 0.5921569, 0.64705884, 1)
+color_secondary = Color(0.2901961, 0.31764707, 0.36078432, 1)
+color_dark = Color(0.105882354, 0.12156863, 0.15294118, 1)
+color_accent = Color(1, 0.64705884, 0.14901961, 1)
+color_glow = Color(1, 0.7529412, 0.4392157, 1)
+color_flame = Color(1, 0.6627451, 0.2901961, 1)
+wear = 0.5
+grime = 0.45

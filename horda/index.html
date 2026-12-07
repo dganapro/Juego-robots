@@ -1,0 +1,242 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<title>GV-3 Corte Vertical</title>
+<link rel="manifest" href="index.manifest.json">
+<link rel="apple-touch-icon" href="index.apple-touch-icon.png">
+<link rel="icon" href="index.icon.png">
+<meta name="theme-color" content="#071219">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Chakra+Petch:wght@500;700&family=Inter:wght@400;600&display=swap" rel="stylesheet">
+<style>
+/* VOICE: cabina de un mecha antes del despegue, sobria y técnica.
+   IDEA: la pantalla de arranque del sistema del GV-3 (checklist de pre-vuelo).
+   PICTURE: el juego mismo a pantalla completa; la tarjeta flota encima hasta pulsar Jugar.
+   COLOUR and TYPE: noche azul petróleo, cian de HUD y naranja de señal; Chakra Petch + Inter.
+   LAYOUT: lienzo a sangre; tarjeta centrada de una columna que se apila en el teléfono. */
+:root{color-scheme:dark;--bg:#071219;--panel:rgba(6,18,26,.86);--ink:#e6f6fb;--dim:#8fb3c0;--hud:#7fe8ff;--sig:#ff9a3c;--line:rgba(127,232,255,.28)}
+*{box-sizing:border-box;min-width:0}
+html,body{margin:0;height:100%;background:var(--bg);color:var(--ink);overflow:hidden;touch-action:none}
+body{font:16px/1.5 Inter,system-ui,sans-serif}
+#canvas{display:block;position:fixed;inset:0;width:100%;height:100%;outline:none}
+#boot{position:fixed;inset:0;display:grid;place-items:center;padding:max(16px,env(safe-area-inset-top)) max(16px,env(safe-area-inset-right)) max(16px,env(safe-area-inset-bottom)) max(16px,env(safe-area-inset-left));
+  background:radial-gradient(120% 90% at 70% 20%,#123447 0%,#071219 60%) ;z-index:5;transition:opacity .35s}
+#boot.gone{opacity:0;pointer-events:none}
+.card{width:min(620px,100%);background:var(--panel);border:1px solid var(--line);border-left:3px solid var(--hud);border-radius:4px 18px 4px 18px;padding:clamp(20px,4vw,34px);box-shadow:0 30px 80px rgba(0,0,0,.5)}
+h1{font:700 clamp(32px,6vw,48px)/1.05 "Chakra Petch",sans-serif;margin:0 0 6px;text-wrap:balance;color:var(--ink)}
+.sub{color:var(--dim);margin:0 0 22px;font-size:15px}
+.sub b{color:var(--sig);font-weight:600}
+.keys{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:8px 22px;margin:0 0 24px;padding:0;list-style:none;font-size:14px}
+.keys li{display:flex;gap:10px;align-items:baseline;border-bottom:1px solid rgba(127,232,255,.1);padding-bottom:6px}
+kbd{flex:none;font:600 13px "Chakra Petch",sans-serif;color:var(--hud);border:1px solid var(--line);border-radius:4px;padding:1px 7px;min-width:66px;text-align:center}
+.bar{height:6px;background:rgba(127,232,255,.12);border-radius:3px;overflow:hidden;margin-bottom:10px}
+.bar i{display:block;height:100%;width:0;background:linear-gradient(90deg,var(--hud),var(--sig));transition:width .2s}
+.row{display:flex;gap:14px;align-items:center;justify-content:space-between;flex-wrap:wrap}
+#state{color:var(--dim);font-size:14px}
+button{font:700 18px "Chakra Petch",sans-serif;letter-spacing:.02em;color:#071219;background:var(--hud);border:0;border-radius:4px 12px 4px 12px;padding:12px 30px;min-height:48px;cursor:pointer}
+button:disabled{background:#34505a;color:#8fb3c0;cursor:wait}
+button:focus-visible{outline:3px solid var(--sig);outline-offset:3px}
+.note{margin:16px 0 0;font-size:13px;color:var(--dim)}
+#err{display:none;margin-top:14px;padding:12px;border:1px solid #9b3943;background:#3a1c22;border-radius:6px;font-size:14px;white-space:pre-wrap}
+#hint{position:fixed;left:50%;bottom:16px;transform:translateX(-50%);font:500 13px Inter,sans-serif;color:var(--dim);background:rgba(6,18,26,.7);padding:6px 12px;border-radius:6px;z-index:4;display:none}
+@media(max-width:600px){.keys{grid-template-columns:minmax(0,1fr)}}
+.touch-only{display:none}
+body.touch .touch-only{display:block}
+body.touch .keys,body.touch .desk-only{display:none}
+.tkeys{margin:0 0 18px;padding:0;list-style:none;font-size:14px;display:grid;gap:6px}
+.tkeys b{color:var(--hud);font-weight:600}
+@media (max-height:560px){.card{padding:14px 18px}h1{font-size:26px;margin-bottom:2px}.sub{margin-bottom:10px;font-size:13px}.keys{display:none}.tkeys{margin-bottom:10px;font-size:13px}.note{display:none}}
+#fs{position:fixed;top:max(10px,env(safe-area-inset-top));left:max(10px,env(safe-area-inset-left));z-index:6;display:none;
+  min-width:48px;min-height:48px;padding:0 14px;border-radius:10px;border:1px solid var(--line);background:rgba(6,18,26,.75);color:var(--hud);font:600 14px "Chakra Petch",sans-serif}
+#fsmsg{position:fixed;left:50%;top:max(12px,env(safe-area-inset-top));transform:translateX(-50%);z-index:8;display:none;width:min(560px,calc(100% - 32px));
+  background:rgba(6,18,26,.92);border:1px solid var(--sig);border-radius:10px;padding:10px 14px;font-size:14px;color:var(--ink)}
+#rotate{position:fixed;inset:0;z-index:7;display:none;place-items:center;text-align:center;background:var(--bg);padding:24px}
+#rotate p{font:600 22px "Chakra Petch",sans-serif;color:var(--ink);margin:12px 0 0}
+#rotate .ph{width:56px;height:96px;border:3px solid var(--hud);border-radius:12px;margin:0 auto;animation:rot 1.6s ease-in-out infinite}
+@keyframes rot{0%,30%{transform:rotate(0)}60%,100%{transform:rotate(90deg)}}
+@media (orientation:portrait){body.touch.started #fsmsg{position:fixed;left:50%;top:max(12px,env(safe-area-inset-top));transform:translateX(-50%);z-index:8;display:none;width:min(560px,calc(100% - 32px));
+  background:rgba(6,18,26,.92);border:1px solid var(--sig);border-radius:10px;padding:10px 14px;font-size:14px;color:var(--ink)}
+#rotate{display:grid}}
+@media(prefers-reduced-motion:reduce){#rotate .ph{animation:none}}
+@media(prefers-reduced-motion:reduce){#boot,.bar i{transition:none}}
+</style>
+</head>
+<body>
+<canvas id="canvas" tabindex="0">Tu navegador no soporta canvas.</canvas>
+<div id="boot">
+  <div class="card">
+    <h1>Escuadrón Gaviota · Horda</h1>
+    <p class="sub">4 mechas contra hordas de zombis · Godot 4.7 para web · <b>build 2026-12-07 10:59</b></p>
+    <ul class="keys">
+      <li><kbd>WASD</kbd>Mover</li>
+      <li><kbd>Mouse</kbd>Mirar (flechas si no se captura)</li>
+      <li><kbd>Shift</kbd>Quick Boost</li>
+      <li><kbd>Espacio</kbd>Saltar · propulsar · subir</li>
+      <li><kbd>Q</kbd>Transformar robot ↔ caza</li>
+      <li><kbd>Ctrl</kbd>Bajar en modo caza</li>
+      <li><kbd>Clic izq.</kbd>Ráfaga</li>
+      <li><kbd>Clic der.</kbd>Cañón pesado</li>
+      <li><kbd>F</kbd>Espada (combo)</li>
+      <li><kbd>R</kbd>Especial del mecha</li>
+      <li><kbd>E</kbd>Fijar blanco</li>
+      <li><kbd>H · 1-4</kbd>Hangar · elegir carta</li>
+      <li><kbd>Esc</kbd>Liberar el mouse</li>
+    </ul>
+    <ul class="tkeys touch-only">
+      <li><b>Pulgar izquierdo:</b> joystick para moverte (aparece donde toques).</li>
+      <li><b>Derecha:</b> arrastra para mirar · DISPARO también apunta al arrastrar.</li>
+      <li><b>Botones:</b> ESPADA, BOOST, SALTO, CAÑÓN, ESPECIAL, FIJAR. Toca una carta para elegir mecha o mejora.</li>
+    </ul>
+    <div class="bar"><i id="fill"></i></div>
+    <div class="row">
+      <span id="state">Descargando motor…</span>
+      <button id="play" disabled>Jugar</button>
+    </div>
+    <p class="note desk-only">En computador: teclado y mouse. Si el mouse no gira la cámara, haz clic sobre el juego o usa las flechas.</p>
+    <p class="note touch-only">Gira el teléfono en horizontal. Al tocar Jugar se abre en pantalla completa.</p>
+    <div id="err"></div>
+  </div>
+</div>
+<div id="hint">Clic en el juego para capturar el mouse · Esc para liberarlo</div>
+<button id="fs" aria-label="Pantalla completa">⛶ Pantalla completa</button>
+<div id="fsmsg">Este visor no permite pantalla completa en el teléfono. Para jugar a pantalla completa usa la versión instalable del juego (GitHub Pages → «Añadir a pantalla de inicio»).</div>
+<div id="rotate"><div><div class="ph"></div><p>Gira el teléfono para jugar</p></div></div>
+<script src="index.pck.js"></script>
+<script src="index.js"></script>
+<script>
+{
+  // El motor (index.wasm) supera el límite de 32 MB por archivo del hosting:
+  // se publica en partes y aquí se reensambla antes de entregarlo a Godot.
+  const PARTS = [{"file": "index.wasm", "size": 39513091}];
+  const TOTAL = PARTS.reduce((a, p) => a + p.size, 0);
+  const fill = document.getElementById('fill');
+  const state = document.getElementById('state');
+  const play = document.getElementById('play');
+  const err = document.getElementById('err');
+  const boot = document.getElementById('boot');
+  const hint = document.getElementById('hint');
+  const loaded = new Array(PARTS.length).fill(0);
+  const nativeFetch = window.fetch.bind(window);
+
+  const showProgress = () => {
+    const done = loaded.reduce((a, b) => a + b, 0);
+    fill.style.width = Math.min(100, done / TOTAL * 100).toFixed(1) + '%';
+    state.textContent = done < TOTAL ? `Descargando motor… ${(done / 1048576).toFixed(1)} / ${(TOTAL / 1048576).toFixed(1)} MB` : 'Listo para despegar';
+  };
+
+  const fetchPart = async (part, i) => {
+    const res = await nativeFetch(part.file);
+    if (!res.ok) throw new Error(`No se pudo descargar ${part.file} (${res.status})`);
+    const reader = res.body.getReader();
+    const chunks = [];
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      chunks.push(value);
+      loaded[i] += value.length;
+      showProgress();
+    }
+    return new Blob(chunks);
+  };
+
+  const wasmPromise = Promise.all(PARTS.map(fetchPart)).then((blobs) => new Blob(blobs, { type: 'application/wasm' }));
+
+  const pckBlob = () => {
+    const bin = atob(window.GV3_PCK_B64);
+    const bytes = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+    return new Blob([bytes], { type: 'application/octet-stream' });
+  };
+
+  window.fetch = (input, init) => {
+    const url = typeof input === 'string' ? input : input.url;
+    if (/index\.pck(\?|$)/.test(url)) {
+      const blob = pckBlob();
+      return Promise.resolve(new Response(blob, { status: 200, headers: { 'Content-Length': String(blob.size) } }));
+    }
+    if (/index\.wasm(\?|$)/.test(url)) {
+      return wasmPromise.then((blob) => new Response(blob, {
+        status: 200,
+        headers: { 'Content-Type': 'application/wasm', 'Content-Length': String(blob.size) },
+      }));
+    }
+    return nativeFetch(input, init);
+  };
+
+  const fail = (e) => {
+    console.error(e);
+    err.style.display = 'block';
+    err.textContent = 'No se pudo iniciar el juego:\n' + (e && e.message ? e.message : String(e));
+    state.textContent = 'Error';
+  };
+
+  const config = {"args": [], "canvasResizePolicy": 2, "emscriptenPoolSize": 8, "ensureCrossOriginIsolationHeaders": false, "executable": "index", "experimentalVK": false, "fileSizes": {"index.pck": 1415856, "index.wasm": 39513091}, "focusCanvas": true, "gdextensionLibs": [], "godotPoolSize": 4, "serviceWorker": "index.service.worker.js"};
+  const engine = new Engine(config);
+  const missing = Engine.getMissingFeatures({ threads: false });
+  if (missing.length) {
+    fail(new Error('Al navegador le faltan funciones: ' + missing.join(', ') + '. Prueba con Chrome, Edge o Firefox actualizados.'));
+  } else {
+    wasmPromise.then(() => { play.disabled = false; play.focus(); }, fail);
+  }
+
+  const isTouch = matchMedia('(pointer: coarse)').matches || 'ontouchstart' in window;
+  if (isTouch) document.body.classList.add('touch');
+  const fsBtn = document.getElementById('fs');
+  const fsElement = () => document.fullscreenElement || document.webkitFullscreenElement;
+  // Pantalla completa + horizontal. Debe llamarse dentro de un toque/clic;
+  // si el navegador o la página contenedora lo impiden, el juego sigue igual.
+  const goFullscreen = async () => {
+    const el = document.documentElement;
+    try {
+      if (!fsElement()) {
+        if (el.requestFullscreen) await el.requestFullscreen({ navigationUI: 'hide' });
+        else if (el.webkitRequestFullscreen) el.webkitRequestFullscreen();
+      }
+    } catch (e) { showFsBlocked(); }
+    try { if (screen.orientation && screen.orientation.lock) await screen.orientation.lock('landscape'); } catch (e) { /* no soportado */ }
+    updateFsButton();
+  };
+  const showFsBlocked = () => {
+    const t = document.getElementById('fsmsg');
+    t.style.display = 'block';
+    setTimeout(() => { t.style.display = 'none'; }, 9000);
+  };
+  const updateFsButton = () => {
+    const can = !!(document.documentElement.requestFullscreen || document.documentElement.webkitRequestFullscreen);
+    fsBtn.style.display = document.body.classList.contains('started') && can && !fsElement() ? 'block' : 'none';
+  };
+  fsBtn.addEventListener('click', goFullscreen);
+  document.addEventListener('fullscreenchange', updateFsButton);
+  document.addEventListener('webkitfullscreenchange', updateFsButton);
+  ['gesturestart', 'gesturechange', 'dblclick'].forEach((ev) => document.addEventListener(ev, (e) => e.preventDefault(), { passive: false }));
+
+  let started = false;
+  play.addEventListener('click', () => {
+    if (started) return;
+    started = true;
+    goFullscreen();
+    play.disabled = true;
+    state.textContent = 'Iniciando sistemas…';
+    engine.startGame().then(() => {
+      // App instalable (GitHub Pages): registra el service worker para jugar sin conexión.
+      if (config.serviceWorker && 'serviceWorker' in navigator) {
+        try { engine.installServiceWorker(); } catch (e) { /* no disponible aquí */ }
+      }
+      boot.classList.add('gone');
+      document.body.classList.add('started');
+      updateFsButton();
+      if (!isTouch) hint.style.display = 'block';
+      setTimeout(() => { hint.style.display = 'none'; }, 7000);
+      const canvas = document.getElementById('canvas');
+      canvas.focus();
+    }, fail);
+  });
+  showProgress();
+}
+</script>
+</body>
+</html>

@@ -1,0 +1,13 @@
+[gd_resource type="Resource" script_class="PartData" format=3]
+
+[ext_resource type="Script" path="res://scripts/data/PartData.gd" id="1_mmybv"]
+
+[resource]
+script = ExtResource("1_mmybv")
+id = &"arms_power"
+display_name = "Brazos de potencia"
+description = "+12 % daño cuerpo a cuerpo"
+slot = 2
+stats = {
+"melee_damage_mult%": 0.12
+}

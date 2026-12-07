@@ -1,0 +1,19 @@
+[gd_resource type="Resource" script_class="PartData" format=3]
+
+[ext_resource type="Script" path="res://scripts/data/PartData.gd" id="1_cigik"]
+
+[resource]
+script = ExtResource("1_cigik")
+id = &"pack_wings"
+display_name = "Alas de enlace"
+description = "+25 % carga de Burst, +15 % velocidad de caza, −30 % calor"
+slot = 4
+rarity = 2
+stats = {
+"burst_gain_mult%": 0.25,
+"flight_speed%": 0.15,
+"heat_mult%": -0.3
+}
+attachment = 3
+tint = Color(0.92, 0.94, 0.97, 1)
+weight = 0.6

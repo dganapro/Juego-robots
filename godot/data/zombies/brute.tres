@@ -1,0 +1,32 @@
+[gd_resource type="Resource" script_class="ZombieData" format=3]
+
+[ext_resource type="Script" path="res://scripts/data/ZombieData.gd" id="1_cyok8"]
+
+[resource]
+script = ExtResource("1_cyok8")
+id = &"brute"
+display_name = "Blindado"
+role = 1
+height = 9.0
+max_health = 900.0
+poise = 300.0
+move_speed = 8.5
+acceleration = 14.0
+turn_speed = 2.5
+threat_cost = 6
+score = 120
+attack_range = 11.0
+attack_damage = 120.0
+attack_windup = 1.0
+attack_cooldown = 2.8
+attack_knockback = 24.0
+armor_plates = 400.0
+break_gauge = 520.0
+break_stun = 3.0
+break_damage_taken = 2.0
+break_aoe_radius = 14.0
+break_aoe_damage = 90.0
+part_drop_chance = 0.85
+core_drop_chance = 1.0
+color_skin = Color(0.33, 0.3, 0.28, 1)
+color_glow = Color(1, 0.45, 0.2, 1)

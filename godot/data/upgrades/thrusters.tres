@@ -1,0 +1,14 @@
+[gd_resource type="Resource" script_class="UpgradeData" format=3]
+
+[ext_resource type="Script" path="res://scripts/data/UpgradeData.gd" id="1_ibsq7"]
+
+[resource]
+script = ExtResource("1_ibsq7")
+id = &"thrusters"
+display_name = "Propulsores mejorados"
+description = "+8 % de velocidad a pie y en vuelo"
+category = 1
+effects = {
+"flight_speed": 0.08,
+"walk_speed": 0.08
+}
