@@ -33,6 +33,7 @@ const PICK_2: StringName = &"pick_2"
 const PICK_3: StringName = &"pick_3"
 const PICK_4: StringName = &"pick_4"
 const PICK_5: StringName = &"pick_5"
+const SALVO: StringName = &"salvo"                  # salva aérea · con Temperatura ≥ 75 % = purga térmica
 
 ## Mapa de joystick por acción para los jugadores con mando propio (cooperativo).
 ## MechaInput lo usa para leer SOLO el mando de cada jugador (Input.* mezcla todos).
@@ -50,6 +51,8 @@ const JOY_MAP: Dictionary = {
 	&"special": ["b", JOY_BUTTON_RIGHT_SHOULDER], &"pause": ["b", JOY_BUTTON_START],
 	&"pick_1": ["b", JOY_BUTTON_DPAD_LEFT], &"pick_2": ["b", JOY_BUTTON_DPAD_UP],
 	&"pick_3": ["b", JOY_BUTTON_DPAD_RIGHT], &"pick_4": ["b", JOY_BUTTON_DPAD_DOWN],
+	# Cruceta ↑ = salva en combate (entre oleadas, con el hangar abierto, elige carta 2).
+	&"salvo": ["b", JOY_BUTTON_DPAD_UP],
 }
 
 const STICK_DEADZONE: float = 0.2
@@ -91,6 +94,7 @@ func _enter_tree() -> void:
 	_define(PICK_3, 0.5, [_key(KEY_3), _button(JOY_BUTTON_DPAD_RIGHT)])
 	_define(PICK_4, 0.5, [_key(KEY_4), _button(JOY_BUTTON_DPAD_DOWN)])
 	_define(PICK_5, 0.5, [_key(KEY_5)])
+	_define(SALVO, 0.5, [_key(KEY_X), _button(JOY_BUTTON_DPAD_UP)])
 
 ## Crea (o reemplaza) una acción con sus eventos. Reemplazar garantiza que
 ## este archivo sea la única fuente de verdad aunque el editor tenga otra config.

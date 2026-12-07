@@ -326,3 +326,41 @@ Sin chasis, modos ni sistemas nuevos. Sin luces dinámicas nuevas; el `.pck` sol
 - Cámara: pégate de espaldas a un edificio y gira. La cámara no entra en el muro y vuelve suave al salir.
 - Arena: los bordes de cobertura llevan franja amarilla. Los zombis a punto de romperse parpadean.
 - Pruebas: `res://tests/TestRunner.tscn` (F6) debe terminar con «Fallos: 0 de 42».
+
+## Etapa 3 — Armas con retroceso, salva aérea + Temperatura y vehículo espectacular
+
+Sin cambios en firmas, capas, `EnemyRegistry`, pools existentes ni en el límite de luces: no hay luces nuevas y en web siguen apagadas. El pool nuevo de cintas es de 8 mallas sin luz.
+
+### Controles nuevos
+| Acción | Teclado | Mando | Táctil |
+|---|---|---|---|
+| Salva aérea (con Temperatura ≥ 75 %: **purga térmica**) | **X** | **Cruceta ↑** (entre oleadas, con el hangar abierto, sigue eligiendo carta 2) | Botón **SALVA/PURGA** (late en naranja en zona de purga) |
+| Embestida con estela | Shift (Quick Boost) en vehículo a ≥ 55 % de la velocidad punta | B | BOOST |
+
+### Archivos
+| Archivo | Cambio |
+|---|---|
+| `scripts/combat/WeaponSystem.gd` | **Retroceso físico**: cada soporte de arma retrocede en el eje del cañón, cabecea y vuelve con un resorte amortiguado (sub-pasos de 1/240 s). El cañón interior se desliza aparte. Perfiles `RECOIL`: ráfaga corta, cañón largo con cabeceo de 12–16°, vehículo alterno L/R y mochila en la salva. **Temperatura única** con `add_heat()`, `heat_zone()` y la señal `heat_zone_changed`: la suben ráfaga, cañón (+14), Quick Boost (+10) y salva (+30). A 100 quedan bloqueados ráfaga, cañón y salva. **Salva aérea**: 8 misiles en racimo (0,05 s) que suben en abanico, caen en parábola y convergen con giro creciente en el blanco, o sin blanco en una zona a 35–90 m del punto de mira. **Purga térmica** (≥ 75 %): onda de 15 m con daño y ruptura que escalan con el calor; deja la Temperatura en 0. Señales nuevas `salvo_fired` y `purged`. |
+| `scripts/mecha/MechaController.gd` | `boost_cost()`: sobrecalentado el boost cuesta ×1,6. **Inclinación dinámica** según el giro real (rad/s), más fuerte y con el morro abajo en boost o embestida; la moto y los terrestres se tumban según giro × velocidad. **Estelas** con el pool de cintas: toberas en el aire, rastro en el suelo bajo el caza a baja altura y dos rastros tras las ruedas en tierra. Se sueltan al volver a robot. |
+| `scripts/mecha/states/QuickBoost.gd` | Suma calor y aplica el coste de energía real. En vehículo rápido (velocidad medida antes del dash) arranca la embestida. |
+| `scripts/combat/VehicleAbility.gd` | **Embestida con estela**: 0,4 s de barrido frontal (radio del chasis × 2,2 + 2 m) con daño × 1,8 que lanza y empuja hacia fuera. Hit-stop solo al primer impacto. La habilidad R y su recarga no se tocan. Señales `ram_dash_started` y `ram_dash_hit`. |
+| `scripts/fx/FXRibbons.gd` (nuevo), `scripts/fx/FX.gd` | Pool de 8 cintas (`ImmediateMesh`, aditivas, sin luz) con `FX.ribbon_feed`, `ribbon_release` y `ribbon_clear_all`. Si una cinta deja de recibir puntos se recoge sola y vuelve al pool; si las 8 están ocupadas cede la más vacía. |
+| `scripts/zombies/WaveDirector.gd` | `restart_wave()` corta todas las cintas. |
+| `autoloads/InputSetup.gd`, `scripts/player/MechaInput.gd` | Acción `salvo` (X / cruceta ↑) con flanco para el mando de cada jugador. |
+| `scripts/ui/HUD.gd` | Panel de arsenal con 4 filas: la Temperatura (antes «Ráfaga») lleva una marca blanca en el 75 % y se tiñe naranja en zona de purga; se añade la fila SALVA/PURGA. **Aviso central** sobre la mira: arco que late y «PURGA X/↑», en rojo y más rápido a 100. Rótulo y titular al purgar. Con el hangar abierto, la cruceta ↑ no dispara la salva. |
+| `scripts/ui/TouchControls.gd` | Botón SALVA/PURGA con anillo de recarga y pulso en zona de purga. Sin solapes en 4 resoluciones (prueba existente). |
+
+**Pruebas:** 42 → 47.
+- «Armas: retroceso físico…»
+- «Salva aérea…»
+- «Temperatura única…»
+- «Vehículo: estelas…»
+- «Embestida con estela…»
+
+### Cómo probar en `Main.tscn` (F6)
+1. Dispara la ráfaga y luego el cañón (clic derecho) mirando el brazo: la ráfaga patea corto y el cañón patea largo y cabecea.
+2. En caza (Q), dispara: las alas alternan izquierda y derecha.
+3. Pulsa **X** con un blanco fijado (E): 8 misiles suben y convergen. Sin blanco caen en la zona frente a ti.
+4. Calienta el mecha con boost, ráfaga, cañón y salva. Al llegar al 75 % aparece «PURGA X» sobre la mira; pulsa X junto a zombis para purgar. A 100 queda «SOBRECALENTADO» y las armas no disparan.
+5. En caza o moto a toda velocidad: el vehículo se inclina en las curvas y deja estela. Shift a alta velocidad hace la embestida, que lanza zombis.
+6. Pruebas: `res://tests/TestRunner.tscn` (F6) debe terminar con «Fallos: 0 de 47».

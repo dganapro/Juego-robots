@@ -87,6 +87,7 @@ func restart_wave() -> void:
 		z.deactivate()
 	_alive.clear()
 	_pending_picks.clear()
+	FX.ribbon_clear_all()  # sin colas de estela colgadas tras reiniciar
 	wave = maxi(wave - 1, 0)
 	phase = Phase.INTERMISSION
 	_phase_t = intermission_time - 2.0

@@ -98,6 +98,8 @@ func layout_for(s: Vector2) -> void:
 			"when": func() -> bool: return mecha != null and mecha.is_flying_form()},
 		{"id": &"guardian", "action": &"guardian", "label": "GUARDIÁN", "pos": Vector2(W - 520 * k, H - 620 * k), "r": 50 * k,
 			"when": func() -> bool: return mecha != null and mecha.has_guardian() and mecha.mode != MechaController.Mode.GUARDIAN},
+		# Etapa 3: salva aérea (con Temperatura ≥ 75 % el mismo botón purga).
+		{"id": &"salvo", "action": &"salvo", "label": "SALVA", "pos": Vector2(W - 800 * k, H - 300 * k), "r": 58 * k},
 		{"id": &"hangar", "action": &"hangar", "label": "HANGAR", "pos": Vector2(W - 100 * k, 330 * k), "r": 48 * k,
 			"when": func() -> bool: return _hangar_available()},
 	]
@@ -294,6 +296,20 @@ func _on_draw() -> void:
 		# Jerarquía: los secundarios (fijar, pausa, bajar, hangar) quedan atenuados; BURST
 		# listo late para que se vea sin buscarlo.
 		var dim: float = 1.0 if pressed else button_emphasis(b.id)
+		if b.id == &"salvo":
+			# El botón dice lo que hará: SALVA o PURGA (naranja que late en zona de purga).
+			var w := mecha.get_node_or_null("WeaponSystem") as WeaponSystem if mecha != null else null
+			if w != null:
+				b.label = w.salvo_label()
+				if w.can_purge():
+					col = Color(1.0, 0.5, 0.15) if w.heat_zone() == 1 else Color(1.0, 0.25, 0.2)
+					if not pressed:
+						ci.draw_arc(b.pos, b.r + 6.0 + 4.0 * sin(Time.get_ticks_msec() * 0.012), 0.0, TAU, 40, Color(col, 0.6), 3.0, true)
+				else:
+					col = Color(1.0, 0.72, 0.35)
+					var rr: float = w.salvo_ready_ratio()
+					if rr < 1.0:
+						ci.draw_arc(b.pos, b.r - 6.0, -PI * 0.5, -PI * 0.5 + TAU * rr, 40, Color(col, 0.9), 5.0, true)
 		if b.id == &"burst" and not pressed:
 			col = Color(1.0, 0.85, 0.3)
 			ci.draw_arc(b.pos, b.r + 6.0 + 4.0 * sin(Time.get_ticks_msec() * 0.008), 0.0, TAU, 40, Color(col, 0.5), 3.0, true)

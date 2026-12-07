@@ -68,6 +68,10 @@ var _help_panel: Panel
 var _heat_bar: HudBar
 var _cannon_bar: HudBar
 var _special_bar: HudBar
+# Etapa 3 · salva aérea / purga
+var _salvo_key: Label
+var _salvo_label: Label
+var _salvo_bar: HudBar
 var _special_key: Label
 var _fire_key: Label
 var _cannon_key: Label
@@ -228,18 +232,22 @@ func _build() -> void:
 		_num_pool.append(nl)
 
 	# ARSENAL: cada fila = tecla + nombre/estado + barra. Sin línea de ayuda diminuta.
-	var arms := _panel(_root, Vector2(-404, -150), Vector2(380, 126), true, true)
+	var arms := _panel(_root, Vector2(-404, -186), Vector2(380, ARMS_H), true, true)
 	_arms_panel = arms
 	_fire_key = _key_chip(arms, "CLIC", Vector2(12, 10))
-	_heat_label = _label(arms, "RÁFAGA", 17, C_HUD, Vector2(78, 6))
+	_heat_label = _label(arms, "TEMPERATURA", 17, C_HUD, Vector2(78, 6))
 	_heat_bar = _bar(arms, Vector2(80, 30), Vector2(284, 6), C_WARN)
 	_heat_bar.value = 0.0
+	_heat_bar.marker = 0.75  # desde aquí la tecla de salva hace la PURGA
 	_cannon_key = _key_chip(arms, "CLIC D", Vector2(12, 46))
 	_cannon_label = _label(arms, "CAÑÓN · LISTO", 17, C_HUD, Vector2(78, 42))
 	_cannon_bar = _bar(arms, Vector2(80, 66), Vector2(284, 6), C_HUD)
 	_special_key = _key_chip(arms, "R", Vector2(12, 84))
 	_special_label = _label(arms, "ESPECIAL", 18, C_OK, Vector2(78, 80))
 	_special_bar = _bar(arms, Vector2(80, 106), Vector2(284, 8), C_OK)
+	_salvo_key = _key_chip(arms, "X", Vector2(12, 124))
+	_salvo_label = _label(arms, "SALVA · LISTA", 17, C_HUD, Vector2(78, 120))
+	_salvo_bar = _bar(arms, Vector2(80, 144), Vector2(284, 6), Color(1.0, 0.62, 0.25))
 
 	_warning = _label(_root, "", 22, C_DANGER, Vector2.ZERO)
 	_centered(_warning, 0.5, Rect2(-220, 70, 440, 30))
@@ -379,7 +387,12 @@ func _bar(parent: Control, pos: Vector2, size: Vector2, color: Color) -> HudBar:
 	parent.add_child(b)
 	return b
 
+## Alto del panel de arsenal (4 filas: temperatura, cañón, especial, salva).
+const ARMS_H: float = 162.0
+
 class HudBar extends Control:
+	## Marca vertical en esta fracción (−1 = sin marca). Temperatura: umbral de purga.
+	var marker: float = -1.0
 	var fill_color: Color = Color.WHITE:
 		set(v):
 			if v != fill_color:
@@ -397,6 +410,8 @@ class HudBar extends Control:
 		draw_rect(Rect2(Vector2.ZERO, size), Color(fill_color, 0.4), false, 1.0)
 		if value > 0.0:
 			draw_rect(Rect2(Vector2.ZERO, Vector2(size.x * value, size.y)), fill_color)
+		if marker >= 0.0:
+			draw_rect(Rect2(Vector2(size.x * marker - 1.0, -3.0), Vector2(2.0, size.y + 6.0)), Color(1.0, 1.0, 1.0, 0.85))
 
 # =====================================================================
 # Conexión con el juego
@@ -424,6 +439,11 @@ func _bind() -> void:
 	if weapons != null:
 		weapons.heat_changed.connect(_on_heat_changed)
 		weapons.secondary_changed.connect(_on_secondary_changed)
+		weapons.salvo_blocked = is_picker_open  # con el hangar abierto, cruceta ↑ = carta 2
+		weapons.purged.connect(func(_h: float, n: int) -> void:
+			_float_text("PURGA", mecha.global_position + Vector3.UP * 9.0, 28, Color(1.0, 0.55, 0.2), false, 0.9)
+			if n > 0:
+				_show_banner("PURGA TÉRMICA · %d" % n, Color(1.0, 0.55, 0.2)))
 	if melee != null:
 		melee.special_changed.connect(_on_special_changed)
 		melee.hit_landed.connect(_on_melee_hit)
@@ -515,10 +535,32 @@ func _refresh_vehicle_special() -> void:
 	_refresh_special()
 
 func _on_heat_changed(heat: float, overheated: bool) -> void:
-	_heat_label.text = "RÁFAGA · SOBRECALENTADA" if overheated else "RÁFAGA · CALOR %d%%" % int(heat)
-	_heat_label.add_theme_color_override(&"font_color", C_DANGER if overheated else (C_WARN if heat > 70.0 else C_HUD))
+	var purge: bool = weapons != null and heat >= weapons.purge_threshold
+	if overheated:
+		_heat_label.text = "TEMP · SOBRECALENTADO · PURGA"
+	elif purge:
+		_heat_label.text = "TEMP %d%% · PURGA LISTA" % int(heat)
+	else:
+		_heat_label.text = "TEMPERATURA %d%%" % int(heat)
+	_heat_label.add_theme_color_override(&"font_color", C_DANGER if overheated else (C_WARN if purge else C_HUD))
 	_heat_bar.value = heat / 100.0
-	_heat_bar.fill_color = C_DANGER if overheated else C_WARN
+	_heat_bar.fill_color = C_DANGER if overheated else (Color(1.0, 0.45, 0.15) if purge else C_WARN)
+
+## Fila de salva: qué hará la tecla ahora (SALVA / PURGA) y su recarga.
+func _refresh_salvo() -> void:
+	if weapons == null or _salvo_label == null:
+		return
+	var r: float = weapons.salvo_ready_ratio()
+	if weapons.can_purge():
+		_salvo_label.text = "PURGA TÉRMICA · LISTA"
+		_salvo_label.add_theme_color_override(&"font_color", Color(1.0, 0.55, 0.2))
+		_salvo_bar.value = 1.0
+		_salvo_bar.fill_color = Color(1.0, 0.45, 0.15)
+	else:
+		_salvo_label.text = "SALVA · LISTA" if r >= 1.0 and not weapons.overheated else ("SALVA · BLOQUEADA" if weapons.overheated else "SALVA · %d%%" % int(r * 100.0))
+		_salvo_label.add_theme_color_override(&"font_color", C_HUD if r >= 1.0 and not weapons.overheated else C_HUD_DIM)
+		_salvo_bar.value = r
+		_salvo_bar.fill_color = Color(1.0, 0.62, 0.25)
 
 func _on_secondary_changed(ratio: float) -> void:
 	_cannon_label.text = "CAÑÓN · LISTO" if ratio >= 1.0 else "CAÑÓN · %d%%" % int(ratio * 100.0)
@@ -743,8 +785,8 @@ func set_touch_layout(on: bool) -> void:
 		return
 	_arms_panel.anchor_top = 0.0 if on else 1.0
 	_arms_panel.anchor_bottom = _arms_panel.anchor_top
-	_arms_panel.offset_top = 124.0 if on else -150.0
-	_arms_panel.offset_bottom = _arms_panel.offset_top + 126.0
+	_arms_panel.offset_top = 124.0 if on else -186.0
+	_arms_panel.offset_bottom = _arms_panel.offset_top + ARMS_H
 	_arms_panel.offset_left = -404.0 if on else -404.0
 	_arms_panel.offset_right = _arms_panel.offset_left + 380.0
 	if on:
@@ -803,7 +845,7 @@ func _process(delta: float) -> void:
 	_update_horde()
 	var warn: String = ""
 	if weapons != null and weapons.overheated:
-		warn = "¡SOBRECALENTAMIENTO DEL ARMA!"
+		warn = "¡SOBRECALENTADO! · PURGA CON %s" % ("↑" if _last_input_pad else "X")
 	elif melee != null and melee.overheated > 0.0:
 		warn = "NÚCLEO SOBRECALENTADO · VULNERABLE"
 	elif mecha.energy < mecha.boost_energy_cost:
@@ -813,6 +855,7 @@ func _process(delta: float) -> void:
 	_warning.text = warn
 	_warning.visible = warn != "" and fmod(_time, 0.6) < 0.4
 	_refresh_special()
+	_refresh_salvo()
 	if _debug.visible:
 		_debug.text = "FPS %d · estado %s · vel %s · energía %.0f · time_scale %.2f\n%s" % [
 			Engine.get_frames_per_second(), mecha.state_machine.current_name(), mecha.velocity.snapped(Vector3.ONE * 0.1),
@@ -872,6 +915,7 @@ func _update_hint(dt: float) -> void:
 	if pad != _last_input_pad:
 		_last_input_pad = pad
 		_special_key.text = "RB" if pad else "R"
+		_salvo_key.text = "↑" if pad else "X"
 		_fire_key.text = "RT" if pad else "CLIC"
 		_cannon_key.text = "LT" if pad else "CLIC D"
 		if _hint_t > 0.0:
@@ -998,6 +1042,10 @@ class HudOverlay extends Control:
 			draw_arc(center, 46.0, deg_to_rad(-40.0), deg_to_rad(40.0), 24, HUD.C_HUD_DIM, 2.0, true)
 			if heat_r > 0.0:
 				draw_arc(center, 46.0, deg_to_rad(40.0 - 80.0 * heat_r), deg_to_rad(40.0), 24, HUD.C_DANGER if w.overheated else HUD.C_WARN, 4.0, true)
+			# Marca del umbral de purga sobre el arco de Temperatura.
+			var pa: float = deg_to_rad(40.0 - 80.0 * w.purge_threshold / 100.0)
+			draw_line(center + Vector2(cos(pa), sin(pa)) * 41.0, center + Vector2(cos(pa), sin(pa)) * 52.0, Color(1, 1, 1, 0.8), 2.0, true)
+			_draw_purge_cue(center, w)
 			var cd: float = 1.0 - clampf(w._secondary_cd / maxf(w.secondary_cooldown * w.secondary_cooldown_mult, 0.01), 0.0, 1.0)
 			draw_arc(center, 46.0, deg_to_rad(140.0), deg_to_rad(220.0), 24, HUD.C_HUD_DIM, 2.0, true)
 			draw_arc(center, 46.0, deg_to_rad(220.0 - 80.0 * cd), deg_to_rad(220.0), 24, HUD.C_HUD if cd >= 1.0 else HUD.C_HUD_DIM, 4.0, true)
@@ -1016,6 +1064,27 @@ class HudOverlay extends Control:
 				var a: float = -PI * 0.5 + TAU * [0.45, 1.0][k]
 				draw_circle(center + Vector2(cos(a), sin(a)) * 70.0, 4.0, cc if hud._charge_level > k else HUD.C_HUD_DIM)
 		_draw_damage_indicators(center)
+
+	## Aviso CENTRAL de la purga (donde mira el jugador en plena horda):
+	## zona ≥ 75 % → anillo naranja que late + «PURGA · X»; a 100 → rojo y rápido.
+	func _draw_purge_cue(center: Vector2, w: WeaponSystem) -> void:
+		var zone: int = w.heat_zone()
+		if zone == 0:
+			return
+		var t: float = Time.get_ticks_msec() * 0.001
+		var hot: bool = zone == 2
+		var pulse: float = 0.5 + 0.5 * sin(t * (16.0 if hot else 9.0))
+		var col: Color = HUD.C_DANGER if hot else Color(1.0, 0.55, 0.2)
+		draw_arc(center, 50.0 + 3.0 * pulse, deg_to_rad(-40.0), deg_to_rad(40.0), 24, Color(col, 0.35 + 0.5 * pulse), 3.0, true)
+		var font: Font = ThemeDB.fallback_font
+		var key: String = "↑" if not hud.mecha.input.uses_mouse() else "X"
+		var txt: String = ("SOBRECALENTADO · PURGA %s" if hot else "PURGA %s") % key
+		var fs: int = 20
+		var tw: float = font.get_string_size(txt, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x
+		# Sobre la mira (debajo suele estar el propio mecha/caza).
+		var pos: Vector2 = center + Vector2(-tw * 0.5, -78.0)
+		draw_string_outline(font, pos, txt, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, 5, Color(0, 0, 0, 0.75))
+		draw_string(font, pos, txt, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, Color(col, 0.6 + 0.4 * pulse))
 
 	func _draw_target(w: WeaponSystem) -> void:
 		if not is_instance_valid(w.target):

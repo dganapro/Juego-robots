@@ -62,7 +62,7 @@ func look_vector() -> Vector2:
 	return vector(InputSetup.LOOK_LEFT, InputSetup.LOOK_RIGHT, InputSetup.LOOK_UP, InputSetup.LOOK_DOWN)
 
 const EDGE_ACTIONS: Array[StringName] = [&"quick_boost", &"transform", &"jump_ascend", &"lock_on", &"melee", &"special", &"heavy", &"burst", &"guardian",
-	&"hangar", &"pick_1", &"pick_2", &"pick_3", &"pick_4", &"fire_secondary"]
+	&"hangar", &"pick_1", &"pick_2", &"pick_3", &"pick_4", &"fire_secondary", &"salvo"]
 
 ## Llamar una vez por tick de física (MechaController lo hace) antes de leer flancos.
 func poll() -> void:

@@ -166,6 +166,14 @@ var _thrust: float = 0.0
 var _flames_robot: Array[Node3D] = []
 var _flames_jet: Array[Node3D] = []
 var _wheels: Array[Node3D] = []
+# Etapa 3 · vehículo: marcadores de estela, giro (rad/s) suavizado para la inclinación.
+var _trail_markers: Array[Node3D] = []
+var _yaw_rate: float = 0.0
+var _prev_facing_yaw: float = 0.0
+## Inclinación extra al girar y en el boost (multiplica el giro real del vehículo).
+@export var vehicle_turn_bank: float = 0.55
+## Fracción de la velocidad punta desde la que el vehículo deja estela.
+@export_range(0.0, 1.0) var trail_speed_ratio: float = 0.45
 var _wheel_spin: float = 0.0
 var _arm_kick: float = 0.0
 var _stagger_pose: float = 0.0
@@ -349,7 +357,12 @@ func drain_energy(amount: float) -> bool:
 	return true
 
 func can_quick_boost() -> bool:
-	return energy >= boost_energy_cost
+	return energy >= boost_cost()
+
+## Coste real del Quick Boost: sobrecalentado (Temperatura 100) cuesta más.
+func boost_cost() -> float:
+	var w := get_node_or_null("WeaponSystem") as WeaponSystem
+	return boost_energy_cost * (w.overheat_boost_cost_mult if w != null and w.overheated else 1.0)
 
 ## Solo los chasis con transformación (y con forma de caza) pueden transformarse.
 func can_transform_now() -> bool:
@@ -487,6 +500,11 @@ func _bind_visual() -> void:
 			_flames_jet.append(f as Node3D)
 		for w: Node in jet_form.find_children("Wheel*", "Node3D", true, false):
 			_wheels.append(w as Node3D)
+	_trail_markers.clear()
+	if jet_form != null:
+		for mk: Node in jet_form.find_children("JetThrusterFX_*", "Node3D", true, false):
+			_trail_markers.append(mk as Node3D)
+	FX.ribbon_release(self)
 	_spine_base_y = _pivots[&"Spine"].position.y if _pivots.has(&"Spine") else 4.1
 	_airframe_base_y = _pivots[&"Airframe"].position.y if _pivots.has(&"Airframe") else 3.2
 	_hull_materials.clear()
@@ -547,6 +565,8 @@ func complete_transform(to_mode: Mode) -> void:
 	if mode != to_mode:
 		mode = to_mode
 		mode_changed.emit(mode)
+	if mode != Mode.JET:
+		FX.ribbon_release(self)  # al volver a robot no quedan colas del vehículo
 	_apply_mode_visuals(mode)
 
 func _apply_mode_visuals(m: Mode) -> void:
@@ -826,25 +846,77 @@ func _animate_jet(delta: float) -> void:
 	var frame := _pivots.get(&"Airframe") as Node3D
 	if frame == null:
 		return
+	# Giro real (rad/s) suavizado: la inclinación responde a la curva, no solo al stick.
+	var dyaw: float = angle_difference(_prev_facing_yaw, facing_yaw)
+	_prev_facing_yaw = facing_yaw
+	_yaw_rate = lerpf(_yaw_rate, dyaw / maxf(delta, 0.0001), 1.0 - exp(-10.0 * delta))
+	var boosting: bool = state_machine.current_name() == &"QuickBoost"
+	var ab := get_node_or_null("VehicleAbility") as VehicleAbility
+	var ramming: bool = ab != null and ab.is_ram_dashing()
 	if vehicle_flies():
 		var v: Vector2 = get_move_input()
-		_bank = lerpf(_bank, -v.x * deg_to_rad(flight_bank_deg), 1.0 - exp(-5.0 * delta))
+		var turn_k: float = clampf(-_yaw_rate * vehicle_turn_bank, -1.0, 1.0)
+		var bank_target: float = (-v.x * 0.6 + turn_k) * deg_to_rad(flight_bank_deg) * (1.35 if boosting else 1.0)
+		bank_target = clampf(bank_target, -deg_to_rad(70.0), deg_to_rad(70.0))
+		_bank = lerpf(_bank, bank_target, 1.0 - exp(-(9.0 if boosting else 5.0) * delta))
 		var vert: float = clampf(velocity.y / flight_vertical_speed, -1.0, 1.0)
-		var hover: float = sin(_anim_time * 2.2) * 0.15
-		frame.rotation = Vector3(vert * deg_to_rad(flight_pitch_deg) + _lean.x * 0.15, 0.0, _bank)
+		var hover: float = sin(_anim_time * 2.2) * 0.15 * (0.3 if boosting else 1.0)
+		# En el boost/embestida el morro baja (sensación de picado y velocidad).
+		var nose: float = deg_to_rad(-9.0 if ramming else (-5.0 if boosting else 0.0))
+		frame.rotation = Vector3(vert * deg_to_rad(flight_pitch_deg) + _lean.x * 0.15 + nose, 0.0, _bank)
 		frame.position.y = _airframe_base_y + hover
+		_vehicle_trails(boosting, ramming)
 		return
 	# Vehículo de tierra: inclinación en curvas (la moto se tumba), cabeceo al
 	# acelerar/frenar, ruedas u orugas que giran con la velocidad.
 	var local_v: Vector3 = global_basis.inverse() * velocity
 	var lean_mult: float = 2.2 if chassis.vehicle == ChassisData.Vehicle.BIKE else 0.5
 	var lat: float = clampf(local_v.x / maxf(vehicle_speed * 0.5, 1.0), -1.0, 1.0)
-	_bank = lerpf(_bank, lat * deg_to_rad(9.0) * lean_mult, 1.0 - exp(-6.0 * delta))
-	frame.rotation = Vector3(-_lean.x * 0.06, 0.0, _bank)
+	# Tierra: se tumba hacia el interior de la curva (giro real × velocidad) y por derrape.
+	var speed_k: float = clampf(horizontal_speed() / maxf(vehicle_speed, 1.0), 0.0, 1.2)
+	var turn_lean: float = clampf(-_yaw_rate * vehicle_turn_bank * speed_k, -1.0, 1.0) * deg_to_rad(9.0) * lean_mult * 1.5
+	_bank = lerpf(_bank, lat * deg_to_rad(9.0) * lean_mult + turn_lean, 1.0 - exp(-6.0 * delta))
+	frame.rotation = Vector3(-_lean.x * 0.06 + (deg_to_rad(-4.0) if boosting else 0.0), 0.0, _bank)
+	_vehicle_trails(boosting, ramming)
 	frame.position.y = _airframe_base_y + (sin(_anim_time * 18.0) * 0.03 if horizontal_speed() > 2.0 else 0.0)
 	_wheel_spin += -local_v.z / 0.9 * delta
 	for w: Node3D in _wheels:
 		w.rotation.x = _wheel_spin
+
+## Estelas del vehículo (pool de cintas de FX, sin luces):
+##  · Aire: cinta por tobera, más ancha y caliente en boost/embestida; a baja altura
+##    añade un rastro tumbado en el suelo bajo el caza.
+##  · Tierra: dos rastros tumbados tras las ruedas/orugas.
+## Bajo trail_speed_ratio de la punta no se alimentan (se desvanecen solas).
+func _vehicle_trails(boosting: bool, ramming: bool) -> void:
+	var top: float = flight_speed if vehicle_flies() else vehicle_speed
+	var s: float = velocity.length() / maxf(top, 1.0)
+	if s < trail_speed_ratio and not boosting and not ramming:
+		return
+	var hot: Color = chassis.color_flame if chassis != null else Color(1.0, 0.6, 0.3)
+	var glow: Color = chassis.color_glow if chassis != null else Color(0.5, 0.9, 1.0)
+	var wk: float = (1.5 if ramming else (1.25 if boosting else 1.0))
+	if vehicle_flies():
+		var i: int = 0
+		for mk: Node3D in _trail_markers:
+			if is_instance_valid(mk):
+				# Tope de opacidad: con la cámara detrás la cinta pasa cerca del objetivo.
+				var col: Color = Color(1.0, 0.92, 0.8, 0.55) if ramming else Color(hot, 0.45)
+				FX.ribbon_feed(self, i, mk.global_position, (0.22 + 0.3 * clampf(s, 0.0, 1.5)) * wk, col, false)
+			i += 1
+		if global_position.y < 9.0:
+			FX.ribbon_feed(self, 4, Vector3(global_position.x, 0.12, global_position.z), (0.9 + 0.6 * s) * wk, Color(glow, 0.28), true)
+		return
+	var r: float = chassis.radius if chassis != null else 3.0
+	for k: int in 2:
+		var side: float = -1.0 if k == 0 else 1.0
+		var p: Vector3 = global_transform * Vector3(side * r * 0.55, 0.0, r * 0.9)
+		p.y = global_position.y + 0.12
+		FX.ribbon_feed(self, 5 + k, p, (0.35 + 0.25 * s) * wk, Color(glow if not ramming else hot, 0.4 if not ramming else 0.75), true)
+
+## Inclinación actual del vehículo en grados (pruebas y depuración).
+func vehicle_bank_deg() -> float:
+	return rad_to_deg(_bank)
 
 func _rot_x(pivot: StringName, angle: float, k: float) -> void:
 	var node := _pivots.get(pivot) as Node3D

@@ -6,11 +6,25 @@ extends Node3D
 ## · Apuntado suave: elige el enemigo más alineado dentro de un cono y desvía
 ##   unos grados la trayectoria hacia su posición futura. El jugador sigue apuntando.
 ## · Fijación (lock_on): mantiene el blanco y la cámara lo sigue con suavidad.
+## · Etapa 3 · TEMPERATURA única (0–100): la suben ráfaga, cañón, Quick Boost y salva.
+##   A 100 = sobrecalentado: sin armas ni salva hasta enfriar y el boost cuesta más.
+## · Etapa 3 · SALVA AÉREA (X / cruceta ↑): misiles en parábola que convergen en el
+##   blanco o en una zona frente al mecha. Con Temperatura ≥ 75 % la misma tecla hace
+##   la PURGA TÉRMICA: onda de calor alrededor que daña y rompe, y vacía la Temperatura.
+## · Etapa 3 · RETROCESO FÍSICO: cada soporte de arma retrocede en su eje, cabecea y
+##   vuelve con un resorte amortiguado (rápido en la ráfaga, largo en el cañón,
+##   alterno en las bocas dobles del vehículo).
 
 signal heat_changed(heat: float, overheated: bool)
 signal secondary_changed(ready_ratio: float)
 signal target_changed(target: Node3D, hard_lock: bool)
 signal fired(heavy: bool)
+## Salva aérea lanzada (n.º de misiles).
+signal salvo_fired(count: int)
+## Purga térmica: calor liberado (0–100) y enemigos alcanzados.
+signal purged(heat_released: float, hits: int)
+## Temperatura cruzó un umbral: 0 = normal · 1 = zona de purga (≥ 75) · 2 = sobrecalentado.
+signal heat_zone_changed(zone: int)
 
 @export_group("Multiplicadores (mejoras)")
 @export var primary_damage_mult: float = 1.0
@@ -45,6 +59,33 @@ signal fired(heavy: bool)
 @export var secondary_recoil: float = 7.0
 @export var secondary_color: Color = Color(0.45, 0.85, 1.0)
 
+@export_group("Temperatura")
+## Calor que añade cada fuente a la Temperatura única (antes solo la ráfaga).
+@export var secondary_heat: float = 14.0
+@export var boost_heat: float = 10.0
+@export var salvo_heat: float = 30.0
+## Desde esta Temperatura la tecla de salva hace la purga térmica.
+@export var purge_threshold: float = 75.0
+## Sobrecalentado: el Quick Boost cuesta este múltiplo de energía.
+@export var overheat_boost_cost_mult: float = 1.6
+
+@export_group("Salva aérea")
+@export var salvo_count: int = 8
+@export var salvo_cooldown: float = 6.0
+@export var salvo_damage: float = 46.0
+@export var salvo_splash: float = 5.0
+## Separación entre misiles de la salva (s): sale en racimo, no de golpe.
+@export var salvo_interval: float = 0.05
+## Sin blanco, la salva converge en un punto a esta distancia (dentro del punto de mira).
+@export var salvo_zone_min: float = 35.0
+@export var salvo_zone_max: float = 90.0
+
+@export_group("Purga térmica")
+@export var purge_radius: float = 15.0
+## Daño a Temperatura 100 (escala con el calor liberado).
+@export var purge_damage: float = 150.0
+@export var purge_cooldown: float = 1.0
+
 @export_group("Apuntado asistido")
 @export var max_range: float = 420.0
 @export var soft_lock_cone_deg: float = 9.0
@@ -70,6 +111,26 @@ var _since_shot: float = 99.0
 var _muzzles: Dictionary[StringName, Node3D] = {}
 var _reacquire_t: float = 0.0
 var _aim_query: PhysicsRayQueryParameters3D
+# Salva / purga
+var _salvo_cd: float = 0.0
+var _purge_cd: float = 0.0
+var _salvo_left: int = 0
+var _salvo_t: float = 0.0
+var _salvo_target: Node3D = null
+var _salvo_zone: Node3D = null
+var _heat_zone: int = 0
+## Lo asigna el HUD: con el hangar abierto la cruceta ↑ elige carta, no dispara.
+var salvo_blocked: Callable = Callable()
+# Retroceso físico: soporte → {node, base, axis, barrel, barrel_base, off, vel, rot, rot_vel, k, c}
+var _recoil: Dictionary = {}
+const BARREL_NAMES: PackedStringArray = ["Rifle", "Cannon", "JetGun"]
+## Perfiles de retroceso: distancia (m), cabeceo (°), rigidez y amortiguación del resorte.
+const RECOIL: Dictionary = {
+	"primary":   {"dist": 0.32, "rot": 4.0,  "k": 900.0, "c": 34.0, "barrel": 0.18},
+	"secondary": {"dist": 0.95, "rot": 16.0, "k": 260.0, "c": 18.0, "barrel": 0.55},
+	"vehicle":   {"dist": 0.45, "rot": 2.5,  "k": 700.0, "c": 30.0, "barrel": 0.25},
+	"salvo":     {"dist": 0.25, "rot": -6.0, "k": 320.0, "c": 20.0, "barrel": 0.0},
+}
 
 ## Re-búsqueda del blanco suave a 10 Hz (antes: recorrer el grupo en cada tick).
 const REACQUIRE_INTERVAL: float = 0.1
@@ -85,13 +146,25 @@ func _ready() -> void:
 ## Vuelve a buscar las bocas de las armas (al cambiar de chasis cambia el Visual).
 func _bind_muzzles() -> void:
 	_muzzles.clear()
+	_reset_recoil()
+	_recoil.clear()
 	for n: StringName in [&"Muzzle_Primary", &"Muzzle_Secondary", &"JetMuzzle_L", &"JetMuzzle_R"]:
 		var m := _mecha.get_node("Visual").find_child(String(n), true, false) as Node3D
 		if m != null:
 			_muzzles[n] = m
+			_register_recoil(n, m)
+	var pack := _mecha.get_node("Visual").find_child("Backpack", true, false) as Node3D
+	if pack != null:
+		_recoil[&"Backpack"] = _recoil_entry(pack, Vector3.DOWN, null)
+
+func _process(delta: float) -> void:
+	_update_recoil(delta)
 
 func _physics_process(delta: float) -> void:
 	_primary_cd -= delta
+	_salvo_cd = maxf(_salvo_cd - delta, 0.0)
+	_purge_cd = maxf(_purge_cd - delta, 0.0)
+	_tick_salvo(delta)
 	if _secondary_cd > 0.0:
 		_secondary_cd -= delta
 		secondary_changed.emit(1.0 - clampf(_secondary_cd / (secondary_cooldown * secondary_cooldown_mult), 0.0, 1.0))
@@ -109,8 +182,10 @@ func _physics_process(delta: float) -> void:
 		return
 	if _mecha.input.pressed(InputSetup.FIRE_PRIMARY) and _primary_cd <= 0.0 and not overheated:
 		_fire_primary()
-	if _mecha.input.pressed(InputSetup.FIRE_SECONDARY) and _secondary_cd <= 0.0:
+	if _mecha.input.pressed(InputSetup.FIRE_SECONDARY) and _secondary_cd <= 0.0 and not overheated:
 		_fire_secondary()
+	if _mecha.input.just_pressed(InputSetup.SALVO) and not (salvo_blocked.is_valid() and salvo_blocked.call()):
+		use_salvo()
 
 func _can_fire() -> bool:
 	return not BLOCKING_STATES.has(_mecha.state_machine.current_name())
@@ -123,6 +198,7 @@ func _cool(delta: float) -> void:
 	if overheated and heat <= overheat_recover_at:
 		overheated = false
 	heat_changed.emit(heat, overheated)
+	_update_heat_zone()
 
 # =====================================================================
 # Apuntado
@@ -215,15 +291,14 @@ func _fire_primary() -> void:
 	Projectile.fire(_mecha, muzzle, dir, primary_speed, {
 		"damage": primary_damage * primary_damage_mult * _gun_affinity(), "knockback": primary_knockback, "mask": CollisionLayers.PLAYER_PROJECTILE_MASK,
 		"color": primary_color, "size": 0.28, "length": 5.0, "lifetime": max_range / primary_speed})
-	_since_shot = 0.0
-	heat = minf(heat + primary_heat_per_shot * heat_mult, 100.0)
-	if heat >= 100.0:
-		overheated = true
-	heat_changed.emit(heat, overheated)
+	add_heat(primary_heat_per_shot)
 	FX.muzzle_flash(muzzle, dir, primary_color, false)
 	_mecha.play_sfx(&"SFX_FirePrimary", 0.08, -4.0)
 	if not _mecha.is_vehicle():
 		_mecha.camera_rig.impulse(Vector3(0.0, 0.0, 0.07))  # micro-retroceso de la ráfaga
+		kick_recoil(&"Muzzle_Primary", "primary")
+	else:
+		kick_recoil(&"JetMuzzle_L" if _alternate else &"JetMuzzle_R", "vehicle")
 	_mecha.notify_fire(false)
 	fired.emit(false)
 
@@ -236,6 +311,11 @@ func _fire_secondary() -> void:
 		"mask": CollisionLayers.PLAYER_PROJECTILE_MASK, "color": secondary_color, "size": 0.7, "length": 3.5,
 		"lifetime": max_range / secondary_speed})
 	FX.muzzle_flash(muzzle, dir, secondary_color, true)
+	add_heat(secondary_heat)
+	if _mecha.is_vehicle():
+		kick_recoil(&"JetMuzzle_L" if _alternate else &"JetMuzzle_R", "secondary")
+	else:
+		kick_recoil(&"Muzzle_Secondary", "secondary")
 	_fire_missiles()
 	_mecha.play_sfx(&"SFX_FireHeavy", 0.05)
 	_mecha.notify_fire(true)
@@ -261,10 +341,236 @@ func _fire_missiles() -> void:
 			"mask": CollisionLayers.PLAYER_PROJECTILE_MASK, "color": Color(1.0, 0.7, 0.3), "size": 0.35, "length": 2.0,
 			"lifetime": 3.5, "homing": homing, "turn_rate": 6.0})
 	# Los misiles añaden calor: la ráfaga y la mochila comparten disipador.
-	heat = minf(heat + 4.0 * missile_count * heat_mult, 100.0)
-	if heat >= 100.0:
+	add_heat(4.0 * missile_count)
+
+# =====================================================================
+# Temperatura única
+# =====================================================================
+## Suma calor a la Temperatura (aplica heat_mult de las piezas). Público: el Quick
+## Boost y cualquier fuente futura lo usan.
+func add_heat(amount: float) -> void:
+	if amount <= 0.0:
+		return
+	_since_shot = 0.0
+	heat = minf(heat + amount * heat_mult, 100.0)
+	if heat >= 100.0 and not overheated:
 		overheated = true
+		_mecha.play_sfx(&"SFX_ImpactMetal", 0.05, -4.0, 0.6)
 	heat_changed.emit(heat, overheated)
+	_update_heat_zone()
+
+## 0 = normal · 1 = zona de purga · 2 = sobrecalentado.
+func heat_zone() -> int:
+	return 2 if overheated else (1 if heat >= purge_threshold else 0)
+
+func _update_heat_zone() -> void:
+	var z: int = heat_zone()
+	if z != _heat_zone:
+		_heat_zone = z
+		heat_zone_changed.emit(z)
+
+func can_purge() -> bool:
+	return heat >= purge_threshold and _purge_cd <= 0.0 and _mecha.alive
+
+func salvo_ready_ratio() -> float:
+	return 1.0 - clampf(_salvo_cd / maxf(salvo_cooldown, 0.01), 0.0, 1.0)
+
+## Texto del botón/fila: qué hará la tecla AHORA.
+func salvo_label() -> String:
+	return "PURGA" if can_purge() else "SALVA"
+
+# =====================================================================
+# Salva aérea y purga térmica
+# =====================================================================
+## Tecla de salva: purga si hay calor de sobra; si no, lanza la salva.
+## Devuelve "purge", "salvo" o "" si no hizo nada.
+func use_salvo() -> String:
+	if not _mecha.alive:
+		return ""
+	if can_purge():
+		thermal_purge()
+		return "purge"
+	if overheated or _salvo_cd > 0.0 or _salvo_left > 0:
+		return ""
+	_salvo_cd = salvo_cooldown
+	_salvo_left = salvo_count
+	_salvo_t = 0.0
+	_salvo_target = target if is_instance_valid(target) else _make_zone_marker()
+	add_heat(salvo_heat)
+	kick_recoil(&"Backpack", "salvo")
+	_mecha.play_sfx(&"SFX_FireHeavy", 0.06, -3.0, 1.25)
+	_mecha.camera_rig.add_trauma(0.15)
+	salvo_fired.emit(salvo_count)
+	return "salvo"
+
+## Punto de convergencia sin blanco: sobre el punto de mira, acotado en distancia.
+func _make_zone_marker() -> Node3D:
+	if _salvo_zone == null or not is_instance_valid(_salvo_zone):
+		_salvo_zone = Node3D.new()
+		_salvo_zone.name = "SalvoZone"
+		FX._root().add_child(_salvo_zone)
+	var origin: Vector3 = _mecha.global_position
+	var to: Vector3 = aim_point - origin
+	to.y = 0.0
+	var fwd: Vector3 = to.normalized() if to.length() > 1.0 else _mecha.get_camera_forward()
+	var d: float = clampf(to.length(), salvo_zone_min, salvo_zone_max)
+	_salvo_zone.global_position = Vector3(origin.x, 0.0, origin.z) + fwd * d + Vector3.UP * 2.0
+	return _salvo_zone
+
+func _tick_salvo(delta: float) -> void:
+	if _salvo_left <= 0:
+		return
+	_salvo_t -= delta
+	while _salvo_left > 0 and _salvo_t <= 0.0:
+		_salvo_t += salvo_interval
+		_launch_salvo_missile(salvo_count - _salvo_left)
+		_salvo_left -= 1
+
+## Un misil: sale hacia arriba y abierto en abanico, cae en parábola y gira hacia el
+## punto común (homing con giro creciente = convergencia). Pool de proyectiles y FX.
+func _launch_salvo_missile(i: int) -> void:
+	var h: float = _mecha.chassis.height if _mecha.chassis else 8.0
+	var fwd: Vector3 = _mecha.get_camera_forward()
+	var right: Vector3 = fwd.cross(Vector3.UP).normalized()
+	var side: float = (float(i % 2) * 2.0 - 1.0) * (0.35 + 0.12 * float(i / 2))
+	var origin: Vector3 = _mecha.global_position + Vector3.UP * h * 0.95 + right * side * 1.2 - fwd * 0.6
+	var dir: Vector3 = (Vector3.UP * 1.0 + fwd * 0.45 + right * side * 0.9).normalized()
+	var aim: Node3D = _salvo_target if is_instance_valid(_salvo_target) else _make_zone_marker()
+	Projectile.fire(_mecha, origin, dir, 58.0, {
+		"damage": salvo_damage * secondary_damage_mult * _gun_affinity(), "knockback": 10.0, "splash_radius": salvo_splash,
+		"heavy": i == salvo_count - 1, "mask": CollisionLayers.PLAYER_PROJECTILE_MASK, "color": Color(1.0, 0.62, 0.25),
+		"size": 0.4, "length": 2.4, "lifetime": 4.0, "gravity": 14.0, "homing": aim, "turn_rate": 3.2 + 0.25 * float(i)})
+	FX.muzzle_flash(origin, dir, Color(1.0, 0.7, 0.35), false)
+
+## Purga térmica: onda de calor alrededor. Daño y ruptura escalan con el calor
+## liberado; la Temperatura vuelve a 0 y se sale del sobrecalentamiento.
+func thermal_purge() -> int:
+	var released: float = heat
+	var k: float = clampf(released / 100.0, 0.3, 1.0)
+	var center: Vector3 = _mecha.global_position
+	var hits: int = 0
+	for e: Node3D in EnemyRegistry.near(get_tree(), center, purge_radius).duplicate():
+		if not is_instance_valid(e) or not e.has_method(&"take_damage"):
+			continue
+		var to: Vector3 = e.global_position - center
+		to.y = 0.0
+		if to.length() > purge_radius:
+			continue
+		var falloff: float = 1.0 - 0.5 * clampf(to.length() / purge_radius, 0.0, 1.0)
+		var dmg: float = purge_damage * k * falloff
+		var push: Vector3 = (to.normalized() if to.length() > 0.1 else -_mecha.global_basis.z) * 22.0 * k + Vector3.UP * 9.0
+		var hp: Vector3 = e.call(&"get_aim_point") if e.has_method(&"get_aim_point") else e.global_position
+		if e is Zombie:
+			(e as Zombie).take_damage(dmg, hp, push, true, center, 2.2, dmg * 1.1)
+		else:
+			e.call(&"take_damage", dmg, hp, push, true, center, 2.2)
+		hits += 1
+	heat = 0.0
+	overheated = false
+	_purge_cd = purge_cooldown
+	heat_changed.emit(heat, overheated)
+	_update_heat_zone()
+	FX.shockwave(center + Vector3.UP * 0.5, purge_radius, Color(1.0, 0.55, 0.2))
+	FX.shockwave(center + Vector3.UP * 3.0, purge_radius * 0.6, Color(1.0, 0.85, 0.5))
+	FX.charge_flash(center + Vector3.UP * 4.0, Color(1.0, 0.5, 0.15), 2)
+	FX.dust(center, 1.6)
+	GameFeelManager.hit_stop(0.06 if hits > 0 else 0.0)
+	_mecha.camera_rig.add_trauma(0.35 * k)
+	_mecha.play_sfx(&"SFX_Explosion", 0.05, -3.0, 1.2)
+	purged.emit(released, hits)
+	return hits
+
+# =====================================================================
+# Retroceso físico de las armas
+# =====================================================================
+func _recoil_entry(node: Node3D, axis: Vector3, barrel: Node3D) -> Dictionary:
+	return {"node": node, "base": node.transform, "axis": axis.normalized(), "barrel": barrel,
+		"barrel_base": barrel.position if barrel != null else Vector3.ZERO,
+		"off": 0.0, "vel": 0.0, "rot": 0.0, "rot_vel": 0.0, "k": 600.0, "c": 28.0, "bk": 0.0}
+
+## El soporte es el padre de la boca; el eje del cañón va del soporte a la boca.
+func _register_recoil(muzzle_name: StringName, muzzle: Node3D) -> void:
+	var mount := muzzle.get_parent() as Node3D
+	if mount == null or mount == _mecha.get_node("Visual"):
+		return
+	var axis: Vector3 = muzzle.position if muzzle.position.length() > 0.01 else Vector3.FORWARD
+	var barrel: Node3D = null
+	for bn: String in BARREL_NAMES:
+		barrel = mount.get_node_or_null(bn) as Node3D
+		if barrel != null:
+			break
+	_recoil[muzzle_name] = _recoil_entry(mount, axis, barrel)
+
+## Patada de retroceso con un perfil de RECOIL. Público para pruebas y habilidades.
+func kick_recoil(slot: StringName, profile: String) -> void:
+	if not _recoil.has(slot) or not RECOIL.has(profile):
+		return
+	var r: Dictionary = _recoil[slot]
+	if not is_instance_valid(r.node):
+		return
+	var p: Dictionary = RECOIL[profile]
+	r.k = float(p.k)
+	r.c = float(p.c)
+	r.bk = float(p.barrel) / maxf(float(p.dist), 0.01)
+	# Velocidad inicial tal que el pico ≈ dist (resorte casi crítico: v0 ≈ dist·√k·e).
+	r.vel = maxf(float(r.vel), 0.0) + float(p.dist) * sqrt(float(p.k)) * 1.6
+	r.rot_vel = float(r.rot_vel) + deg_to_rad(float(p.rot)) * sqrt(float(p.k)) * 1.6
+
+## Resorte amortiguado por soporte, en sub-pasos de 1/240 s (estable a 15 FPS).
+func _update_recoil(delta: float) -> void:
+	var dt: float = minf(delta / maxf(Engine.time_scale, 0.001), 0.1)
+	for slot: StringName in _recoil:
+		var r: Dictionary = _recoil[slot]
+		var node := r.node as Node3D
+		if not is_instance_valid(node):
+			continue
+		if absf(float(r.off)) < 0.0005 and absf(float(r.vel)) < 0.001 and absf(float(r.rot)) < 0.0005 and absf(float(r.rot_vel)) < 0.001:
+			continue
+		var remaining: float = dt
+		var off: float = r.off
+		var vel: float = r.vel
+		var rot: float = r.rot
+		var rv: float = r.rot_vel
+		var k: float = r.k
+		var c: float = r.c
+		while remaining > 0.0:
+			var h: float = minf(remaining, 1.0 / 240.0)
+			vel += (-off * k - vel * c) * h
+			off += vel * h
+			rv += (-rot * k - rv * c) * h
+			rot += rv * h
+			remaining -= h
+		off = clampf(off, -0.4, 1.4)
+		r.off = off
+		r.vel = vel
+		r.rot = rot
+		r.rot_vel = rv
+		var base: Transform3D = r.base
+		var axis: Vector3 = r.axis
+		# Atrás en el eje del cañón (hacia el codo) + cabeceo sobre X local.
+		var t := Transform3D(base.basis * Basis(Vector3.RIGHT, -rot), base.origin - base.basis * (axis * off))
+		node.transform = t
+		var barrel := r.barrel as Node3D
+		if barrel != null and is_instance_valid(barrel):
+			barrel.position = (r.barrel_base as Vector3) - axis * off * float(r.bk)
+
+func _reset_recoil() -> void:
+	for slot: StringName in _recoil:
+		var r: Dictionary = _recoil[slot]
+		if is_instance_valid(r.node):
+			(r.node as Node3D).transform = r.base
+		if r.barrel != null and is_instance_valid(r.barrel):
+			(r.barrel as Node3D).position = r.barrel_base
+
+## Desplazamiento actual del soporte (m) y su cabeceo (rad). Para pruebas y HUD.
+func recoil_offset(slot: StringName) -> float:
+	return float(_recoil[slot].off) if _recoil.has(slot) else 0.0
+
+func recoil_pitch(slot: StringName) -> float:
+	return float(_recoil[slot].rot) if _recoil.has(slot) else 0.0
+
+func recoil_peak_distance(profile: String) -> float:
+	return float(RECOIL[profile].dist) if RECOIL.has(profile) else 0.0
 
 func _gun_affinity() -> float:
 	return _mecha.chassis.gun_affinity if _mecha.chassis != null else 1.0

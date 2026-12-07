@@ -9,6 +9,9 @@ var _duration: float = 0.3
 var _hang_air: bool = false
 
 func enter(_data: Dictionary) -> void:
+	# Embestida: se decide con la velocidad ANTES del dash (no con la del propio boost).
+	var ab := mecha.get_node_or_null("VehicleAbility") as VehicleAbility
+	var ram: bool = ab != null and ab.ram_dash_ready()
 	var jet: bool = mecha.is_flying_form()
 	var vehicle: bool = mecha.is_vehicle()
 	var distance: float = mecha.boost_distance * (mecha.boost_jet_distance_multiplier if (jet or vehicle) else 1.0)
@@ -23,7 +26,11 @@ func enter(_data: Dictionary) -> void:
 		_dir = mecha.get_camera_forward()
 	_dir = _dir.normalized()
 	_hang_air = not mecha.is_on_floor()
-	mecha.spend_energy(mecha.boost_energy_cost)
+	mecha.spend_energy(mecha.boost_cost())
+	# Temperatura única: el boost también calienta (decidir boost/salva/purga).
+	var w := mecha.get_node_or_null("WeaponSystem") as WeaponSystem
+	if w != null:
+		w.add_heat(w.boost_heat)
 	# Esquiva relámpago (SR-5): ventana de invulnerabilidad al iniciar el boost.
 	if mecha.boost_iframes > 0.0:
 		mecha.invulnerable_time = maxf(mecha.invulnerable_time, mecha.boost_iframes)
@@ -33,6 +40,9 @@ func enter(_data: Dictionary) -> void:
 	mecha.camera_rig.fov_kick(7.0)
 	mecha.camera_rig.add_trauma(0.18)
 	FX.boost_burst(mecha, _dir)
+	# Vehículo a alta velocidad: el boost se convierte en EMBESTIDA CON ESTELA.
+	if ram:
+		ab.start_ram_dash(_dir)
 
 func physics_update(delta: float) -> void:
 	var speed: float = _v0 * exp(-mecha.boost_decay * time_in_state)

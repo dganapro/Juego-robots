@@ -9,37 +9,37 @@
 [ext_resource type="Script" path="res://scripts/ui/TouchControls.gd" id="7_mwfav"]
 [ext_resource type="Script" path="res://scripts/ui/PauseMenu.gd" id="8_3p2gp"]
 
-[node name="Main" type="Node3D" unique_id=918404113]
+[node name="Main" type="Node3D" unique_id=1185940832]
 
-[node name="Arena" parent="." unique_id=1618100727 instance=ExtResource("1_jlsqs")]
+[node name="Arena" parent="." unique_id=967520340 instance=ExtResource("1_jlsqs")]
 
-[node name="GV3" parent="." unique_id=323420862 instance=ExtResource("2_q8u5g")]
+[node name="GV3" parent="." unique_id=1558132404 instance=ExtResource("2_q8u5g")]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 80)
 
-[node name="Enemies" type="Node3D" parent="." unique_id=1184274244]
+[node name="Enemies" type="Node3D" parent="." unique_id=334561233]
 
-[node name="Enemy_Static" parent="Enemies" unique_id=1673114631 instance=ExtResource("3_lhr70")]
+[node name="Enemy_Static" parent="Enemies" unique_id=1745357557 instance=ExtResource("3_lhr70")]
 transform = Transform3D(-1, 0, -8.742278e-08, 0, 1, 0, 8.742278e-08, 0, -1, 0, 0, 10)
 
-[node name="Enemy_Patrol" parent="Enemies" unique_id=1185506274 instance=ExtResource("3_lhr70")]
+[node name="Enemy_Patrol" parent="Enemies" unique_id=43050626 instance=ExtResource("3_lhr70")]
 transform = Transform3D(-1, 0, -8.742278e-08, 0, 1, 0, 8.742278e-08, 0, -1, -45, 0, -45)
 variant = 1
 patrol_points_path = NodePath("../../Arena/Spawns/PatrolPoints")
 
-[node name="Enemy_Shooter" parent="Enemies" unique_id=1817301105 instance=ExtResource("3_lhr70")]
+[node name="Enemy_Shooter" parent="Enemies" unique_id=290954539 instance=ExtResource("3_lhr70")]
 transform = Transform3D(-1, 0, -8.742278e-08, 0, 1, 0, 8.742278e-08, 0, -1, 62, 22, -42)
 variant = 2
 
-[node name="WaveDirector" type="Node3D" parent="." unique_id=1857116306]
+[node name="WaveDirector" type="Node3D" parent="." unique_id=1482366635]
 script = ExtResource("4_wp0k4")
 
-[node name="MatchStats" type="Node" parent="." unique_id=814878361]
+[node name="MatchStats" type="Node" parent="." unique_id=1739955609]
 script = ExtResource("5_bjd11")
 
-[node name="HUD" parent="." unique_id=2108782109 instance=ExtResource("6_qmy6f")]
+[node name="HUD" parent="." unique_id=2048247140 instance=ExtResource("6_qmy6f")]
 
-[node name="TouchControls" type="CanvasLayer" parent="." unique_id=742244269]
+[node name="TouchControls" type="CanvasLayer" parent="." unique_id=631324444]
 script = ExtResource("7_mwfav")
 
-[node name="PauseMenu" type="CanvasLayer" parent="." unique_id=270791190]
+[node name="PauseMenu" type="CanvasLayer" parent="." unique_id=1328743357]
 script = ExtResource("8_3p2gp")

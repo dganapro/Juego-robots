@@ -44,6 +44,24 @@ static func _root() -> Node:
 	var tree := Engine.get_main_loop() as SceneTree
 	return tree.current_scene if tree.current_scene != null else tree.root
 
+# --- Cintas de estela (pool en FXRibbons) ---
+## Alimenta la cinta (owner, slot) con un punto. flat = rastro tumbado en el suelo.
+static func ribbon_feed(owner: Object, slot: int, pos: Vector3, width: float, color: Color, flat: bool = false) -> void:
+	FXRibbons.instance().feed(owner, slot, pos, width, color, flat)
+
+## Suelta las cintas del dueño (se desvanecen y vuelven al pool).
+static func ribbon_release(owner: Object) -> void:
+	var root: Node = _root()
+	var n := root.get_node_or_null("FXRibbons") as FXRibbons
+	if n != null:
+		n.release(owner)
+
+## Corta todas las cintas (reinicio de oleada).
+static func ribbon_clear_all() -> void:
+	var n := _root().get_node_or_null("FXRibbons") as FXRibbons
+	if n != null:
+		n.clear_all()
+
 ## Llamar al arrancar en web/móvil: sin luces de destello y menos partículas.
 static func set_low_quality(low: bool) -> void:
 	lights_enabled = not low

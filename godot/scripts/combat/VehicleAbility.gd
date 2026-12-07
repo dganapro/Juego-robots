@@ -11,9 +11,15 @@ extends Node3D
 ##                           explosión en área al terminar.
 ## Los estados de vehículo consultan overrides_movement() para no pisar el movimiento
 ## de las habilidades que lo controlan (esquiva y derrape).
+## Etapa 3 · EMBESTIDA CON ESTELA (todas las formas vehículo): Quick Boost en vehículo
+## a ≥ 55 % de la velocidad punta = embestida que barre y LANZA a los enemigos del
+## frente, con estela ancha (pool de cintas de FX). No usa la habilidad R ni su recarga.
 
 signal changed(ready_ratio: float)
 signal used(kind: ChassisData.VehicleSpecial)
+## Embestida con estela: empezó (true) / impactó a n enemigos.
+signal ram_dash_started
+signal ram_dash_hit(count: int)
 
 @export var cooldown_mult: float = 1.0
 
@@ -43,6 +49,17 @@ const RAIL_RANGE: float = 220.0
 const METEOR_TIME: float = 0.5
 const METEOR_SPEED: float = 110.0
 const METEOR_BLAST: float = 14.0
+## Embestida con estela (Quick Boost en vehículo a alta velocidad).
+const RAM_DASH_TIME: float = 0.4
+const RAM_DASH_MIN_SPEED_RATIO: float = 0.55
+const RAM_DASH_DAMAGE_MULT: float = 1.8
+
+## > 0 mientras dura la embestida con estela.
+var ram_t: float = 0.0
+## Enemigos alcanzados en la última embestida (pruebas y HUD).
+var ram_last_hits: int = 0
+var _ram_hit: Dictionary = {}
+var _ram_dir: Vector3 = Vector3.FORWARD
 
 func _ready() -> void:
 	_mecha = get_parent() as MechaController
@@ -114,7 +131,75 @@ func activate() -> bool:
 	used.emit(kind)
 	return true
 
+## Velocidad punta de la forma vehículo actual.
+func vehicle_top_speed() -> float:
+	return _mecha.flight_speed if _mecha.vehicle_flies() else _mecha.vehicle_speed
+
+## ¿El Quick Boost de ahora sería una embestida? (vehículo y ≥ 55 % de la punta).
+func ram_dash_ready() -> bool:
+	return _mecha.alive and _mecha.is_vehicle() and _mecha.horizontal_speed() >= vehicle_top_speed() * RAM_DASH_MIN_SPEED_RATIO
+
+func is_ram_dashing() -> bool:
+	return ram_t > 0.0
+
+## La llama QuickBoost.enter() si ram_dash_ready(). dir = dirección del dash.
+func start_ram_dash(dir: Vector3) -> void:
+	ram_t = RAM_DASH_TIME
+	ram_last_hits = 0
+	_ram_hit.clear()
+	_ram_dir = Vector3(dir.x, 0.0 if not _mecha.vehicle_flies() else dir.y, dir.z).normalized()
+	_mecha.invulnerable_time = maxf(_mecha.invulnerable_time, 0.18)
+	var front: Vector3 = _mecha.global_position + Vector3.UP * 2.0 + _ram_dir * 6.0
+	FX.shockwave(front, 6.0, _mecha.chassis.color_flame if _mecha.chassis else Color(1.0, 0.6, 0.3))
+	FX.boost_burst(_mecha, _ram_dir)
+	_mecha.camera_rig.fov_kick(6.0)
+	_mecha.camera_rig.add_trauma(0.2)
+	_mecha.play_sfx(&"SFX_QuickBoost", 0.05, 2.0, 0.8)
+	ram_dash_started.emit()
+
+## Barrido frontal mientras dura: daña una vez a cada enemigo y lo lanza.
+func _ram_dash_tick(delta: float) -> void:
+	ram_t -= delta
+	var r: float = (_mecha.chassis.radius * 2.2 if _mecha.chassis else 4.0) + 2.0
+	_sphere.radius = r
+	_query.shape = _sphere
+	_query.transform = Transform3D(Basis.IDENTITY, _mecha.global_position + Vector3.UP * 2.0 + _ram_dir * r * 0.7)
+	_query.exclude = [_mecha.get_rid()]
+	var n: int = 0
+	var dmg: float = _mecha.ram_damage * RAM_DASH_DAMAGE_MULT * sqrt(_mecha.mass)
+	for res: Dictionary in get_world_3d().direct_space_state.intersect_shape(_query, 24):
+		var body := res.collider as Node3D
+		if body == null or not body.has_method(&"take_damage") or _ram_hit.has(body.get_instance_id()):
+			continue
+		_ram_hit[body.get_instance_id()] = true
+		var flat := Vector3(_ram_dir.x, 0.0, _ram_dir.z).normalized()
+		var to: Vector3 = body.global_position - _mecha.global_position
+		to.y = 0.0
+		var side: Vector3 = to - flat * to.dot(flat)
+		# Lanza hacia delante y un poco hacia fuera (barrido), alto para malabares.
+		var push: Vector3 = flat * 20.0 + side.normalized() * 6.0 + Vector3.UP * 15.0
+		var hp: Vector3 = body.call(&"get_aim_point") if body.has_method(&"get_aim_point") else body.global_position
+		if body is Zombie:
+			(body as Zombie).take_damage(dmg, hp, push, true, _mecha.global_position, 2.5, dmg * 1.2)
+			FX.gore(hp, flat, true)
+		else:
+			body.call(&"take_damage", dmg, hp, push, true, _mecha.global_position, 2.5)
+		FX.slash_impact(hp, flat, _mecha.chassis.color_glow if _mecha.chassis else Color.WHITE, true)
+		_mecha.add_burst(2.0)
+		n += 1
+	if n > 0:
+		if ram_last_hits == 0:
+			GameFeelManager.hit_stop(0.05)
+		ram_last_hits += n
+		_mecha.camera_rig.add_trauma(0.15)
+		_mecha.play_sfx(&"SFX_ImpactMetal", 0.08, 0.0, 0.75)
+		ram_dash_hit.emit(n)
+	if ram_t <= 0.0 or not _mecha.is_vehicle():
+		ram_t = 0.0
+
 func _physics_process(delta: float) -> void:
+	if ram_t > 0.0:
+		_ram_dash_tick(delta)
 	if cooldown > 0.0:
 		cooldown = maxf(cooldown - delta, 0.0)
 		changed.emit(ready_ratio())

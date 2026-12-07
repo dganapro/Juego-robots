@@ -69,6 +69,12 @@ func _run() -> void:
 	await _test_camera_wall()
 	await _test_trail_arc()
 	await _test_combat_readability()
+	# --- Etapa 3: armas con retroceso, salva/temperatura y vehículo ---
+	await _test_weapon_recoil()
+	await _test_salvo()
+	await _test_heat_purge()
+	await _test_vehicle_trails()
+	await _test_ram_dash()
 	await _test_stress()
 	await _test_touch_controls()
 
@@ -1533,3 +1539,234 @@ func _test_combat_readability() -> void:
 	_check("Lectura: aviso de ruptura en el zombi, HUD atenuado en combo, botones táctiles sin solapes, bordes de cobertura (MultiMesh) y toberas limpias en reposo",
 		warned and dim_ok and calm_ok and overlaps.is_empty() and emph_ok and arena_ok and flames_hidden,
 		"aviso %s · HUD %s/%s · solapes %s · jerarquía %s · arena %s · llamas ocultas %s" % [warned, dim_ok, calm_ok, overlaps, emph_ok, arena_ok, flames_hidden])
+
+# =====================================================================
+# Etapa 3 · Armas con retroceso, salva aérea + Temperatura, vehículo
+# =====================================================================
+func _weapons() -> WeaponSystem:
+	return gv3.get_node("WeaponSystem") as WeaponSystem
+
+func _test_weapon_recoil() -> void:
+	await _reset_gv3(Vector3(-80.0, 0.0, 95.0))
+	var w := _weapons()
+	w.heat = 0.0
+	w.overheated = false
+	var mount := w._recoil[&"Muzzle_Primary"].node as Node3D
+	var base: Transform3D = w._recoil[&"Muzzle_Primary"].base
+	# Ráfaga: patada corta
+	var peak_p: float = 0.0
+	Input.action_press(IN.FIRE_PRIMARY)
+	for k: int in 12:
+		await _frames(1)
+		peak_p = maxf(peak_p, w.recoil_offset(&"Muzzle_Primary"))
+	Input.action_release(IN.FIRE_PRIMARY)
+	await _seconds(0.8)
+	var settled_p: float = absf(w.recoil_offset(&"Muzzle_Primary"))
+	var back_home: bool = mount.transform.origin.distance_to(base.origin) < 0.02
+	# Cañón: patada larga y cabeceo
+	var peak_s: float = 0.0
+	var pitch_s: float = 0.0
+	w._secondary_cd = 0.0
+	await _tap(IN.FIRE_SECONDARY)
+	for k: int in 20:
+		await _frames(1)
+		peak_s = maxf(peak_s, w.recoil_offset(&"Muzzle_Secondary"))
+		pitch_s = maxf(pitch_s, absf(w.recoil_pitch(&"Muzzle_Secondary")))
+	await _seconds(1.2)
+	var settled_s: float = absf(w.recoil_offset(&"Muzzle_Secondary"))
+	# Vehículo: bocas dobles alternan
+	await _tap(IN.TRANSFORM)
+	await _seconds(gv3.transform_duration + 0.2)
+	w.heat = 0.0
+	w.overheated = false
+	var got_l: bool = false
+	var got_r: bool = false
+	Input.action_press(IN.FIRE_PRIMARY)
+	for k: int in 30:
+		await _frames(1)
+		got_l = got_l or w.recoil_offset(&"JetMuzzle_L") > 0.03
+		got_r = got_r or w.recoil_offset(&"JetMuzzle_R") > 0.03
+	Input.action_release(IN.FIRE_PRIMARY)
+	await _tap(IN.TRANSFORM)
+	await _seconds(gv3.transform_duration + 0.3)
+	w.heat = 0.0
+	w.overheated = false
+	_check("Armas: retroceso físico (ráfaga corta, cañón largo con cabeceo), vuelve a su base amortiguado y las bocas dobles del vehículo alternan",
+		peak_p > 0.05 and peak_s > peak_p * 1.5 and pitch_s > deg_to_rad(3.0) and settled_p < 0.01 and settled_s < 0.02 and back_home and got_l and got_r,
+		"ráfaga %.2f m · cañón %.2f m / %.1f° · reposo %.3f/%.3f · base %s · vehículo L %s R %s" % [
+			peak_p, peak_s, rad_to_deg(pitch_s), settled_p, settled_s, back_home, got_l, got_r])
+
+func _test_salvo() -> void:
+	await _reset_gv3(Vector3(-80.0, 0.0, 95.0))
+	var w := _weapons()
+	w.heat = 0.0
+	w.overheated = false
+	w._salvo_cd = 0.0
+	var e := _activate("Enemy_Static", Vector3(-80.0, 0.0, 50.0))
+	e.max_health = 9000.0
+	e.health = 9000.0
+	await _frames(3)
+	w._set_target(e, true)
+	var fired: Array[int] = []
+	var cb := func(n: int) -> void: fired.append(n)
+	w.salvo_fired.connect(cb)
+	await _tap(IN.SALVO)
+	await _frames(3)
+	var heat_after: float = w.heat
+	await _tap(IN.SALVO)          # en recarga: no lanza otra
+	await _seconds(3.0)
+	var dmg: float = 9000.0 - e.health
+	# Sin blanco: converge en una zona frente al mecha
+	w._set_target(null, false)
+	w._salvo_cd = 0.0
+	w.heat = 0.0
+	var res: String = w.use_salvo()
+	var zone: Node3D = w._salvo_target
+	var zd: float = Vector2(zone.global_position.x - gv3.global_position.x, zone.global_position.z - gv3.global_position.z).length() if is_instance_valid(zone) else -1.0
+	await _seconds(2.5)
+	w.salvo_fired.disconnect(cb)
+	_park(e)
+	w.heat = 0.0
+	w.overheated = false
+	_check("Salva aérea: 8 misiles en parábola convergen en el blanco (daño), suben la Temperatura, respetan la recarga y sin blanco convergen frente al mecha",
+		fired.size() == 2 and fired[0] == w.salvo_count and dmg >= w.salvo_damage * 4.0 and heat_after >= w.salvo_heat * 0.9 \
+			and res == "salvo" and zd >= w.salvo_zone_min - 0.5 and zd <= w.salvo_zone_max + 0.5,
+		"salvas %s · daño %.0f · temperatura %.0f · sin blanco: %s a %.0f m" % [fired, dmg, heat_after, res, zd])
+
+func _test_heat_purge() -> void:
+	await _reset_gv3(Vector3(-80.0, 0.0, 95.0))
+	var w := _weapons()
+	w.heat = 0.0
+	w.overheated = false
+	await _tap(IN.QUICK_BOOST)
+	await _frames(2)
+	var boost_heat_ok: bool = w.heat >= w.boost_heat * 0.8
+	await _seconds(0.6)
+	# Sobrecalentar: armas y salva bloqueadas, boost más caro
+	w.heat = 98.0
+	w.add_heat(5.0)
+	var zone2: bool = w.heat_zone() == 2 and w.overheated
+	var cost_up: bool = gv3.boost_cost() > gv3.boost_energy_cost
+	var shots: Array[bool] = []
+	var cbf := func(h: bool) -> void: shots.append(h)
+	w.fired.connect(cbf)
+	w._secondary_cd = 0.0
+	await _tap(IN.FIRE_SECONDARY)
+	await _frames(3)
+	w.fired.disconnect(cbf)
+	var hud := main.get_node("HUD") as HUD
+	await _frames(2)
+	var hud_ok: bool = hud._heat_label.text.contains("PURGA")
+	# Purga con zombis alrededor
+	var zs: Array[Zombie] = []
+	for i: int in 3:
+		var a: float = TAU * float(i) / 3.0
+		zs.append(await _spawn_zombie("brute", gv3.global_position + Vector3(cos(a), 0.0, sin(a)) * 7.0))
+	await _frames(2)
+	var hp0: float = 0.0
+	for z: Zombie in zs:
+		hp0 += z.health
+	var purges: Array = []
+	var cbp := func(h: float, n: int) -> void: purges.append([h, n])
+	w.purged.connect(cbp)
+	await _tap(IN.SALVO)
+	await _frames(3)
+	w.purged.disconnect(cbp)
+	var hp1: float = 0.0
+	for z: Zombie in zs:
+		hp1 += z.health if is_instance_valid(z) else 0.0
+	var after_heat: float = w.heat
+	var cleared: bool = not w.overheated and w.heat_zone() == 0
+	for z: Zombie in zs:
+		if is_instance_valid(z):
+			z.queue_free()
+	# Con calor medio la tecla lanza la salva, no la purga
+	await _seconds(1.1)
+	w.heat = 50.0
+	var label_mid: String = w.salvo_label()
+	w.heat = 80.0
+	var label_hot: String = w.salvo_label()
+	w.heat = 0.0
+	w.overheated = false
+	_check("Temperatura única: el boost calienta; a 100 bloquea armas y encarece el boost; la purga (≥ 75 %) daña alrededor y vacía el calor; HUD avisa PURGA",
+		boost_heat_ok and zone2 and cost_up and shots.is_empty() and hud_ok and purges.size() == 1 and int(purges[0][1]) >= 2 \
+			and hp1 < hp0 and after_heat == 0.0 and cleared and label_mid == "SALVA" and label_hot == "PURGA",
+		"boost %s · sobrecal. %s · coste %s · disparos bloqueados %s · HUD %s · purga %s · vida %.0f→%.0f · calor %.0f · etiquetas %s/%s" % [
+			boost_heat_ok, zone2, cost_up, shots.is_empty(), hud_ok, purges, hp0, hp1, after_heat, label_mid, label_hot])
+
+func _test_vehicle_trails() -> void:
+	await _reset_gv3(Vector3(-80.0, 0.0, 95.0))
+	var rib := FXRibbons.instance()
+	FX.ribbon_clear_all()
+	await _tap(IN.TRANSFORM)
+	await _seconds(gv3.transform_duration + 0.2)
+	Input.action_press(IN.MOVE_FORWARD)
+	Input.action_press(IN.JUMP_ASCEND)
+	await _seconds(1.6)
+	Input.action_release(IN.JUMP_ASCEND)
+	var owned: int = rib.owned_count(gv3)
+	var drawn: int = rib.active_count()
+	# Curva: girar la cámara obliga al caza a virar (inclinación dinámica)
+	var bank: float = 0.0
+	for k: int in 40:
+		gv3.camera_rig.yaw += 0.035
+		await _frames(1)
+		bank = maxf(bank, absf(gv3.vehicle_bank_deg()))
+	Input.action_release(IN.MOVE_FORWARD)
+	await _tap(IN.TRANSFORM)
+	await _seconds(gv3.transform_duration + 0.1)
+	var owned_after: int = rib.owned_count(gv3)
+	await _seconds(0.8)
+	var drawn_after: int = rib.active_count()
+	# clear_all corta todo al instante (reinicio de oleada)
+	FX.ribbon_feed(gv3, 0, gv3.global_position, 1.0, Color.WHITE)
+	FX.ribbon_feed(gv3, 0, gv3.global_position + Vector3.FORWARD * 3.0, 1.0, Color.WHITE)
+	await _frames(2)
+	FX.ribbon_clear_all()
+	await _frames(1)
+	var cleared: int = rib.active_count()
+	_check("Vehículo: estelas de propulsión con el pool de cintas, inclinación dinámica al virar y sin colas al volver a robot o reiniciar",
+		owned >= 2 and drawn >= 2 and bank > 12.0 and owned_after == 0 and drawn_after == 0 and cleared == 0 \
+			and rib.get_child_count() == FXRibbons.MAX_RIBBONS,
+		"cintas propias %d (dibujadas %d) · inclinación %.0f° · tras robot %d/%d · tras limpiar %d · pool %d" % [
+			owned, drawn, bank, owned_after, drawn_after, cleared, rib.get_child_count()])
+
+func _test_ram_dash() -> void:
+	await _reset_gv3(Vector3(-80.0, 0.0, 95.0))
+	var ab := gv3.get_node("VehicleAbility") as VehicleAbility
+	await _tap(IN.TRANSFORM)
+	await _seconds(gv3.transform_duration + 0.2)
+	# Lento: el boost NO es embestida
+	var starts: Array[int] = []
+	var cbs := func() -> void: starts.append(1)
+	ab.ram_dash_started.connect(cbs)
+	gv3.energy = gv3.max_energy
+	await _tap(IN.QUICK_BOOST)
+	await _seconds(0.6)
+	var slow_ram: int = starts.size()
+	# Rápido: embestida con enemigo delante a la altura del caza
+	Input.action_press(IN.MOVE_FORWARD)
+	await _seconds(1.4)
+	var e := _enemy("Enemy_Static")
+	var fwd: Vector3 = Vector3(gv3.velocity.x, 0.0, gv3.velocity.z).normalized()
+	e.process_mode = Node.PROCESS_MODE_INHERIT   # desactivado saldría del espacio físico
+	e.max_health = 9000.0
+	e.health = 9000.0
+	e.global_position = gv3.global_position + fwd * 14.0 + Vector3.DOWN * 2.0
+	e.velocity = Vector3.ZERO
+	e.reset_physics_interpolation()
+	gv3.energy = gv3.max_energy
+	var ready_fast: bool = ab.ram_dash_ready()
+	await _tap(IN.QUICK_BOOST)
+	await _seconds(0.5)
+	Input.action_release(IN.MOVE_FORWARD)
+	var fast_ram: int = starts.size() - slow_ram
+	var hits: int = ab.ram_last_hits
+	var dmg: float = 9000.0 - e.health
+	ab.ram_dash_started.disconnect(cbs)
+	_park(e)
+	await _tap(IN.TRANSFORM)
+	await _seconds(gv3.transform_duration + 0.3)
+	_check("Embestida con estela: Quick Boost en vehículo a alta velocidad barre y daña al frente (lento = boost normal); R intacta",
+		slow_ram == 0 and ready_fast and fast_ram == 1 and hits >= 1 and dmg > 0.0 and ab.kind != ChassisData.VehicleSpecial.NONE,
+		"lento %d · listo %s · embestidas %d · impactos %d · daño %.0f" % [slow_ram, ready_fast, fast_ram, hits, dmg])
