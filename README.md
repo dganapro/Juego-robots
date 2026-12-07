@@ -5,7 +5,7 @@ Pilotos: **GV-3 Gaviota · SR-5 Centella · TITÁN-V · TITÁN-01**. Todos los d
 
 ## Versión Godot 4 · modo Horda (v3.3)
 
-- **Jugar en el navegador o en el celular (pantalla completa, instalable):** `https://dganapro.github.io/juego-robots/horda/`
+- **Jugar en el navegador o en el celular (pantalla completa, instalable):** `https://dganapro.github.io/Juego-robots/horda/`
   (requiere GitHub Pages activado: *Settings → Pages → rama `main`, carpeta `/ (root)`*).
 - **Proyecto Godot** en [`godot/`](godot/): abrir `godot/project.godot` con Godot 4.7.
   Pruebas: `godot --headless --path godot res://tests/TestRunner.tscn` (30 de 30).
@@ -16,7 +16,7 @@ Pilotos: **GV-3 Gaviota · SR-5 Centella · TITÁN-V · TITÁN-01**. Todos los d
 
 - **Doble clic en `index.html`**: funciona directamente, no necesita servidor.
 - **En VS Code**: instala la extensión *Live Server*, clic derecho en `index.html` → *Open with Live Server*. La página se recarga sola cada vez que guardas.
-- **En internet**: GitHub → *Settings* → *Pages* → rama `main`, carpeta `/ (root)`. Queda en `https://dganapro.github.io/juego-robots/`.
+- **En internet**: GitHub → *Settings* → *Pages* → rama `main`, carpeta `/ (root)`. Queda en `https://dganapro.github.io/Juego-robots/`.
 
 ## Estructura
 
