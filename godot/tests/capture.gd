@@ -83,7 +83,7 @@ func _run() -> void:
 	await _shot("06_full_burst")
 	await _frames(120)
 	# 5) Forma vehículo de cada chasis
-	for id: String in ["gv3", "sr5", "titan_v", "titan01"]:
+	for id: String in ["gv3", "sr5", "titan_v", "titan01", "ignis01"]:
 		for z: Node in get_tree().get_nodes_in_group(&"enemies"):
 			if z is Zombie:
 				(z as Zombie).deactivate()
@@ -106,4 +106,16 @@ func _run() -> void:
 		await _shot("08_vehiculo_%s" % id)
 		Input.action_release(InputSetup.MOVE_FORWARD)
 		Input.action_release(InputSetup.MOVE_LEFT)
+	# 6) Menú de pausa: principal, ajustes y build
+	var pm := main.get_node("PauseMenu") as PauseMenu
+	pm.open()
+	await RenderingServer.frame_post_draw
+	await _shot("09_pausa")
+	pm._show_page("settings")
+	await RenderingServer.frame_post_draw
+	await _shot("10_ajustes")
+	pm._show_page("build")
+	await RenderingServer.frame_post_draw
+	await _shot("11_build")
+	pm.close()
 	get_tree().quit()

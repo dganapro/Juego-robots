@@ -10,8 +10,9 @@ extends Resource
 ##   pesado en el aire   → plunge    (picado con explosión al aterrizar)
 ##   mantener pesado     → charged   (nivel 1 a 0,45 s, nivel 2 a 1,0 s; ×daño y onda)
 
-enum Special { DRILL_DASH, STATIC_BURST, SLASH_WAVE, OVERLOAD_SPIN }
-enum Archetype { BEAM_SABER, TWIN_BLADES, GREATSWORD, HALBERD }
+enum Special { DRILL_DASH, STATIC_BURST, SLASH_WAVE, OVERLOAD_SPIN, ERUPTION }
+## FISTS: artes marciales (puños y patadas envueltos en llamas de energía, IGNIS-01).
+enum Archetype { BEAM_SABER, TWIN_BLADES, GREATSWORD, HALBERD, FISTS }
 
 @export var weapon_name: String = "Espada de energía"
 @export var archetype: Archetype = Archetype.BEAM_SABER

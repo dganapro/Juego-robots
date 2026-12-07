@@ -18,6 +18,8 @@ signal break_registered(world_position: Vector3, big: bool)
 ## Más cadena = más botín y más fragmentos de núcleo (bucle romper → botín → build).
 const BREAK_CHAIN_WINDOW: float = 6.0
 var break_chain: int = 0
+## Récord de cadena de la sesión (menú de pausa → Build).
+var best_break_chain: int = 0
 var _break_chain_until_ms: int = 0
 
 @export_group("Hit-stop")
@@ -101,6 +103,7 @@ func report_break(world_position: Vector3, big: bool) -> void:
 	var now: int = Time.get_ticks_msec()
 	break_chain = break_chain + 1 if now < _break_chain_until_ms else 1
 	_break_chain_until_ms = now + int(BREAK_CHAIN_WINDOW * 1000.0)
+	best_break_chain = maxi(best_break_chain, break_chain)
 	hit_stop(0.09 if big else 0.05)
 	add_trauma(0.35 if big else 0.18, world_position, true)
 	break_registered.emit(world_position, big)
@@ -108,3 +111,7 @@ func report_break(world_position: Vector3, big: bool) -> void:
 ## Cadena vigente (0 si la ventana expiró).
 func current_break_chain() -> int:
 	return break_chain if Time.get_ticks_msec() < _break_chain_until_ms else 0
+
+## Bonificación de botín de la cadena actual (misma fórmula que Zombie._drop_loot).
+func break_loot_bonus() -> float:
+	return 0.2 * maxf(current_break_chain() - 1, 0)

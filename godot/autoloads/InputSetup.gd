@@ -20,7 +20,8 @@ const TRANSFORM: StringName = &"transform"
 const FIRE_PRIMARY: StringName = &"fire_primary"
 const FIRE_SECONDARY: StringName = &"fire_secondary"
 const LOCK_ON: StringName = &"lock_on"
-const TOGGLE_MOUSE: StringName = &"toggle_mouse"    # liberar/capturar el mouse
+const TOGGLE_MOUSE: StringName = &"toggle_mouse"    # liberar/capturar el mouse (F2; Esc ahora pausa)
+const PAUSE: StringName = &"pause"                  # menú de pausa (Esc / Start / botón II táctil)
 const MELEE: StringName = &"melee"                  # espada: combo
 const SPECIAL: StringName = &"special"              # habilidad de firma del chasis
 const HEAVY: StringName = &"heavy"                  # golpe pesado (mantener = cargado)
@@ -31,6 +32,7 @@ const PICK_1: StringName = &"pick_1"                # elegir carta/chasis 1..4
 const PICK_2: StringName = &"pick_2"
 const PICK_3: StringName = &"pick_3"
 const PICK_4: StringName = &"pick_4"
+const PICK_5: StringName = &"pick_5"
 
 ## Mapa de joystick por acción para los jugadores con mando propio (cooperativo).
 ## MechaInput lo usa para leer SOLO el mando de cada jugador (Input.* mezcla todos).
@@ -45,7 +47,7 @@ const JOY_MAP: Dictionary = {
 	&"heavy": ["b", JOY_BUTTON_Y], &"burst": ["b", JOY_BUTTON_BACK],
 	&"fire_primary": ["a", JOY_AXIS_TRIGGER_RIGHT, 1.0], &"fire_secondary": ["a", JOY_AXIS_TRIGGER_LEFT, 1.0],
 	&"lock_on": ["b", JOY_BUTTON_RIGHT_STICK], &"melee": ["b", JOY_BUTTON_X],
-	&"special": ["b", JOY_BUTTON_RIGHT_SHOULDER], &"hangar": ["b", JOY_BUTTON_START],
+	&"special": ["b", JOY_BUTTON_RIGHT_SHOULDER], &"pause": ["b", JOY_BUTTON_START],
 	&"pick_1": ["b", JOY_BUTTON_DPAD_LEFT], &"pick_2": ["b", JOY_BUTTON_DPAD_UP],
 	&"pick_3": ["b", JOY_BUTTON_DPAD_RIGHT], &"pick_4": ["b", JOY_BUTTON_DPAD_DOWN],
 }
@@ -80,12 +82,15 @@ func _enter_tree() -> void:
 	_define(BURST, 0.5, [_key(KEY_V), _button(JOY_BUTTON_BACK)])
 	_define(GUARDIAN, 0.5, [_key(KEY_C)])
 	# Sistema
-	_define(TOGGLE_MOUSE, 0.5, [_key(KEY_ESCAPE)])
-	_define(HANGAR, 0.5, [_key(KEY_H), _button(JOY_BUTTON_START)])
+	_define(TOGGLE_MOUSE, 0.5, [_key(KEY_F2)])
+	_define(PAUSE, 0.5, [_key(KEY_ESCAPE), _key(KEY_P), _button(JOY_BUTTON_START)])
+	# Hangar: H en teclado; con mando se abre desde el menú de pausa (Start).
+	_define(HANGAR, 0.5, [_key(KEY_H)])
 	_define(PICK_1, 0.5, [_key(KEY_1), _button(JOY_BUTTON_DPAD_LEFT)])
 	_define(PICK_2, 0.5, [_key(KEY_2), _button(JOY_BUTTON_DPAD_UP)])
 	_define(PICK_3, 0.5, [_key(KEY_3), _button(JOY_BUTTON_DPAD_RIGHT)])
 	_define(PICK_4, 0.5, [_key(KEY_4), _button(JOY_BUTTON_DPAD_DOWN)])
+	_define(PICK_5, 0.5, [_key(KEY_5)])
 
 ## Crea (o reemplaza) una acción con sus eventos. Reemplazar garantiza que
 ## este archivo sea la única fuente de verdad aunque el editor tenga otra config.

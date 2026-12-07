@@ -272,6 +272,12 @@ static func build_main() -> Node3D:
 	touch.name = "TouchControls"
 	touch.set_script(load("res://scripts/ui/TouchControls.gd"))
 	root.add_child(touch)
+
+	# Menú de pausa (Esc / Start / II): por encima de todo, funciona con el árbol pausado.
+	var pause := CanvasLayer.new()
+	pause.name = "PauseMenu"
+	pause.set_script(load("res://scripts/ui/PauseMenu.gd"))
+	root.add_child(pause)
 	return root
 
 # =====================================================================
@@ -373,6 +379,8 @@ static func _ramp(parent: Node, node_name: String, height: float, run: float, wi
 ## Crea un AudioStreamPlayer3D y le asigna res://audio/sfx/<archivo>.ogg o .wav si existe.
 static func _audio(parent: Node, node_name: String, pos: Vector3, file_name: String = "", polyphony: int = 1) -> AudioStreamPlayer3D:
 	var a := AudioStreamPlayer3D.new()
+	# Buses de Settings: el bucle de propulsión es "Ambiente", el resto "SFX".
+	a.bus = &"Ambient" if file_name.contains("Loop") else &"SFX"
 	a.name = node_name
 	a.position = pos
 	a.unit_size = 14.0

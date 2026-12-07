@@ -80,6 +80,24 @@ func start() -> void:
 	phase = Phase.INTERMISSION
 	_phase_t = intermission_time - first_delay
 
+## Menú de pausa → "Reiniciar oleada": retira la horda viva y vuelve a empezar
+## la oleada actual tras una cuenta atrás corta (las mejoras se conservan).
+func restart_wave() -> void:
+	for z: Zombie in _alive.duplicate():
+		z.deactivate()
+	_alive.clear()
+	_pending_picks.clear()
+	wave = maxi(wave - 1, 0)
+	phase = Phase.INTERMISSION
+	_phase_t = intermission_time - 2.0
+	for p: Node in get_tree().get_nodes_in_group(&"player"):
+		var m := p as MechaController
+		if m != null:
+			m.health = m.max_health
+			m.energy = m.max_energy
+			m.health_changed.emit(m.health, m.max_health)
+	alive_changed.emit(0, 0)
+
 func is_running() -> bool:
 	return phase != Phase.IDLE
 

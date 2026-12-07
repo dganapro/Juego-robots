@@ -7,6 +7,8 @@ extends Node3D
 ##                           electrocuta todo lo que cruza.
 ##   TITÁN-V transporte   → DERRAPE: trompo de 360° que barre y lanza a los zombis.
 ##   TITÁN-01 acorazado   → CAÑÓN DE TORMENTA: 10 pulsos en un cono de 30° mientras avanza.
+##   IGNIS-01 meteoro     → IMPACTO METEORO: embestida ígnea invulnerable hacia la mira y
+##                           explosión en área al terminar.
 ## Los estados de vehículo consultan overrides_movement() para no pisar el movimiento
 ## de las habilidades que lo controlan (esquiva y derrape).
 
@@ -38,6 +40,9 @@ const STORM_INTERVAL: float = 0.18
 const STORM_RANGE: float = 130.0
 const STORM_HALF_ANGLE: float = 30.0
 const RAIL_RANGE: float = 220.0
+const METEOR_TIME: float = 0.5
+const METEOR_SPEED: float = 110.0
+const METEOR_BLAST: float = 14.0
 
 func _ready() -> void:
 	_mecha = get_parent() as MechaController
@@ -72,7 +77,8 @@ func is_active() -> bool:
 
 ## Esquiva y derrape controlan el movimiento mientras duran.
 func overrides_movement() -> bool:
-	return active_t > 0.0 and (kind == ChassisData.VehicleSpecial.LIGHTNING_DASH or kind == ChassisData.VehicleSpecial.DRIFT_SPIN)
+	return active_t > 0.0 and (kind == ChassisData.VehicleSpecial.LIGHTNING_DASH or kind == ChassisData.VehicleSpecial.DRIFT_SPIN
+		or kind == ChassisData.VehicleSpecial.METEOR_STRIKE)
 
 func activate() -> bool:
 	if not can_use():
@@ -95,6 +101,11 @@ func activate() -> bool:
 			_spin_base = _mecha.facing_yaw
 			_spin_pass = 0
 			FX.dust(_mecha.global_position, 1.6)
+		ChassisData.VehicleSpecial.METEOR_STRIKE:
+			active_t = METEOR_TIME
+			_mecha.invulnerable_time = maxf(_mecha.invulnerable_time, METEOR_TIME + 0.15)
+			_mecha.camera_rig.fov_kick(10.0)
+			FX.boost_burst(_mecha, _dir)
 		ChassisData.VehicleSpecial.STORM_CANNON:
 			_pulses_left = STORM_PULSES
 			_pulse_t = 0.0
@@ -128,6 +139,22 @@ func _physics_process(delta: float) -> void:
 				_area(_mecha.global_position + Vector3.UP * 2.0, 13.0, _damage() * 0.55, Vector3.UP * 8.0, Color(1.0, 0.7, 0.3), true)
 			if active_t <= 0.0:
 				FX.shockwave(_mecha.global_position + Vector3.UP * 0.4, 13.0, Color(1.0, 0.7, 0.3))
+		ChassisData.VehicleSpecial.METEOR_STRIKE:
+			# Hacia la mira (en 3D: puede caer en picado); no atraviesa el suelo.
+			var v: Vector3 = _dir * METEOR_SPEED
+			if _mecha.global_position.y < 2.5 and v.y < 0.0:
+				v.y = 0.0
+			_mecha.velocity = v
+			_area(_mecha.global_position + Vector3.UP * 2.0, 6.0, _damage() * 0.4, _dir * 12.0 + Vector3.UP * 8.0, Color(1.0, 0.55, 0.15))
+			if active_t <= 0.0:
+				_hit.clear()
+				var c: Vector3 = _mecha.global_position
+				_area(c + Vector3.UP * 2.0, METEOR_BLAST, _damage(), Vector3.UP * 12.0, Color(1.0, 0.55, 0.15), true)
+				FX.explosion(c + Vector3.UP * 2.0, 6.0)
+				FX.shockwave(c + Vector3.UP * 0.5, METEOR_BLAST, Color(1.0, 0.55, 0.15))
+				_mecha.velocity *= 0.2
+				_mecha.camera_rig.add_trauma(0.5)
+				GameFeelManager.hit_stop(0.08)
 		ChassisData.VehicleSpecial.STORM_CANNON:
 			_pulse_t -= delta
 			if _pulse_t <= 0.0 and _pulses_left > 0:

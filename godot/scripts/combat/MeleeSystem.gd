@@ -135,6 +135,10 @@ func combo_step(index: int) -> MeleeStep:
 func reach(step: MeleeStep) -> float:
 	return step.reach * melee_reach_mult
 
+## true si el golpe actual ya conectó (permite cancelar antes: GB4 premia acertar).
+func had_contact() -> bool:
+	return _contact_this_swing
+
 func can_heavy() -> bool:
 	return data != null and _mecha.alive and (data.heavy_step != null or data.charged_step != null)
 
@@ -385,6 +389,42 @@ func _blade_material(energy: bool, color: Color, glow: float) -> StandardMateria
 	_blade_mats[key] = mat
 	return mat
 
+## IGNIS-01: sin hoja. Cada puño se envuelve en un núcleo de energía ígnea y una
+## llama que se estira hacia el codo (mallas y materiales compartidos, sin luz).
+func _make_fist_flame(root: Node3D, k: float, main: bool) -> Node3D:
+	root.position = Vector3(0.0, -1.45 * k, -0.1 * k)
+	var core := MeshInstance3D.new()
+	core.mesh = BevelMesh.box(Vector3(1.05, 1.0, 1.05) * k, 0.18 * k)
+	core.material_override = _blade_material(true, data.blade_color, data.blade_energy)
+	core.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	root.add_child(core)
+	var tail := MeshInstance3D.new()
+	tail.mesh = BevelMesh.box(Vector3(0.55, data.blade_length, 0.55) * k, 0.12 * k)
+	tail.position = Vector3(0.0, data.blade_length * 0.5 * k, 0.25 * k)
+	tail.rotation_degrees = Vector3(-18.0, 0.0, 0.0)
+	tail.material_override = _blade_material(true, data.blade_color.lerp(Color(1.0, 0.95, 0.6), 0.35), data.blade_energy * 0.7)
+	tail.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	root.add_child(tail)
+	if main:
+		_blade_tip = Node3D.new()
+		_blade_tip.position = Vector3(0.0, -0.4 * k, 0.0)
+		root.add_child(_blade_tip)
+	return root
+
+## ERUPCIÓN (IGNIS-01): al final de la embestida, explosión ígnea en área que
+## lanza a los zombis (malabares) y rompe mucho. La llama MeleeAttack una vez.
+func eruption(step: MeleeStep) -> void:
+	var center: Vector3 = _mecha.global_position + _flat_forward() * 3.0
+	_hit_this_swing.clear()
+	area_hit(step, center, ERUPTION_RADIUS)
+	FX.explosion(center + Vector3.UP * 2.0, 5.0)
+	FX.charge_flash(center + Vector3.UP * 3.0, data.blade_color, 2)
+	GameFeelManager.hit_stop(0.09)
+	_mecha.camera_rig.add_trauma(0.45)
+	_mecha.play_sfx(&"SFX_Explosion", 0.05, -2.0, 1.1)
+
+const ERUPTION_RADIUS: float = 13.0
+
 func _build_blade() -> void:
 	for old: Node3D in [_blade_root, _blade_root_r]:
 		if old != null and is_instance_valid(old):
@@ -408,6 +448,8 @@ func _make_blade(elbow: Node3D, main: bool) -> Node3D:
 	root.position = Vector3(0.0, -1.6 * k, 0.0)
 	root.visible = false
 	elbow.add_child(root)
+	if data.archetype == MeleeData.Archetype.FISTS:
+		return _make_fist_flame(root, k, main)
 	var hilt_mat: StandardMaterial3D = _blade_material(false, Color(0.1, 0.1, 0.12), 0.0)
 	var hilt := MeshInstance3D.new()
 	hilt.mesh = BevelMesh.box(Vector3(0.35, 0.7, 0.35))

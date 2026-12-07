@@ -1,37 +1,41 @@
 [gd_scene format=3]
 
-[ext_resource type="PackedScene" path="res://scenes/arena/Arena.tscn" id="1_c01mt"]
-[ext_resource type="PackedScene" path="res://scenes/mecha/GV3.tscn" id="2_nxtc6"]
-[ext_resource type="PackedScene" path="res://scenes/enemies/DummyEnemy.tscn" id="3_jlsqs"]
-[ext_resource type="Script" path="res://scripts/zombies/WaveDirector.gd" id="4_q8u5g"]
-[ext_resource type="PackedScene" path="res://scenes/ui/HUD.tscn" id="5_lhr70"]
-[ext_resource type="Script" path="res://scripts/ui/TouchControls.gd" id="6_wp0k4"]
+[ext_resource type="PackedScene" path="res://scenes/arena/Arena.tscn" id="1_nxtc6"]
+[ext_resource type="PackedScene" path="res://scenes/mecha/GV3.tscn" id="2_jlsqs"]
+[ext_resource type="PackedScene" path="res://scenes/enemies/DummyEnemy.tscn" id="3_q8u5g"]
+[ext_resource type="Script" path="res://scripts/zombies/WaveDirector.gd" id="4_lhr70"]
+[ext_resource type="PackedScene" path="res://scenes/ui/HUD.tscn" id="5_wp0k4"]
+[ext_resource type="Script" path="res://scripts/ui/TouchControls.gd" id="6_bjd11"]
+[ext_resource type="Script" path="res://scripts/ui/PauseMenu.gd" id="7_qmy6f"]
 
-[node name="Main" type="Node3D" unique_id=561715718]
+[node name="Main" type="Node3D" unique_id=1226439377]
 
-[node name="Arena" parent="." unique_id=975763725 instance=ExtResource("1_c01mt")]
+[node name="Arena" parent="." unique_id=101630814 instance=ExtResource("1_nxtc6")]
 
-[node name="GV3" parent="." unique_id=352307035 instance=ExtResource("2_nxtc6")]
+[node name="GV3" parent="." unique_id=1836957625 instance=ExtResource("2_jlsqs")]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 80)
 
-[node name="Enemies" type="Node3D" parent="." unique_id=1867768668]
+[node name="Enemies" type="Node3D" parent="." unique_id=615257202]
 
-[node name="Enemy_Static" parent="Enemies" unique_id=1131455480 instance=ExtResource("3_jlsqs")]
+[node name="Enemy_Static" parent="Enemies" unique_id=1119428492 instance=ExtResource("3_q8u5g")]
 transform = Transform3D(-1, 0, -8.742278e-08, 0, 1, 0, 8.742278e-08, 0, -1, 0, 0, 10)
 
-[node name="Enemy_Patrol" parent="Enemies" unique_id=94865112 instance=ExtResource("3_jlsqs")]
+[node name="Enemy_Patrol" parent="Enemies" unique_id=259495933 instance=ExtResource("3_q8u5g")]
 transform = Transform3D(-1, 0, -8.742278e-08, 0, 1, 0, 8.742278e-08, 0, -1, -45, 0, -45)
 variant = 1
 patrol_points_path = NodePath("../../Arena/Spawns/PatrolPoints")
 
-[node name="Enemy_Shooter" parent="Enemies" unique_id=740617273 instance=ExtResource("3_jlsqs")]
+[node name="Enemy_Shooter" parent="Enemies" unique_id=1652879836 instance=ExtResource("3_q8u5g")]
 transform = Transform3D(-1, 0, -8.742278e-08, 0, 1, 0, 8.742278e-08, 0, -1, 62, 22, -42)
 variant = 2
 
-[node name="WaveDirector" type="Node3D" parent="." unique_id=1970116045]
-script = ExtResource("4_q8u5g")
+[node name="WaveDirector" type="Node3D" parent="." unique_id=423975341]
+script = ExtResource("4_lhr70")
 
-[node name="HUD" parent="." unique_id=328681432 instance=ExtResource("5_lhr70")]
+[node name="HUD" parent="." unique_id=20592653 instance=ExtResource("5_wp0k4")]
 
-[node name="TouchControls" type="CanvasLayer" parent="." unique_id=1007751418]
-script = ExtResource("6_wp0k4")
+[node name="TouchControls" type="CanvasLayer" parent="." unique_id=1486289652]
+script = ExtResource("6_bjd11")
+
+[node name="PauseMenu" type="CanvasLayer" parent="." unique_id=2054079157]
+script = ExtResource("7_qmy6f")

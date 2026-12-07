@@ -78,6 +78,8 @@ func _build(data: ChassisData) -> Node3D:
 			_build_titan_v(rig)
 		ChassisData.Style.TITAN_01:
 			_build_titan01(rig)
+		ChassisData.Style.IGNIS:
+			_build_ignis(rig)
 	if data.can_transform and data.vehicle != ChassisData.Vehicle.NONE:
 		# "JetForm" se conserva como nombre de la forma vehículo (compatibilidad v1/v2).
 		var jet := Node3D.new()
@@ -93,6 +95,8 @@ func _build(data: ChassisData) -> Node3D:
 				_build_apc(jet)
 			ChassisData.Vehicle.LAND_SHIP:
 				_build_land_ship(jet)
+			ChassisData.Vehicle.METEOR:
+				_build_meteor(jet)
 	var anchors := _group(visual, "Anchors")
 	_marker(anchors, "CameraTarget", Vector3(0.0, data.height * 0.78, 0.0))
 	_marker(anchors, "LockOnCenter", Vector3(0.0, data.height * 0.56, 0.0))
@@ -164,6 +168,8 @@ func _design_height() -> float:
 			return 8.6
 		ChassisData.Style.TITAN_01:
 			return 8.6
+		ChassisData.Style.IGNIS:
+			return 8.2
 	return 8.0
 
 # =====================================================================
@@ -389,6 +395,75 @@ func _build_titan01(rig: Node3D) -> void:
 		_cyl(k.pack, "Thruster_" + s, 0.42, 0.8, Vector3(0.75 * side, -0.7, 0.7), "dark", Vector3(90.0, 0.0, 0.0))
 		_marker(k.pack, "ThrusterFX_" + s, Vector3(0.75 * side, -0.7, 1.15))
 	_weapons(k, 1.3)
+
+# =====================================================================
+# IGNIS-01 «Brasa»: luchador de artes marciales (diseño original). Cintura
+# estrecha y pecho ancho, guanteletes grandes con nudilleras, cresta en V con
+# cuerno central, aletas ígneas en hombros y pantorrillas, y un halo de 5 álabes
+# de energía en la mochila (todo con los materiales "glow" del chasis).
+# =====================================================================
+func _build_ignis(rig: Node3D) -> void:
+	var k: Dictionary = _skeleton(rig, {
+		"hip_y": 3.9, "pelvis": Vector3(2.0, 0.8, 1.4), "hip_x": 0.85,
+		"thigh": Vector3(0.95, 1.75, 1.05), "thigh_len": 1.75, "shin": Vector3(1.1, 1.65, 1.3), "shin_len": 1.65,
+		"foot": Vector3(1.1, 0.35, 1.95), "spine_y": 4.25, "waist": Vector3(1.3, 0.8, 1.0),
+		"chest": Vector3(3.1, 1.45, 1.8), "chest_y": 1.5, "neck_y": 2.45, "head": Vector3(0.85, 0.72, 0.95),
+		"pack": Vector3(1.6, 1.4, 0.8), "shoulder_x": 2.05, "shoulder_y": 1.8,
+		"upper": Vector3(0.72, 1.4, 0.78), "upper_len": 1.55, "forearm": Vector3(1.15, 1.35, 1.2), "forearm_len": 1.35,
+		"hand_scale": 1.25})
+	# Pecho de luchador: placa central blanca y núcleo ígneo
+	_box(k.spine, "ChestCore", Vector3(1.6, 0.9, 0.22), Vector3(0.0, 1.6, -0.98), "secondary")
+	_cyl(k.spine, "PyreCore", 0.36, 0.22, Vector3(0.0, 1.62, -1.1), "glow", Vector3(90.0, 0.0, 0.0))
+	_box(k.spine, "Belt", Vector3(1.5, 0.35, 1.15), Vector3(0.0, 0.25, 0.0), "accent")
+	# Cabeza: cresta en V dorada + cuerno central + careta
+	_box(k.neck, "Horn", Vector3(0.12, 0.5, 0.16), Vector3(0.0, 0.95, -0.45), "accent", Vector3(-12.0, 0.0, 0.0))
+	_box(k.neck, "Crest_L", Vector3(0.09, 0.85, 0.14), Vector3(-0.3, 0.98, -0.42), "accent", Vector3(0.0, 0.0, 42.0))
+	_box(k.neck, "Crest_R", Vector3(0.09, 0.85, 0.14), Vector3(0.3, 0.98, -0.42), "accent", Vector3(0.0, 0.0, -42.0))
+	_box(k.neck, "Mask", Vector3(0.5, 0.2, 0.12), Vector3(0.0, 0.18, -0.5), "dark")
+	for s: String in ["L", "R"]:
+		var side: float = -1.0 if s == "L" else 1.0
+		var sh: Node3D = k["shoulder_" + s]
+		_box(sh, "ShoulderGuard", Vector3(1.15, 0.9, 1.35), Vector3(0.3 * side, 0.25, 0.0), "primary")
+		_box(sh, "ShoulderTrim", Vector3(1.17, 0.2, 1.37), Vector3(0.3 * side, -0.1, 0.0), "accent")
+		_box(sh, "FlameFin", Vector3(0.12, 1.1, 0.7), Vector3(0.75 * side, 0.85, 0.15), "glow", Vector3(0.0, 0.0, -28.0 * side))
+		var el: Node3D = k["elbow_" + s]
+		_box(el, "Gauntlet", Vector3(1.3, 1.0, 1.35), Vector3(0.0, -0.65, 0.0), "primary")
+		_box(el, "Knuckles", Vector3(1.25, 0.35, 0.5), Vector3(0.0, -1.3, -0.55), "accent")
+		_box(el, "GauntletVent", Vector3(0.14, 0.7, 0.9), Vector3(0.68 * side, -0.6, 0.1), "glow")
+		_box(k["knee_" + s], "KneeSpike", Vector3(0.7, 0.75, 0.6), Vector3(0.0, 0.1, -0.65), "accent", Vector3(-20.0, 0.0, 0.0))
+		_box(k["knee_" + s], "ShinGuard", Vector3(1.0, 1.2, 0.35), Vector3(0.0, -0.7, -0.62), "secondary")
+		_box(k["knee_" + s], "CalfFin", Vector3(0.12, 0.9, 0.6), Vector3(0.55 * side, -0.4, 0.55), "glow", Vector3(20.0, 0.0, 0.0))
+		_cyl(k["knee_" + s], "HeelThruster", 0.26, 0.5, Vector3(0.0, -1.2, 0.7), "dark", Vector3(90.0, 0.0, 0.0))
+		_box(k["ankle_" + s], "Toe", Vector3(1.0, 0.25, 0.55), Vector3(0.0, -0.22, -1.3), "accent")
+		_cyl(k.pack, "Thruster_" + s, 0.3, 0.6, Vector3(0.45 * side, -0.4, 0.55), "dark", Vector3(90.0, 0.0, 0.0))
+		_marker(k.pack, "ThrusterFX_" + s, Vector3(0.45 * side, -0.4, 0.9))
+	# Halo de 5 álabes de energía (aura de llama) en abanico detrás de la mochila
+	for i: int in 5:
+		var a: float = deg_to_rad(-70.0 + i * 35.0)
+		_box(k.pack, "Vane_%d" % i, Vector3(0.16, 1.5, 0.3), Vector3(sin(a) * 1.2, 0.55 + cos(a) * 0.9, 0.55), "glow", Vector3(0.0, 0.0, -rad_to_deg(a)))
+	_weapons(k, 0.75)
+
+## IGNIS-01 · Meteoro de impulso: el mecha se pliega en un proyectil blindado con
+## puño-ariete al frente y alas de llama detrás. Vuela (FlightMode).
+func _build_meteor(jet: Node3D) -> void:
+	var f := _pivot(jet, "Airframe", Vector3(0.0, 3.0, 0.0))
+	_box(f, "Shell", Vector3(2.4, 2.0, 5.2), Vector3(0.0, 0.0, 0.4), "primary")
+	_box(f, "ShellTop", Vector3(1.8, 0.5, 4.0), Vector3(0.0, 1.15, 0.6), "secondary")
+	_box(f, "Ram", Vector3(1.9, 1.7, 1.4), Vector3(0.0, -0.05, -2.8), "accent")
+	_box(f, "RamKnuckles", Vector3(1.95, 0.35, 0.5), Vector3(0.0, 0.5, -3.55), "accent")
+	_box(f, "RamCore", Vector3(1.0, 0.8, 0.12), Vector3(0.0, -0.1, -3.52), "glow")
+	_box(f, "Belly", Vector3(2.0, 0.4, 4.0), Vector3(0.0, -1.15, 0.4), "dark")
+	for side: int in [-1, 1]:
+		var sn: String = "L" if side < 0 else "R"
+		_box(f, "FlameWing_" + sn, Vector3(2.6, 0.12, 1.6), Vector3(2.1 * side, 0.3, 2.2), "glow", Vector3(0.0, 30.0 * side, 12.0 * side))
+		_box(f, "WingRoot_" + sn, Vector3(1.0, 0.5, 1.8), Vector3(1.4 * side, 0.2, 1.6), "primary")
+		_box(f, "SideFin_" + sn, Vector3(0.12, 1.2, 1.2), Vector3(1.25 * side, 1.0, 2.6), "accent", Vector3(-20.0, 0.0, -15.0 * side))
+		_cyl(f, "Engine_" + sn, 0.55, 1.2, Vector3(0.7 * side, -0.1, 3.2), "dark", Vector3(90.0, 0.0, 0.0))
+		_cyl(f, "EngineRing_" + sn, 0.45, 0.12, Vector3(0.7 * side, -0.1, 3.82), "glow", Vector3(90.0, 0.0, 0.0))
+		_marker(f, "JetThrusterFX_" + sn, Vector3(0.7 * side, -0.1, 3.85))
+		var mount := _marker(f, "JetWeaponMount_" + sn, Vector3(1.3 * side, -0.5, -1.6))
+		_box(mount, "JetGun", Vector3(0.25, 0.25, 1.4), Vector3(0.0, 0.0, -0.4), "dark")
+		_marker(mount, "JetMuzzle_" + sn, Vector3(0.0, 0.0, -1.1))
 
 # =====================================================================
 # Forma caza (GV-3 y futuros transformables)

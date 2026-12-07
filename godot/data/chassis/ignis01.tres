@@ -1,0 +1,48 @@
+[gd_resource type="Resource" script_class="ChassisData" format=3]
+
+[ext_resource type="Resource" path="res://data/melee/ignis01_fists.tres" id="1_160a4"]
+[ext_resource type="Script" path="res://scripts/data/ChassisData.gd" id="2_k8mbx"]
+
+[resource]
+script = ExtResource("2_k8mbx")
+id = &"ignis01"
+display_name = "IGNIS-01 Brasa"
+role = "Luchador ígneo"
+description = "Artes marciales con puños de llama: combos de 5 golpes y patadas. Robot: Erupción ígnea (embestida y explosión que eleva a la horda). Meteoro: Impacto meteoro."
+style = 4
+height = 8.2
+radius = 1.9
+mass = 1.05
+stats = {
+"boost_distance": 13.0,
+"boost_energy_cost": 15.0,
+"boost_iframes": 0.18,
+"energy_regen": 36.0,
+"ground_acceleration": 72.0,
+"hover_energy_per_sec": 24.0,
+"jump_velocity": 17.5,
+"max_energy": 110.0,
+"max_health": 1050.0,
+"stagger_threshold": 110.0,
+"turn_speed": 12.0,
+"walk_speed": 19.5
+}
+armor = 0.06
+can_transform = true
+model_set = &"ignis01"
+vehicle = 5
+vehicle_name = "METEORO"
+vehicle_special = 5
+vehicle_special_name = "Impacto meteoro"
+vehicle_special_energy = 24.0
+vehicle_special_damage = 240.0
+melee = ExtResource("1_160a4")
+melee_affinity = 1.3
+gun_affinity = 0.8
+color_primary = Color(0.6039216, 0.16470589, 0.13333334, 1)
+color_secondary = Color(0.8627451, 0.8745098, 0.89411765, 1)
+color_dark = Color(0.101960786, 0.09019608, 0.105882354, 1)
+color_accent = Color(0.9019608, 0.65882355, 0.19607843, 1)
+color_glow = Color(1, 0.5411765, 0.16470589, 1)
+color_flame = Color(1, 0.6901961, 0.2901961, 1)
+grime = 0.2

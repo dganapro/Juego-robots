@@ -40,7 +40,9 @@ func _ready() -> void:
 	add_child(_draw_layer)
 	enabled = force_enabled or DisplayServer.is_touchscreen_available() \
 		or OS.has_feature("web_android") or OS.has_feature("web_ios") or OS.has_feature("mobile")
-	visible = enabled
+	visible = enabled and Settings.touch_controls
+	# Ajuste "Controles táctiles" del menú de pausa (p. ej. tablet con mando).
+	Settings.changed.connect(func() -> void: visible = enabled and Settings.touch_controls)
 	_bind.call_deferred()
 
 func _bind() -> void:
@@ -54,11 +56,9 @@ func _bind() -> void:
 
 ## Ajustes de rendimiento y jugabilidad para celular.
 func _apply_mobile_settings() -> void:
-	var vp := get_viewport()
-	vp.scaling_3d_scale = 0.7
-	vp.msaa_3d = Viewport.MSAA_DISABLED
-	vp.screen_space_aa = Viewport.SCREEN_SPACE_AA_DISABLED
-	FX.set_low_quality(true)  # sin luces de destello y 60 % de partículas
+	# Escala 3D, MSAA, sombras y efectos los gestiona Settings (preajuste Medio por
+	# defecto en táctil, ajustable desde el menú de pausa).
+	get_viewport().screen_space_aa = Viewport.SCREEN_SPACE_AA_DISABLED
 	var director := get_parent().find_child("WaveDirector", true, false) as WaveDirector
 	if director != null:
 		director.hard_alive_cap = mini(director.hard_alive_cap, 24)
@@ -84,6 +84,7 @@ func _layout() -> void:
 		{"id": &"heavy", "action": &"heavy", "label": "PESADO", "pos": Vector2(W - 760 * k, H - 150 * k), "r": 64 * k, "hold": true},
 		{"id": &"burst", "action": &"burst", "label": "BURST", "pos": Vector2(W - 240 * k, 330 * k), "r": 60 * k,
 			"when": func() -> bool: return mecha != null and mecha.burst >= mecha.burst_max},
+		{"id": &"pause", "action": &"pause", "label": "II", "pos": Vector2(W * 0.5, 70 * k), "r": 40 * k},
 		{"id": &"boost", "action": &"quick_boost", "label": "BOOST", "pos": Vector2(W - 395 * k, H - 345 * k), "r": 74 * k},
 		{"id": &"jump", "action": &"jump_ascend", "label": "SALTO", "pos": Vector2(W - 175 * k, H - 440 * k), "r": 70 * k, "hold": true},
 		{"id": &"cannon", "action": &"fire_secondary", "label": "CAÑÓN", "pos": Vector2(W - 590 * k, H - 110 * k), "r": 64 * k, "hold": true},
@@ -132,10 +133,12 @@ func _button_at(pos: Vector2) -> Dictionary:
 # Entrada táctil
 # =====================================================================
 func _input(event: InputEvent) -> void:
+	if not Settings.touch_controls and not (hud != null and hud.is_picker_open()):
+		return
 	if event is InputEventScreenTouch:
 		if not enabled:
 			enabled = true
-			visible = true
+			visible = Settings.touch_controls
 			_apply_mobile_settings()
 		_on_touch(event as InputEventScreenTouch)
 		get_viewport().set_input_as_handled()

@@ -55,6 +55,8 @@ var _noise: FastNoiseLite = FastNoiseLite.new()
 var _noise_t: float = 0.0
 var _fov_kick: float = 0.0
 var _last_impulse_ms: int = 0
+var _base_mouse_sens: float = 0.0024
+var _base_pad_sens: float = 3.0
 ## Resorte de impulsos (pisadas, aterrizajes): desplaza la cámara y vuelve.
 @export var impulse_stiffness: float = 140.0
 @export var impulse_damping: float = 16.0
@@ -83,7 +85,17 @@ func _ready() -> void:
 	GameFeelManager.trauma_requested.connect(_on_trauma_requested)
 	if _body.has_signal(&"chassis_changed"):
 		_body.connect(&"chassis_changed", func(_d: Resource) -> void: retarget())
+	_base_mouse_sens = mouse_sensitivity
+	_base_pad_sens = joystick_sensitivity
+	Settings.changed.connect(_apply_settings)
+	_apply_settings()
 	_capture_mouse(true)
+
+## Sensibilidad e inversión desde el menú de pausa (multiplicadores sobre la base).
+func _apply_settings() -> void:
+	mouse_sensitivity = _base_mouse_sens * Settings.mouse_sensitivity
+	joystick_sensitivity = _base_pad_sens * Settings.pad_sensitivity
+	invert_y = Settings.invert_y
 
 func _unhandled_input(event: InputEvent) -> void:
 	if event is InputEventMouseMotion and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED:
@@ -93,7 +105,8 @@ func _unhandled_input(event: InputEvent) -> void:
 		pitch = clampf(pitch, deg_to_rad(pitch_min_deg), deg_to_rad(pitch_max_deg))
 	elif event.is_action_pressed(InputSetup.TOGGLE_MOUSE):
 		_capture_mouse(Input.mouse_mode != Input.MOUSE_MODE_CAPTURED)
-	elif event is InputEventMouseButton and event.pressed and Input.mouse_mode != Input.MOUSE_MODE_CAPTURED:
+	elif event is InputEventMouseButton and event.pressed and Input.mouse_mode != Input.MOUSE_MODE_CAPTURED \
+			and not get_tree().paused:
 		_capture_mouse(true)
 
 func _process(delta: float) -> void:
@@ -208,6 +221,9 @@ func _on_trauma_requested(amount: float, origin: Vector3, use_falloff: bool) -> 
 		var d: float = origin.distance_to(_body.global_position)
 		amount *= clampf(1.0 - d / trauma_falloff_distance, 0.0, 1.0)
 	add_trauma(amount)
+
+func capture_mouse(capture: bool) -> void:
+	_capture_mouse(capture)
 
 func _capture_mouse(capture: bool) -> void:
 	if DisplayServer.get_name() == "headless" or DisplayServer.is_touchscreen_available():

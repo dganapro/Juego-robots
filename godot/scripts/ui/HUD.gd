@@ -59,6 +59,7 @@ var _combo_hits: int = 0
 var _combo_t: float = 0.0
 var _break_label: Label
 var _break_t: float = 0.0
+var _break_bonus: Label
 var _feed: Array[Dictionary] = []      # avisos de botín: {panel, title, desc, t}
 var _hint_panel: Panel
 var _hint: Label
@@ -186,6 +187,17 @@ func _build() -> void:
 	_break_label.offset_top = 82.0
 	_break_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	_break_label.add_theme_constant_override(&"outline_size", 7)
+	# Lo que gana la cadena, en pequeño bajo el contador (impacto legible del bucle Break).
+	_break_bonus = _label(_root, "", 15, Color(1.0, 0.85, 0.55), Vector2.ZERO)
+	_break_bonus.anchor_left = 1.0
+	_break_bonus.anchor_right = 1.0
+	_break_bonus.anchor_top = 0.42
+	_break_bonus.anchor_bottom = 0.42
+	_break_bonus.offset_left = -300.0
+	_break_bonus.offset_right = -38.0
+	_break_bonus.offset_top = 118.0
+	_break_bonus.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	_break_bonus.add_theme_constant_override(&"outline_size", 5)
 	# Botín: hasta 3 avisos apilados a la izquierda, con fondo y borde de rareza.
 	for i: int in FEED_SIZE:
 		var fp := _panel(_root, Vector2(24, 0), Vector2(380, 54))
@@ -565,6 +577,8 @@ func _on_break(world_position: Vector3, big: bool) -> void:
 	_break_label.scale = Vector2.ONE * 1.2
 	_break_label.pivot_offset = _break_label.size * Vector2(1.0, 0.5)
 	_break_t = GameFeelManager.BREAK_CHAIN_WINDOW
+	var bonus: float = GameFeelManager.break_loot_bonus()
+	_break_bonus.text = "botín +%d %% · fragmentos ×%d" % [int(bonus * 100.0), mini(2 + chain, 6)] if chain > 1 else ""
 
 func _on_burst_changed(value: float, maximum: float) -> void:
 	_burst_bar.value = value / maxf(maximum, 1.0)
@@ -610,7 +624,9 @@ func _open_hangar() -> void:
 	_picker_mode = "hangar"
 	_picker_items = _chassis_list.duplicate()
 	_picker_title.text = "HANGAR · ELIGE TU MECHA" if not _first_hangar_done else "HANGAR · CAMBIAR DE MECHA"
-	_picker_timer.text = ("Toca un mecha" if DisplayServer.is_touchscreen_available() else "1-4 o clic") + " · las mejoras se conservan al cambiar"
+	var parts_n: int = build.equipped.size() if build != null else 0
+	_picker_timer.text = ("Toca un mecha" if DisplayServer.is_touchscreen_available() else "1-%d o clic" % _chassis_list.size()) \
+		+ " · mejoras y piezas (%d/7) se conservan al cambiar" % parts_n
 	_clear_cards()
 	for i: int in _chassis_list.size():
 		var c: ChassisData = _chassis_list[i]
@@ -766,7 +782,7 @@ func _unhandled_input(event: InputEvent) -> void:
 			_help.visible = _help_panel.visible
 		elif key.physical_keycode == KEY_F3:
 			_debug.visible = not _debug.visible
-		elif _picker.visible and key.physical_keycode >= KEY_1 and key.physical_keycode <= KEY_4 \
+		elif _picker.visible and key.physical_keycode >= KEY_1 and key.physical_keycode <= KEY_5 \
 				and (mecha == null or mecha.input.uses_mouse()):
 			# Respaldo directo por evento: un toque de tecla nunca se pierde.
 			_pick(int(key.physical_keycode - KEY_1))
@@ -811,6 +827,7 @@ func _process(delta: float) -> void:
 	_combo_sub.modulate.a = _combo_label.modulate.a
 	_break_t -= real_dt
 	_break_label.modulate.a = clampf(_break_t / 0.8, 0.0, 1.0)
+	_break_bonus.modulate.a = _break_label.modulate.a
 	_break_label.scale = _break_label.scale.move_toward(Vector2.ONE, real_dt * 2.0)
 	if mecha.burst >= mecha.burst_max:
 		_burst_label.text = "V · FULL BURST"
@@ -827,6 +844,9 @@ func _process(delta: float) -> void:
 ## Una línea según la forma actual y el dispositivo (teclado o mando). En táctil
 ## no se muestra: los botones ya llevan su nombre.
 func _show_hint() -> void:
+	if not Settings.show_hints:
+		_hint_t = 0.0
+		return
 	if mecha == null or (get_tree().root.find_child("TouchControls", true, false) != null
 			and (get_tree().root.find_child("TouchControls", true, false) as TouchControls).enabled):
 		return
@@ -839,7 +859,7 @@ func _hint_text(pad: bool) -> String:
 		MechaController.Mode.JET:
 			if mecha.is_flying_form():
 				return ("RT ráfaga · B boost · A subir · LB bajar · RB habilidad · L3 robot" if pad
-					else "Espacio subir · Ctrl bajar · Shift boost · R habilidad · Q robot · C guardián")
+					else "Espacio subir · Ctrl bajar · Shift boost · R habilidad · Q robot" + (" · C guardián" if mecha.has_guardian() else ""))
 			return ("B turbo · A salto · LB freno · RB habilidad · L3 robot" if pad
 				else "Shift turbo · Espacio salto · Ctrl freno · R habilidad · Q robot · atropella zombis")
 		MechaController.Mode.GUARDIAN:
@@ -868,7 +888,7 @@ func _update_feed(dt: float) -> void:
 		p.modulate.a = clampf(float(f.t) / 0.6, 0.0, 1.0)
 
 func _poll_picker_input() -> void:
-	var picks: Array[StringName] = [InputSetup.PICK_1, InputSetup.PICK_2, InputSetup.PICK_3, InputSetup.PICK_4]
+	var picks: Array[StringName] = [InputSetup.PICK_1, InputSetup.PICK_2, InputSetup.PICK_3, InputSetup.PICK_4, InputSetup.PICK_5]
 	if _picker.visible:
 		for i: int in picks.size():
 			if mecha.input.just_pressed(picks[i]):

@@ -34,6 +34,7 @@ var _quick_label: Array = []
 var _t0: float = 0.0
 # Picado
 var _plunge_landed: bool = false
+var _erupted: bool = false
 
 const QUICK_RELEASE: float = 0.18
 const MAX_CHARGE_HOLD: float = 1.35
@@ -48,6 +49,7 @@ func enter(data: Dictionary) -> void:
 	_queued_heavy = false
 	_completed = false
 	_plunge_landed = false
+	_erupted = false
 	_charge_level = 0
 	_charge_t = 0.0
 	_t0 = 0.0
@@ -84,7 +86,7 @@ func _start_swing(resolved: Array) -> void:
 		mecha.velocity.y = clampf(dy * 4.0, -6.0, 16.0)
 	if _special:
 		match _melee.data.special:
-			MeleeData.Special.DRILL_DASH:
+			MeleeData.Special.DRILL_DASH, MeleeData.Special.ERUPTION:
 				mecha.invulnerable_time = maxf(mecha.invulnerable_time, _total)
 			MeleeData.Special.OVERLOAD_SPIN:
 				mecha.frontal_invulnerable_deg = 70.0
@@ -103,7 +105,11 @@ func physics_update(delta: float) -> void:
 	var in_active: bool = t >= _step.startup and t < _step.startup + _step.active
 
 	# --- Movimiento ---
-	if _special and _melee.data.special == MeleeData.Special.DRILL_DASH and t < _step.startup + _step.active:
+	var dash_special: bool = _special and (_melee.data.special == MeleeData.Special.DRILL_DASH or _melee.data.special == MeleeData.Special.ERUPTION)
+	if _special and _melee.data.special == MeleeData.Special.ERUPTION and not _erupted and t >= _step.startup + _step.active:
+		_erupted = true
+		_melee.eruption(_step)  # puñetazo final: explosión ígnea en área
+	if dash_special and t < _step.startup + _step.active:
 		var v: Vector3 = _lunge_dir * _step.lunge_speed
 		mecha.velocity.x = v.x
 		mecha.velocity.z = v.z
@@ -140,7 +146,7 @@ func physics_update(delta: float) -> void:
 	mecha.set_melee_pose(true, p, _step.sweep, spin)
 
 	# --- Encadenar (la intención se guarda y se ejecuta al terminar "activo") ---
-	if not _special and _label != "plunge":
+	if not _special and (_label != "plunge" or _plunge_landed):
 		if mecha.consume_input(InputSetup.MELEE):
 			_queued_next = true
 		if mecha.consume_input(InputSetup.HEAVY):
@@ -165,8 +171,17 @@ func physics_update(delta: float) -> void:
 					go(&"MeleeAttack", {"kind": &"aerial", "step": next})
 					return
 
-	# --- Cancelación controlada ---
-	if t >= _step.cancel_after:
+	# --- Tras un pesado: ligero reinicia el combo sin esperar toda la recuperación ---
+	if not _special and _queued_next and (_label == "heavy" or _label == "finisher" or _label == "charged" or (_label == "plunge" and _plunge_landed)) \
+			and t >= _step.startup + _step.active + _step.recovery * 0.4 and mecha.is_on_floor():
+		go(&"MeleeAttack", {"kind": &"combo", "step": 0})
+		return
+
+	# --- Cancelación controlada (antes si el golpe ya conectó) ---
+	var cancel_at: float = _step.cancel_after
+	if _melee.had_contact():
+		cancel_at = minf(cancel_at, _step.startup + _step.active * 0.5)
+	if t >= cancel_at:
 		if try_burst():  # cancelar cualquier golpe en Full Burst con la barra llena
 			return
 		if mecha.consume_input(InputSetup.QUICK_BOOST) and mecha.can_quick_boost():
@@ -242,7 +257,7 @@ func exit() -> void:
 				mecha.frontal_invulnerable_deg = 0.0
 				if _active_started:
 					_melee.begin_overheat()
-			MeleeData.Special.DRILL_DASH:
+			MeleeData.Special.DRILL_DASH, MeleeData.Special.ERUPTION:
 				mecha.invulnerable_time = minf(mecha.invulnerable_time, 0.1)
 	if _charge_level >= 2:
 		mecha.invulnerable_time = minf(mecha.invulnerable_time, 0.1)

@@ -4,11 +4,11 @@ extends Resource
 ## estadísticas, identidad visual y armas. MechaController.apply_chassis() lo aplica.
 ## Las mejoras (UpgradeData) se suman encima mediante StatBlock, sin tocar este recurso.
 
-enum Style { GV3, SR5, TITAN_V, TITAN_01 }
+enum Style { GV3, SR5, TITAN_V, TITAN_01, IGNIS }
 ## Forma de vehículo (Mode.JET de MechaController = "forma vehículo", sea cual sea).
-enum Vehicle { NONE, JET, BIKE, APC, LAND_SHIP }
+enum Vehicle { NONE, JET, BIKE, APC, LAND_SHIP, METEOR }
 ## Habilidad especial de la forma vehículo (la del robot vive en MeleeData.special).
-enum VehicleSpecial { NONE, RAIL_CANNON, LIGHTNING_DASH, DRIFT_SPIN, STORM_CANNON }
+enum VehicleSpecial { NONE, RAIL_CANNON, LIGHTNING_DASH, DRIFT_SPIN, STORM_CANNON, METEOR_STRIKE }
 
 @export var id: StringName = &"gv3"
 @export var display_name: String = "GV-3 Gaviota"
@@ -47,8 +47,9 @@ enum VehicleSpecial { NONE, RAIL_CANNON, LIGHTNING_DASH, DRIFT_SPIN, STORM_CANNO
 @export var vehicle_special_energy: float = 20.0
 @export var vehicle_special_damage: float = 200.0
 
+## Formas que vuelan (FlightMode): caza del GV-3 y meteoro de impulso del IGNIS-01.
 func vehicle_flies() -> bool:
-	return vehicle == Vehicle.JET
+	return vehicle == Vehicle.JET or vehicle == Vehicle.METEOR
 
 @export_group("Armas")
 @export var melee: MeleeData

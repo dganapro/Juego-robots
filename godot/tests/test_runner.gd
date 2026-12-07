@@ -54,6 +54,11 @@ func _run() -> void:
 	await _test_hud_readability()
 	# --- v3.3: modelos .glb modulares ---
 	await _test_glb_models()
+	# --- v3.4: pausa, ajustes e IGNIS-01 ---
+	await _test_pause_menu()
+	await _test_settings_persist()
+	await _test_ignis_fighter()
+	await _test_combo_flow()
 	await _test_stress()
 	await _test_touch_controls()
 
@@ -358,7 +363,7 @@ func _test_chassis_switch() -> void:
 	await _reset_gv3()
 	var res: Array[String] = []
 	var ok: bool = true
-	for id: String in ["sr5", "titan_v", "titan01", "gv3"]:
+	for id: String in ["sr5", "titan_v", "titan01", "ignis01", "gv3"]:
 		var c := _chassis(id)
 		gv3.apply_chassis(c)
 		await _frames(5)
@@ -373,14 +378,14 @@ func _test_chassis_switch() -> void:
 		res.append("%s %s v%.0f h%.1f%s" % [c.display_name, "✓" if line_ok else "✗", gv3.walk_speed, shape.height, " transf." if c.can_transform else ""])
 	await _tap(IN.TRANSFORM)
 	await _seconds(0.5)
-	_check("Chasis: los 4 se aplican (stats, colisión, pivotes, armas, espada)", ok and gv3.mode == MechaController.Mode.JET,
+	_check("Chasis: los 5 se aplican (stats, colisión, pivotes, armas, espada)", ok and gv3.mode == MechaController.Mode.JET,
 		" · ".join(res))
 	await _reset_gv3()
 
 func _test_specials() -> void:
 	var lines: Array[String] = []
 	var all_ok: bool = true
-	for id: String in ["gv3", "sr5", "titan_v", "titan01"]:
+	for id: String in ["gv3", "sr5", "titan_v", "titan01", "ignis01"]:
 		await _reset_gv3(Vector3(-80.0, 0.0, 95.0))
 		gv3.apply_chassis(_chassis(id))
 		gv3.energy = gv3.max_energy
@@ -400,7 +405,7 @@ func _test_specials() -> void:
 			await _seconds(0.6)
 			ok = not is_instance_valid(fake)
 			extra = "borra proyectiles: %s" % ok
-		elif id == "gv3":
+		elif id == "gv3" or id == "ignis01":
 			await _tap(IN.SPECIAL)
 			await _seconds(0.15)
 			var inv: bool = gv3.invulnerable_time > 0.0
@@ -430,7 +435,7 @@ func _test_specials() -> void:
 		lines.append("%s %s %d de daño (%s)" % [_melee().data.special_name, "✓" if ok else "✗", int(dmg), extra])
 		_park(e)
 		e.max_health = 700.0
-	_check("Especiales de los 4 chasis", all_ok, " · ".join(lines))
+	_check("Especiales de los 5 chasis", all_ok, " · ".join(lines))
 	gv3.apply_chassis(_chassis("gv3"))
 
 func _test_upgrades() -> void:
@@ -544,7 +549,7 @@ func _test_stress() -> void:
 		IN.JUMP_ASCEND, IN.MELEE, IN.SPECIAL, IN.FIRE_PRIMARY, IN.FIRE_SECONDARY, IN.LOCK_ON, IN.DESCEND]
 	var bad: int = 0
 	var states_seen: Dictionary = {}
-	var chassis_ids: Array[String] = ["gv3", "sr5", "titan_v", "titan01"]
+	var chassis_ids: Array[String] = ["gv3", "sr5", "titan_v", "titan01", "ignis01"]
 	for i: int in 300:
 		var a: StringName = actions[randi() % actions.size()]
 		if randf() < 0.5:
@@ -552,7 +557,7 @@ func _test_stress() -> void:
 		else:
 			Input.action_release(a)
 		if i % 100 == 50:
-			gv3.apply_chassis(_chassis(chassis_ids[(i / 100) % 4]))
+			gv3.apply_chassis(_chassis(chassis_ids[(i / 100) % chassis_ids.size()]))
 		await _frames(3)
 		states_seen[gv3.state_machine.current_name()] = true
 		if not gv3.velocity.is_finite() or not gv3.global_position.is_finite():
@@ -891,7 +896,7 @@ func _test_full_burst() -> void:
 func _test_all_vehicles() -> void:
 	var lines: Array[String] = []
 	var all_ok: bool = true
-	for id: String in ["gv3", "sr5", "titan_v", "titan01"]:
+	for id: String in ["gv3", "sr5", "titan_v", "titan01", "ignis01"]:
 		await _reset_gv3(Vector3(20.0, 0.0, 100.0))
 		gv3.apply_chassis(_chassis(id))
 		gv3.max_health = 99999.0
@@ -913,7 +918,7 @@ func _test_all_vehicles() -> void:
 			fwd = gv3.camera_rig.get_aim_direction()
 			fwd.y = 0.0
 			fwd = fwd.normalized()
-		var zpos: Vector3 = gv3.global_position + fwd * (9.0 if id != "gv3" else 30.0)
+		var zpos: Vector3 = gv3.global_position + fwd * (30.0 if gv3.vehicle_flies() else 9.0)
 		zpos.y = 0.0
 		var z: Zombie = await _spawn_zombie("brute" if id == "titan01" else "runner", zpos)
 		z.health = 5000.0
@@ -943,7 +948,7 @@ func _test_all_vehicles() -> void:
 	gv3.apply_chassis(_chassis("gv3"))
 	await _frames(5)
 	gv3.recompute_stats()
-	_check("Vehículos: los 4 se transforman, se mueven más rápido que a pie, usan su habilidad y vuelven a robot",
+	_check("Vehículos: los 5 se transforman, se mueven más rápido que a pie, usan su habilidad y vuelven a robot",
 		all_ok, " · ".join(lines))
 
 ## GV-3: robot → guardián (C) vuela bajo y puede usar la espada; Q vuelve a robot.
@@ -1084,3 +1089,193 @@ func _test_glb_models() -> void:
 		and culled and no_physics and fb_off and fb_missing and clean and live and part_glb,
 		"slots %s · mallas procedurales en Neck %d · socket llama %s · material compartido %s · culling %s · sin física/luces %s · fallback %s/%s · limpieza %s · en juego %s · pieza .glb %s" % [
 			slots, proc_left, socket_ok, shared_mat, culled, no_physics, fb_off, fb_missing, clean, live, part_glb])
+
+# =====================================================================
+# v3.4 · Menú de pausa (Esc), ajustes persistentes, IGNIS-01 y fluidez de combos
+# =====================================================================
+func _test_pause_menu() -> void:
+	await _reset_gv3(Vector3(20.0, 0.0, 100.0))
+	var pm := main.get_node("PauseMenu") as PauseMenu
+	var hud := main.get_node("HUD") as HUD
+	if hud.is_picker_open():
+		hud._close_picker()
+	await _tap(IN.PAUSE)
+	await _frames(2)
+	var opened: bool = pm.is_open() and get_tree().paused
+	# Con el árbol en pausa el mecha no se mueve aunque se pulse avanzar.
+	var p0: Vector3 = gv3.global_position
+	Input.action_press(IN.MOVE_FORWARD)
+	await _frames(20)
+	Input.action_release(IN.MOVE_FORWARD)
+	var frozen: bool = gv3.global_position.distance_to(p0) < 0.01
+	# Ajustes y vuelta atrás con Esc (Esc en una subpágina vuelve a la principal).
+	pm._show_page("settings")
+	await _tap(IN.PAUSE)
+	await _frames(2)
+	var back_to_main: bool = pm.is_open() and (pm._pages["main"] as Control).visible
+	var web_quit_hidden: bool = pm._quit_btn.visible == (not OS.has_feature("web"))
+	# Reiniciar oleada desde la pausa: retira la horda y reanuda.
+	var d := main.get_node("WaveDirector") as WaveDirector
+	d.first_delay = 0.1
+	d.start()
+	await _seconds(0.1)
+	pm._refresh()
+	var restart_enabled: bool = not pm._restart_btn.disabled
+	await _tap(IN.PAUSE)  # cierra (estaba en la principal)
+	await _frames(2)
+	var closed: bool = not pm.is_open() and not get_tree().paused
+	pm.open()
+	pm.restart_wave()
+	await _frames(2)
+	var restarted: bool = not get_tree().paused and d.alive_count() == 0 and d.phase == WaveDirector.Phase.INTERMISSION
+	d.phase = WaveDirector.Phase.IDLE
+	_check("Pausa: Esc abre/cierra y congela el juego, Esc en Ajustes vuelve atrás, reiniciar oleada, Salir oculto en web",
+		opened and frozen and back_to_main and web_quit_hidden and restart_enabled and closed and restarted,
+		"abre %s · congela %s · atrás %s · salir ok %s · reinicio activo %s · cierra %s · reinicia %s" % [
+			opened, frozen, back_to_main, web_quit_hidden, restart_enabled, closed, restarted])
+
+func _test_settings_persist() -> void:
+	var real_path: String = Settings.file_path
+	var snapshot: Array = [Settings.render_scale, Settings.quality, Settings.glb_models, Settings.master_volume,
+		Settings.sfx_volume, Settings.ambient_volume, Settings.mouse_sensitivity, Settings.show_hints, Settings.max_fps, Settings.invert_y]
+	Settings.file_path = "user://settings_test.cfg"
+	Settings.render_scale = 0.7
+	Settings.quality = Settings.Quality.LOW
+	Settings.glb_models = false
+	Settings.master_volume = 0.5
+	Settings.sfx_volume = 0.25
+	Settings.ambient_volume = 0.0
+	Settings.mouse_sensitivity = 1.8
+	Settings.show_hints = false
+	Settings.max_fps = 30
+	Settings.invert_y = true
+	Settings.apply()
+	var saved: bool = Settings.save_settings() == OK
+	var applied: bool = is_equal_approx(get_tree().root.scaling_3d_scale, 0.7) and not ModelLibrary.enabled \
+		and absf(Settings.bus_volume(&"SFX") - 0.25) < 0.01 and Engine.max_fps == 30 \
+		and absf(gv3.camera_rig.mouse_sensitivity - gv3.camera_rig._base_mouse_sens * 1.8) < 0.00001 and gv3.camera_rig.invert_y \
+		and not (main.find_child("Sun", true, false) as DirectionalLight3D).shadow_enabled
+	# Otra "sesión": valores distintos en memoria y se recargan del archivo.
+	Settings.render_scale = 1.0
+	Settings.quality = Settings.Quality.HIGH
+	Settings.glb_models = true
+	Settings.master_volume = 1.0
+	Settings.mouse_sensitivity = 1.0
+	var loaded: bool = Settings.load_settings() and is_equal_approx(Settings.render_scale, 0.7) \
+		and Settings.quality == Settings.Quality.LOW and not Settings.glb_models and is_equal_approx(Settings.master_volume, 0.5) \
+		and is_equal_approx(Settings.mouse_sensitivity, 1.8) and not Settings.show_hints and Settings.max_fps == 30
+	DirAccess.remove_absolute(ProjectSettings.globalize_path("user://settings_test.cfg"))
+	# Restaurar los ajustes reales.
+	Settings.file_path = real_path
+	Settings.render_scale = snapshot[0]
+	Settings.quality = snapshot[1]
+	Settings.glb_models = snapshot[2]
+	Settings.master_volume = snapshot[3]
+	Settings.sfx_volume = snapshot[4]
+	Settings.ambient_volume = snapshot[5]
+	Settings.mouse_sensitivity = snapshot[6]
+	Settings.show_hints = snapshot[7]
+	Settings.max_fps = snapshot[8]
+	Settings.invert_y = snapshot[9]
+	Settings.apply()
+	_check("Ajustes: se aplican al instante (escala 3D, calidad/sombras, .glb, buses de audio, FPS, sensibilidad) y persisten en settings.cfg",
+		saved and applied and loaded, "guardado %s · aplicado %s · recargado %s" % [saved, applied, loaded])
+
+## IGNIS-01: combo de 5 golpes rápidos, uppercut final que lanza y Erupción ígnea.
+func _test_ignis_fighter() -> void:
+	await _reset_gv3(Vector3(-80.0, 0.0, 95.0))
+	gv3.apply_chassis(_chassis("ignis01"))
+	gv3.max_health = 99999.0
+	gv3.health = 99999.0
+	await _frames(5)
+	var fists: bool = _melee().data.archetype == MeleeData.Archetype.FISTS and _melee().data.combo.size() == 5
+	var flames: bool = gv3.visual.find_child("Vane_0", true, false) != null
+	var e := _activate("Enemy_Static", Vector3(-80.0, 0.0, 87.0))
+	e.max_health = 9000.0
+	e.health = 9000.0
+	var hits: Array[int] = [0]
+	var cb := func(_t: Node3D, _d: float, _b: bool) -> void: hits[0] += 1
+	_melee().hit_landed.connect(cb)
+	var t0: int = Time.get_ticks_msec()
+	for k: int in 5:
+		await _tap(IN.MELEE)
+		await _seconds(0.14)
+	await _seconds(0.5)
+	var combo_ms: int = Time.get_ticks_msec() - t0
+	var last_label: String = _melee().last_label
+	_melee().hit_landed.disconnect(cb)
+	_park(e)
+	# Erupción contra zombis: explosión que los eleva.
+	await _reset_gv3(Vector3(20.0, 0.0, 100.0))
+	gv3.energy = gv3.max_energy
+	var zs: Array[Zombie] = []
+	for k: int in 3:
+		var z: Zombie = await _spawn_zombie("runner", Vector3(16.0 + k * 4.0, 0.0, 90.0))
+		z.health = 3000.0
+		zs.append(z)
+	await _frames(3)
+	await _tap(IN.SPECIAL)
+	var launched: int = 0
+	var damaged: int = 0
+	for f: int in 90:
+		await _frames(1)
+		for z: Zombie in zs:
+			if z.state == Zombie.Z.AIRBORNE:
+				launched = maxi(launched, 1)
+	for z: Zombie in zs:
+		if z.health < 3000.0:
+			damaged += 1
+		z.queue_free()
+	gv3.apply_chassis(_chassis("gv3"))
+	await _frames(3)
+	gv3.recompute_stats()
+	_check("IGNIS-01: puños ígneos, combo de 5 golpes y Erupción ígnea que daña y eleva a la horda",
+		fists and flames and hits[0] >= 5 and last_label == "combo" and damaged >= 2 and launched > 0,
+		"puños %s · halo de llamas %s · impactos %d en %d ms · Erupción: dañados %d/3, elevados %s" % [fists, flames, hits[0], combo_ms, damaged, launched > 0])
+
+## Fluidez GB4: búfer largo (pulsar antes de tiempo cuenta), ligero tras pesado
+## reinicia el combo sin esperar toda la recuperación y cancelación temprana al acertar.
+func _test_combo_flow() -> void:
+	await _reset_gv3(Vector3(-80.0, 0.0, 95.0))
+	var e := _activate("Enemy_Static", Vector3(-80.0, 0.0, 86.0))
+	e.max_health = 9000.0
+	e.health = 9000.0
+	await _frames(3)
+	var buffer_ok: bool = gv3.LONG_BUFFER_TIME > gv3.input_buffer_time
+	# Pesado y, durante su golpe, ligero: debe volver al combo (paso 0) antes de que acabe la recuperación.
+	await _tap(IN.HEAVY)
+	await _seconds(0.12)
+	await _tap(IN.MELEE)
+	var restarted: bool = false
+	var heavy_total: float = _melee().data.heavy_step.total_time()
+	var t: float = 0.0
+	while t < heavy_total + 0.4:
+		await _frames(1)
+		t += 1.0 / 60.0
+		if _melee().last_label == "combo":
+			restarted = true
+			break
+	var early: bool = restarted and t < heavy_total + 0.05
+	await _seconds(0.6)
+	# Cancelación temprana a Quick Boost tras conectar.
+	await _reset_gv3(Vector3(-80.0, 0.0, 95.0))
+	e = _activate("Enemy_Static", Vector3(-80.0, 0.0, 86.0))
+	e.health = e.max_health
+	await _tap(IN.MELEE)
+	var boosted: bool = false
+	for f: int in 30:
+		await _frames(1)
+		if _melee().had_contact():
+			await _tap(IN.QUICK_BOOST)
+			# El hit-stop congela el tiempo de juego unos ticks: se espera a que corra.
+			for g: int in 40:
+				await _frames(1)
+				if gv3.state_machine.current_name() == &"QuickBoost":
+					boosted = true
+					break
+			break
+	_park(e)
+	await _seconds(0.6)
+	_check("Combos GB4: búfer largo, ligero tras pesado reinicia el combo antes de tiempo y cancelación temprana al acertar",
+		buffer_ok and restarted and early and boosted,
+		"búfer %s · reinicio %s (a %.2f s de %.2f) · boost al acertar %s" % [buffer_ok, restarted, t, heavy_total, boosted])

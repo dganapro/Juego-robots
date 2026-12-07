@@ -640,6 +640,7 @@ func _build() -> void:
 		_meshes.append(mi)
 	_build_halo()
 	_voice = AudioStreamPlayer3D.new()
+	_voice.bus = &"SFX"
 	_voice.unit_size = 12.0
 	_voice.max_distance = 200.0
 	_voice.max_polyphony = 2

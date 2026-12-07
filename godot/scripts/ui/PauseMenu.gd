@@ -1,0 +1,398 @@
+class_name PauseMenu
+extends CanvasLayer
+## Menú de pausa (Esc / P / Start del mando / botón II táctil).
+## Pausa el árbol (get_tree().paused), libera el ratón y lo vuelve a capturar al
+## reanudar. Páginas:
+##   PAUSA   → Reanudar · Ajustes · Build · Reiniciar oleada · Hangar · Salir
+##   AJUSTES → Pantalla, Gráficos, Audio y Controles (se aplican al instante y se
+##             guardan en user://settings.cfg vía el autoload Settings)
+##   BUILD   → piezas equipadas por ranura (color de rareza), bonificaciones
+##             totales, mejoras de oleada y récord de cadena BREAK.
+## Navegable con ratón, táctil y mando (foco en el primer botón al abrir).
+## Salir se oculta en web (el navegador no deja cerrar la pestaña).
+
+signal opened
+signal closed
+
+const C_HUD := Color(0.55, 0.92, 1.0)
+const C_DIM := Color(0.55, 0.65, 0.72)
+const C_OK := Color(0.45, 1.0, 0.6)
+
+var mecha: MechaController
+var hud: HUD
+var director: WaveDirector
+
+var _dim: ColorRect
+var _panel: Panel
+var _title: Label
+var _pages: Dictionary = {}          # nombre → Control
+var _first_focus: Dictionary = {}    # nombre → Control
+var _restart_btn: Button
+var _hangar_btn: Button
+var _quit_btn: Button
+var _summary: Label
+var _build_box: VBoxContainer
+var _was_captured: bool = false
+var _glb_was: bool = true
+
+func _ready() -> void:
+	layer = 30
+	process_mode = Node.PROCESS_MODE_ALWAYS
+	_build()
+	visible = false
+	_bind.call_deferred()
+
+func _bind() -> void:
+	for p: Node in get_tree().get_nodes_in_group(&"player"):
+		if int(p.get("player_index")) == 0:
+			mecha = p as MechaController
+	var root: Node = get_parent()
+	if root != null:
+		hud = root.find_child("HUD", true, false) as HUD
+		director = root.find_child("WaveDirector", true, false) as WaveDirector
+	# Ajustes que dependen de la escena (sol, entorno) ahora que existe.
+	Settings._apply_to_scene()
+
+# =====================================================================
+# Abrir / cerrar
+# =====================================================================
+func _process(_delta: float) -> void:
+	if Input.is_action_just_pressed(InputSetup.PAUSE):
+		toggle()
+
+func is_open() -> bool:
+	return visible
+
+func toggle() -> void:
+	if visible:
+		if _pages.get("main") != null and not (_pages["main"] as Control).visible:
+			_show_page("main")  # Esc dentro de Ajustes/Build vuelve atrás
+		else:
+			close()
+	else:
+		open()
+
+func open() -> void:
+	if visible:
+		return
+	visible = true
+	get_tree().paused = true
+	_was_captured = Input.mouse_mode == Input.MOUSE_MODE_CAPTURED
+	if DisplayServer.get_name() != "headless":
+		Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+	_glb_was = Settings.glb_models
+	_refresh()
+	_show_page("main")
+	opened.emit()
+
+func close() -> void:
+	if not visible:
+		return
+	visible = false
+	Settings.save_settings()
+	get_tree().paused = false
+	Input.action_release(InputSetup.PAUSE)  # el botón táctil no recibe el "soltar" en pausa
+	if _was_captured and mecha != null:
+		mecha.camera_rig.capture_mouse(true)
+	closed.emit()
+
+# =====================================================================
+# Acciones
+# =====================================================================
+func restart_wave() -> void:
+	if director != null and director.is_running():
+		director.restart_wave()
+	close()
+
+func open_hangar() -> void:
+	close()
+	if hud != null:
+		hud._open_hangar()
+
+func quit_game() -> void:
+	Settings.save_settings()
+	if OS.has_feature("web"):
+		return
+	get_tree().paused = false
+	get_tree().quit()
+
+func _hangar_allowed() -> bool:
+	return director == null or not director.is_running() or director.phase == WaveDirector.Phase.INTERMISSION
+
+# =====================================================================
+# Construcción de la interfaz (por código, sin escenas extra)
+# =====================================================================
+func _build() -> void:
+	_dim = ColorRect.new()
+	_dim.color = Color(0.0, 0.02, 0.04, 0.62)
+	_dim.set_anchors_preset(Control.PRESET_FULL_RECT)
+	add_child(_dim)
+	_panel = Panel.new()
+	_panel.anchor_left = 0.5
+	_panel.anchor_right = 0.5
+	_panel.anchor_top = 0.5
+	_panel.anchor_bottom = 0.5
+	_panel.offset_left = -470
+	_panel.offset_right = 470
+	_panel.offset_top = -340
+	_panel.offset_bottom = 340
+	var sb := StyleBoxFlat.new()
+	sb.bg_color = Color(0.02, 0.06, 0.09, 0.95)
+	sb.border_color = C_HUD
+	sb.set_border_width_all(1)
+	sb.border_width_top = 4
+	sb.set_corner_radius_all(10)
+	_panel.add_theme_stylebox_override(&"panel", sb)
+	add_child(_panel)
+	_title = _label(_panel, "PAUSA", 32, C_HUD)
+	_title.position = Vector2(32, 18)
+	var area := Control.new()
+	area.position = Vector2(32, 76)
+	area.size = Vector2(876, 580)
+	_panel.add_child(area)
+	_pages["main"] = _build_main(area)
+	_pages["settings"] = _build_settings(area)
+	_pages["build"] = _build_build(area)
+
+func _show_page(page: String) -> void:
+	for k: String in _pages:
+		(_pages[k] as Control).visible = k == page
+	_title.text = {"main": "PAUSA", "settings": "AJUSTES", "build": "BUILD"}[page]
+	if page == "build":
+		_refresh_build()
+	var f: Control = _first_focus.get(page)
+	if f != null and f.is_inside_tree():
+		f.grab_focus()
+
+func _build_main(area: Control) -> Control:
+	var page := HBoxContainer.new()
+	page.set_anchors_preset(Control.PRESET_FULL_RECT)
+	page.add_theme_constant_override(&"separation", 32)
+	area.add_child(page)
+	var col := VBoxContainer.new()
+	col.custom_minimum_size = Vector2(330, 0)
+	col.add_theme_constant_override(&"separation", 12)
+	page.add_child(col)
+	var resume := _button(col, "Reanudar  (Esc)", close)
+	_first_focus["main"] = resume
+	_button(col, "Ajustes", func() -> void: _show_page("settings"))
+	_button(col, "Build y piezas", func() -> void: _show_page("build"))
+	_restart_btn = _button(col, "Reiniciar oleada", restart_wave)
+	_hangar_btn = _button(col, "Hangar", open_hangar)
+	_quit_btn = _button(col, "Salir del juego", quit_game)
+	_quit_btn.visible = not OS.has_feature("web")
+	_summary = _label(page, "", 18, Color(0.88, 0.95, 1.0))
+	_summary.custom_minimum_size = Vector2(500, 0)
+	_summary.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	return page
+
+func _refresh() -> void:
+	var lines: Array[String] = []
+	if mecha != null and mecha.chassis != null:
+		lines.append("%s · %s" % [mecha.chassis.display_name, mecha.chassis.role])
+	if director != null:
+		lines.append("Oleada %d · bajas %d · récord oleada %d" % [director.wave, director.kills, director.best_wave])
+	lines.append("Mejor cadena BREAK: ×%d" % GameFeelManager.best_break_chain)
+	lines.append("")
+	lines.append("Esc / Start: reanudar · flechas o stick: navegar")
+	_summary.text = "\n".join(lines)
+	_restart_btn.disabled = director == null or not director.is_running()
+	_hangar_btn.disabled = not _hangar_allowed()
+	_hangar_btn.text = "Hangar" if _hangar_allowed() else "Hangar (entre oleadas)"
+
+# ---------------------------------------------------------------------
+func _build_settings(area: Control) -> Control:
+	var page := VBoxContainer.new()
+	page.set_anchors_preset(Control.PRESET_FULL_RECT)
+	page.add_theme_constant_override(&"separation", 8)
+	area.add_child(page)
+	var tabs := TabContainer.new()
+	tabs.custom_minimum_size = Vector2(876, 500)
+	tabs.add_theme_font_size_override(&"font_size", 18)
+	page.add_child(tabs)
+	# --- Pantalla ---
+	var disp := _tab(tabs, "Pantalla")
+	var fs := _check(disp, "Pantalla completa", Settings.fullscreen, func(v: bool) -> void:
+		Settings.fullscreen = v
+		Settings.apply())
+	fs.disabled = OS.has_feature("web")  # en web: botón ⛶ de la página
+	_first_focus["settings"] = fs
+	_check(disp, "V-Sync (sin tearing; desactivar puede subir FPS y calor)", Settings.vsync, func(v: bool) -> void:
+		Settings.vsync = v
+		Settings.apply())
+	_slider(disp, "Escala de resolución 3D", Settings.render_scale, 0.5, 1.0, 0.05, func(v: float) -> void:
+		Settings.render_scale = v
+		Settings.apply(), true)
+	_option(disp, "Límite de FPS (bajar = menos ventilador)", ["Sin límite", "30", "60", "120"],
+		maxi(Settings.FPS_OPTIONS.find(Settings.max_fps), 0), func(i: int) -> void:
+			Settings.max_fps = Settings.FPS_OPTIONS[i]
+			Settings.apply())
+	# --- Gráficos ---
+	var gfx := _tab(tabs, "Gráficos")
+	_option(gfx, "Calidad", ["Baja (sin sombras)", "Media", "Alta"], int(Settings.quality), func(i: int) -> void:
+		Settings.set_quality(i))
+	_check(gfx, "Modelos 3D (.glb) donde existan", Settings.glb_models, func(v: bool) -> void:
+		Settings.glb_models = v
+		Settings.apply()
+		if mecha != null and mecha.chassis != null:
+			mecha.apply_chassis(mecha.chassis))  # reconstruye el mecha con/sin modelos
+	_label(gfx, "Baja: sin sombras ni glow, menos partículas. Media: sombras de 2048. Alta: 4096, SSAO y MSAA (escritorio).", 14, C_DIM).autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	# --- Audio ---
+	var aud := _tab(tabs, "Audio")
+	_slider(aud, "Volumen general", Settings.master_volume, 0.0, 1.0, 0.05, func(v: float) -> void:
+		Settings.master_volume = v
+		Settings.apply(), true)
+	_slider(aud, "Efectos (disparos, golpes, zombis)", Settings.sfx_volume, 0.0, 1.0, 0.05, func(v: float) -> void:
+		Settings.sfx_volume = v
+		Settings.apply(), true)
+	_slider(aud, "Ambiente (propulsores)", Settings.ambient_volume, 0.0, 1.0, 0.05, func(v: float) -> void:
+		Settings.ambient_volume = v
+		Settings.apply(), true)
+	# --- Controles ---
+	var ctl := _tab(tabs, "Controles")
+	_slider(ctl, "Sensibilidad del ratón", Settings.mouse_sensitivity, 0.2, 3.0, 0.1, func(v: float) -> void:
+		Settings.mouse_sensitivity = v
+		Settings.apply(), false)
+	_slider(ctl, "Sensibilidad del mando", Settings.pad_sensitivity, 0.2, 3.0, 0.1, func(v: float) -> void:
+		Settings.pad_sensitivity = v
+		Settings.apply(), false)
+	_check(ctl, "Invertir eje Y", Settings.invert_y, func(v: bool) -> void:
+		Settings.invert_y = v
+		Settings.apply())
+	_check(ctl, "Mostrar ayudas de teclas", Settings.show_hints, func(v: bool) -> void:
+		Settings.show_hints = v
+		Settings.apply())
+	_check(ctl, "Controles táctiles en pantalla", Settings.touch_controls, func(v: bool) -> void:
+		Settings.touch_controls = v
+		Settings.apply())
+	_button(page, "Volver", func() -> void: _show_page("main"))
+	return page
+
+# ---------------------------------------------------------------------
+func _build_build(area: Control) -> Control:
+	var page := VBoxContainer.new()
+	page.set_anchors_preset(Control.PRESET_FULL_RECT)
+	page.add_theme_constant_override(&"separation", 10)
+	area.add_child(page)
+	_build_box = VBoxContainer.new()
+	_build_box.add_theme_constant_override(&"separation", 6)
+	_build_box.custom_minimum_size = Vector2(876, 500)
+	page.add_child(_build_box)
+	_first_focus["build"] = _button(page, "Volver", func() -> void: _show_page("main"))
+	return page
+
+## Piezas por ranura + bonificaciones totales + mejoras + cadena (legible de un vistazo).
+func _refresh_build() -> void:
+	for c: Node in _build_box.get_children():
+		c.queue_free()
+	if mecha == null:
+		return
+	var build := mecha.get_node_or_null("Build") as BuildManager
+	var grid := GridContainer.new()
+	grid.columns = 2
+	grid.add_theme_constant_override(&"h_separation", 24)
+	grid.add_theme_constant_override(&"v_separation", 4)
+	_build_box.add_child(grid)
+	for slot: int in PartData.Slot.size():
+		_label(grid, PartData.slot_name(slot as PartData.Slot), 16, C_DIM).custom_minimum_size = Vector2(150, 0)
+		var part: PartData = build.part_in(slot as PartData.Slot) if build != null else null
+		if part != null:
+			_label(grid, "%s — %s" % [part.display_name, part.description], 16, PartData.rarity_color(part.rarity))
+		else:
+			_label(grid, "— vacía (rompe enemigos para conseguir piezas)", 16, Color(0.4, 0.45, 0.5))
+	var melee := mecha.get_node_or_null("MeleeSystem") as MeleeSystem
+	var weapons := mecha.get_node_or_null("WeaponSystem") as WeaponSystem
+	var bonus: Array[String] = [
+		"Blindaje %d" % int(mecha.max_health),
+		"Daño CC ×%.2f" % (melee.melee_damage_mult if melee != null else 1.0),
+		"Ruptura ×%.2f" % (melee.break_mult if melee != null else 1.0),
+		"Carga Burst ×%.2f" % mecha.burst_gain_mult,
+		"Misiles +%d" % (weapons.missile_count if weapons != null else 0),
+		"Reducción de daño %d %%" % int(mecha.armor * 100.0),
+	]
+	_label(_build_box, "", 6, C_DIM)
+	_label(_build_box, "TOTAL  ·  " + "  ·  ".join(bonus), 17, C_OK).autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	var ups := mecha.get_node_or_null("Upgrades") as UpgradeManager
+	var up_lines: Array[String] = []
+	if ups != null:
+		for u: UpgradeData in ups.catalog:
+			if ups.level_of(u.id) > 0:
+				up_lines.append("%s ×%d" % [u.display_name, ups.level_of(u.id)])
+	_label(_build_box, "Mejoras de oleada: " + (", ".join(up_lines) if not up_lines.is_empty() else "ninguna"), 15, C_HUD).autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_label(_build_box, "Cadena BREAK: rompe otro enemigo en < 6 s para subirla (+20 %% de botín por nivel). Récord: ×%d" % GameFeelManager.best_break_chain, 15, C_DIM).autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+
+# =====================================================================
+# Helpers de widgets
+# =====================================================================
+func _label(parent: Node, text: String, size: int, color: Color) -> Label:
+	var l := Label.new()
+	l.text = text
+	l.add_theme_font_size_override(&"font_size", size)
+	l.add_theme_color_override(&"font_color", color)
+	parent.add_child(l)
+	return l
+
+func _button(parent: Node, text: String, cb: Callable) -> Button:
+	var b := Button.new()
+	b.text = text
+	b.custom_minimum_size = Vector2(0, 50)
+	b.add_theme_font_size_override(&"font_size", 20)
+	b.pressed.connect(cb)
+	parent.add_child(b)
+	return b
+
+func _tab(tabs: TabContainer, title: String) -> VBoxContainer:
+	var v := VBoxContainer.new()
+	v.name = title
+	v.add_theme_constant_override(&"separation", 14)
+	var m := MarginContainer.new()
+	m.name = title
+	for side: String in ["left", "right", "top", "bottom"]:
+		m.add_theme_constant_override("margin_" + side, 18)
+	m.add_child(v)
+	tabs.add_child(m)
+	return v
+
+func _check(parent: Node, text: String, value: bool, cb: Callable) -> CheckButton:
+	var c := CheckButton.new()
+	c.text = text
+	c.button_pressed = value
+	c.add_theme_font_size_override(&"font_size", 18)
+	c.toggled.connect(cb)
+	parent.add_child(c)
+	return c
+
+func _slider(parent: Node, text: String, value: float, lo: float, hi: float, step: float, cb: Callable, percent: bool) -> HSlider:
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override(&"separation", 16)
+	parent.add_child(row)
+	var l := _label(row, text, 18, Color(0.88, 0.95, 1.0))
+	l.custom_minimum_size = Vector2(380, 0)
+	var s := HSlider.new()
+	s.min_value = lo
+	s.max_value = hi
+	s.step = step
+	s.value = value
+	s.custom_minimum_size = Vector2(300, 32)
+	row.add_child(s)
+	var v := _label(row, "", 18, C_HUD)
+	var fmt := func(x: float) -> String: return "%d %%" % int(round(x * 100.0)) if percent else "×%.1f" % x
+	v.text = fmt.call(value)
+	s.value_changed.connect(func(x: float) -> void:
+		v.text = fmt.call(x)
+		cb.call(x))
+	return s
+
+func _option(parent: Node, text: String, items: Array, selected: int, cb: Callable) -> OptionButton:
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override(&"separation", 16)
+	parent.add_child(row)
+	_label(row, text, 18, Color(0.88, 0.95, 1.0)).custom_minimum_size = Vector2(380, 0)
+	var o := OptionButton.new()
+	for it: Variant in items:
+		o.add_item(String(it))
+	o.select(selected)
+	o.add_theme_font_size_override(&"font_size", 18)
+	o.item_selected.connect(cb)
+	row.add_child(o)
+	return o

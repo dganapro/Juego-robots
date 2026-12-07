@@ -3,12 +3,12 @@
 Juego 3D de mechas para navegador (Three.js r128). Se juega en PC y en celular en horizontal.
 Pilotos: **GV-3 Gaviota · SR-5 Centella · TITÁN-V · TITÁN-01**. Todos los diseños son originales.
 
-## Versión Godot 4 · modo Horda (v3.3)
+## Versión Godot 4 · modo Horda (v3.4)
 
 - **Jugar en el navegador o en el celular (pantalla completa, instalable):** `https://dganapro.github.io/Juego-robots/horda/`
   (requiere GitHub Pages activado: *Settings → Pages → rama `main`, carpeta `/ (root)`*).
 - **Proyecto Godot** en [`godot/`](godot/): abrir `godot/project.godot` con Godot 4.7.
-  Pruebas: `godot --headless --path godot res://tests/TestRunner.tscn` (30 de 30).
+  Pruebas: `godot --headless --path godot res://tests/TestRunner.tscn` (34 de 34).
   Documentación: [`godot/docs/PLAN_V3.md`](godot/docs/PLAN_V3.md) y [`godot/docs/MODELOS_GLB.md`](godot/docs/MODELOS_GLB.md).
 - Build web lista en [`horda/`](horda/) (generada con `godot/tools/web/build_web.sh`).
 

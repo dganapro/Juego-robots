@@ -243,3 +243,46 @@ Guía de carpetas, sockets y flujo de trabajo: `docs/MODELOS_GLB.md`.
 Peso: los 3 `.glb` de muestra pesan unos 180 KB de fuente; al exportar solo va la versión importada y comprimida.
 
 Pruebas: **30 de 30**. Si tocas modelos, revisa «Modelos .glb…», «Chasis: los 4 se aplican…», «Vehículos…» y «Piezas…».
+
+---
+
+# v3.4 · Menú de pausa con ajustes, IGNIS-01 «Brasa» y combos más fluidos
+
+## Plan por archivos
+
+| Archivo | Cambio |
+|---|---|
+| `autoloads/Settings.gd` (nuevo, autoload) | Ajustes que se aplican al instante y se guardan en `user://settings.cfg`. **Pantalla**: completa (escritorio), V-Sync, escala 3D 50–100 %, límite de FPS 30/60/120. **Gráficos**: preajuste Bajo/Medio/Alto (atlas de sombras 1024/2048/4096, sol sin sombra en Bajo, cortes, SSAO, glow, niebla de altura, MSAA y partículas/luces de FX) y modelos `.glb` (`ModelLibrary.enabled`). **Audio**: crea los buses `SFX` y `Ambient` y aplica los volúmenes de Master/SFX/Ambiente. **Controles**: sensibilidad de ratón y mando, invertir Y, ayudas y controles táctiles. Señal `changed`. Web y táctil arrancan en Medio con escala 0,8 |
+| `scripts/ui/PauseMenu.gd` (nuevo) | Menú con Esc/P/Start/botón II que pausa el árbol y libera el ratón. Páginas **Pausa** (Reanudar, Ajustes, Build, Reiniciar oleada, Hangar —solo entre oleadas—, Salir —oculto en web—), **Ajustes** (4 pestañas) y **Build** (piezas por ranura con color de rareza, totales, mejoras de oleada y récord de cadena). Navegable con ratón, táctil y mando. Esc dentro de una subpágina vuelve a la principal |
+| `autoloads/InputSetup.gd` | Acción `pause` (Esc, P, Start). `toggle_mouse` pasa a F2. El hangar con mando se abre desde la pausa. `pick_5` (tecla 5) para el 5.º chasis |
+| `scripts/camera/CameraRig.gd` | Sensibilidad e inversión desde Settings; `capture_mouse()` público; no recaptura el ratón con el juego en pausa |
+| `scripts/ui/TouchControls.gd` | Botón **II** (pausa); respeta «Controles táctiles». La escala 3D y la calidad las lleva Settings |
+| `scripts/ui/HUD.gd` | La ayuda respeta «Mostrar ayudas». Cadena BREAK con su recompensa («botín +40 % · fragmentos ×5»). El hangar indica las piezas que se conservan (N/7). Picks 1–5. La línea de vuelo solo menciona el Guardián si el chasis lo tiene |
+| `scripts/zombies/WaveDirector.gd` | `restart_wave()`: retira la horda, repara a los jugadores y repite la oleada tras 2 s |
+| `autoloads/GameFeelManager.gd` | `best_break_chain` y `break_loot_bonus()` |
+| `scripts/data/ChassisData.gd` | `Style.IGNIS`, `Vehicle.METEOR` (vuela), `VehicleSpecial.METEOR_STRIKE` |
+| `scripts/data/MeleeData.gd` | `Special.ERUPTION`, `Archetype.FISTS` |
+| `scripts/mecha/chassis/ChassisBuilder.gd` | `_build_ignis()`: luchador original (cintura estrecha, guanteletes con nudilleras, cresta en V con cuerno, aletas ígneas en hombros y pantorrillas, halo de 5 álabes de energía). `_build_meteor()`: proyectil blindado con puño-ariete y alas de llama |
+| `scripts/combat/MeleeSystem.gd` | Puños de llama para FISTS (sin hoja); `eruption()`; `had_contact()` |
+| `scripts/mecha/states/MeleeAttack.gd` | ERUPCIÓN (embestida invulnerable y explosión al final). **Fluidez**: ligero tras pesado/remate/cargado/picado reinicia el combo al 40 % de la recuperación; si el golpe conectó, se puede cancelar a la mitad de su fase activa |
+| `scripts/mecha/MechaController.gd` | Búfer largo de 0,24 s para ligero, pesado, especial y Burst |
+| `scripts/combat/VehicleAbility.gd` | IMPACTO METEORO: embestida ígnea hacia la mira y explosión en área |
+| `tools/DataBuilder.gd` | Datos del IGNIS-01: combo de 5 golpes (jab, directo, gancho, patada giratoria y uppercut que lanza), árbol pesado, Erupción, meteoro y `model_set = &"ignis01"` |
+| `art/models/ignis01/LEEME.md` | Carpeta lista para sus `.glb`; vacía = 100 % procedural |
+| `tools/SceneBuilder.gd` | Nodo `PauseMenu` en Main; los audios van a los buses SFX o Ambient |
+| `scripts/zombies/Zombie.gd` | La voz de los zombis va al bus SFX |
+| `project.godot` | Autoload `Settings` |
+| `tests/test_runner.gd` | 4 tests nuevos (pausa, ajustes, IGNIS-01, fluidez de combos). Los tests de chasis, especiales, vehículos y estrés incluyen el 5.º chasis |
+| `tests/capture.gd` | Capturas del IGNIS-01 (robot y meteoro) y del menú de pausa |
+
+Peso: 0 texturas y 0 luces nuevas. El IGNIS-01 es procedural con materiales compartidos. El menú se construye por código con controles estándar de Godot.
+
+## Pruebas
+
+**34 de 34.** Si tocas estos sistemas, revisa:
+
+| Si tocas… | Revisa |
+|---|---|
+| Pausa | «Pausa…», «Ajustes…», «HUD v3.2» |
+| IGNIS-01 | «IGNIS-01…», «Chasis: los 5…», «Especiales de los 5…», «Vehículos: los 5…» |
+| Combos | «Combos GB4…», «GB4: pesado…», «GB4: golpe pesado cargado…», «Cancelación…» |

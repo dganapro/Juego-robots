@@ -170,6 +170,34 @@ static func _build_melee() -> void:
 	_heavy_tree(t1, 1.5, 13.0, 0.7, 0.1, 0.48)
 	_save(t1, DIR + "melee/titan01_plasma.tres")
 
+	# IGNIS-01: artes marciales. Combo de 5 golpes muy rápidos (jab, directo,
+	# gancho, patada giratoria, uppercut que lanza), poco hit-stop por golpe y
+	# especial ERUPCIÓN: embestida invulnerable + explosión ígnea que eleva a la horda.
+	var ig := MeleeData.new()
+	ig.weapon_name = "Puños ígneos"
+	ig.archetype = MeleeData.Archetype.FISTS
+	ig.combo = [
+		_step("Jab", 32.0, 0.04, 0.07, 0.11, 7.0, 110.0, 24.0, 1, false, 9.0, 0.035),
+		_step("Directo", 34.0, 0.04, 0.07, 0.11, 7.0, 110.0, 20.0, -1, false, 9.0, 0.035),
+		_step("Gancho", 42.0, 0.05, 0.08, 0.13, 7.5, 140.0, 18.0, 1, false, 11.0, 0.04),
+		_step("Patada giratoria", 58.0, 0.06, 0.10, 0.16, 8.5, 230.0, 16.0, 1, false, 14.0, 0.05),
+		_gb4(_step("Uppercut ígneo", 105.0, 0.08, 0.10, 0.26, 8.0, 120.0, 26.0, 0, true, 10.0), 13.0, 9.0, 120.0, 0.0, 0.0, 0.0, 4.0),
+	]
+	ig.combo_window = 0.32
+	ig.special = MeleeData.Special.ERUPTION
+	ig.special_name = "Erupción ígnea"
+	ig.special_step = _gb4(_step("Erupción ígnea", 90.0, 0.06, 0.30, 0.30, 7.5, 360.0, 52.0, 1, true, 18.0), 14.0, 0.0, 160.0, 0.0, 0.0, 0.0, 6.0)
+	ig.special_cooldown = 6.5
+	ig.special_energy = 28.0
+	ig.dual_wield = true
+	ig.energy_blade = true
+	ig.blade_length = 1.6
+	ig.blade_width = 1.0
+	ig.blade_color = Color(1.0, 0.55, 0.15)
+	ig.blade_energy = 5.5
+	_heavy_tree(ig, 0.9, 8.0, 1.35, 0.04, 0.26)
+	_save(ig, DIR + "melee/ignis01_fists.tres")
+
 # =====================================================================
 # CHASIS
 # =====================================================================
@@ -310,6 +338,42 @@ static func _build_chassis() -> void:
 	t1.wear = 0.6
 	t1.grime = 0.55
 	_save(t1, DIR + "chassis/titan01.tres")
+
+	var ic := ChassisData.new()
+	ic.id = &"ignis01"
+	ic.display_name = "IGNIS-01 Brasa"
+	ic.role = "Luchador ígneo"
+	ic.description = "Artes marciales con puños de llama: combos de 5 golpes y patadas. Robot: Erupción ígnea (embestida y explosión que eleva a la horda). Meteoro: Impacto meteoro."
+	ic.style = ChassisData.Style.IGNIS
+	ic.height = 8.2
+	ic.radius = 1.9
+	ic.mass = 1.05
+	ic.armor = 0.06
+	ic.can_transform = true
+	ic.vehicle = ChassisData.Vehicle.METEOR
+	ic.vehicle_name = "METEORO"
+	ic.vehicle_special = ChassisData.VehicleSpecial.METEOR_STRIKE
+	ic.vehicle_special_name = "Impacto meteoro"
+	ic.vehicle_special_cooldown = 6.0
+	ic.vehicle_special_energy = 24.0
+	ic.vehicle_special_damage = 240.0
+	# Carpeta preparada para modelos .glb (art/models/ignis01/); vacía = 100 % procedural.
+	ic.model_set = &"ignis01"
+	ic.stats = {"walk_speed": 19.5, "ground_acceleration": 72.0, "turn_speed": 12.0, "jump_velocity": 17.5,
+		"boost_distance": 13.0, "boost_energy_cost": 15.0, "max_health": 1050.0, "max_energy": 110.0,
+		"energy_regen": 36.0, "hover_energy_per_sec": 24.0, "stagger_threshold": 110.0, "boost_iframes": 0.18}
+	ic.melee = load(DIR + "melee/ignis01_fists.tres")
+	ic.melee_affinity = 1.3
+	ic.gun_affinity = 0.8
+	ic.color_primary = Color("9a2a22")
+	ic.color_secondary = Color("dcdfe4")
+	ic.color_dark = Color("1a171b")
+	ic.color_accent = Color("e6a832")
+	ic.color_glow = Color("ff8a2a")
+	ic.color_flame = Color("ffb04a")
+	ic.wear = 0.35
+	ic.grime = 0.2
+	_save(ic, DIR + "chassis/ignis01.tres")
 
 # =====================================================================
 # ZOMBIS

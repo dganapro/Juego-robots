@@ -266,10 +266,15 @@ func consume_input(action: StringName) -> bool:
 func peek_input(action: StringName) -> bool:
 	return _input_buffer.get(action, 0.0) > 0.0
 
+## Golpes con búfer más largo: pulsar un poco antes de que acabe el golpe ya
+## cuenta (combos más fluidos sin tener que clavar el ritmo).
+const LONG_BUFFER: Array[StringName] = [&"melee", &"heavy", &"special", &"burst"]
+const LONG_BUFFER_TIME: float = 0.24
+
 func _update_input_buffer(delta: float) -> void:
 	for action: StringName in TRACKED_INPUTS:
 		if input.just_pressed(action):
-			_input_buffer[action] = input_buffer_time
+			_input_buffer[action] = LONG_BUFFER_TIME if LONG_BUFFER.has(action) else input_buffer_time
 		elif _input_buffer.has(action):
 			_input_buffer[action] = maxf(_input_buffer[action] - delta, 0.0)
 
