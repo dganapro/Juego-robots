@@ -25,9 +25,10 @@
   - En el celular: ábrela en Chrome y ponlo en horizontal. *Menú → Agregar a pantalla de inicio* la instala como app a pantalla completa.
   - Si no ves el cambio, cierra la app o pestaña y vuelve a abrir (el service worker guarda caché).
 - **Probar desde tu PC sin publicar** (misma red Wi-Fi):
-  1. En Godot: *Proyecto → Exportar → Web*, luego el botón **Remote Debug / Ejecutar en el navegador** (icono de HTML5 arriba a la derecha) con *Depurar → Desplegar con depuración remota* activado.
-  2. Godot sirve el juego en `http://<IP-de-tu-PC>:8060`; ábrelo en el celular con esa IP.
-  3. Si el navegador del celular lo bloquea por no ser HTTPS, usa la versión publicada.
+  1. En Godot: *Editor → Configuración del editor → Exportar → Web* → **HTTP Host** = `0.0.0.0` (por defecto solo escucha en tu PC).
+  2. Arriba a la derecha, **Remote Deploy → Ejecutar en el navegador** (requiere el preset *Web* y las plantillas de exportación instaladas).
+  3. En el celular abre `http://<IP-de-tu-PC>:8060/tmp_js_export.html` (la IP sale con `ipconfig`). Si el firewall pregunta, permite el acceso en redes privadas.
+  4. Si el navegador del celular lo bloquea por no ser HTTPS, usa la versión publicada.
 - **Regenerar la carpeta `horda/`** (build web para publicar): lo hace `godot/tools/web/build_web.sh` (Linux o WSL). Si solo cambias código en Godot, pide la regeneración en la siguiente etapa o expórtala con el preset *Web*.
 
 ## 4. Ramas
