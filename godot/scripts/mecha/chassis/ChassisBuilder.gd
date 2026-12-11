@@ -80,6 +80,8 @@ func _build(data: ChassisData) -> Node3D:
 			_build_titan01(rig)
 		ChassisData.Style.IGNIS:
 			_build_ignis(rig)
+		ChassisData.Style.KAGE:
+			_build_kage(rig)
 	if data.can_transform and data.vehicle != ChassisData.Vehicle.NONE:
 		# "JetForm" se conserva como nombre de la forma vehículo (compatibilidad v1/v2).
 		var jet := Node3D.new()
@@ -170,6 +172,8 @@ func _design_height() -> float:
 			return 8.6
 		ChassisData.Style.IGNIS:
 			return 8.2
+		ChassisData.Style.KAGE:
+			return 8.0
 	return 8.0
 
 # =====================================================================
@@ -442,6 +446,58 @@ func _build_ignis(rig: Node3D) -> void:
 		var a: float = deg_to_rad(-70.0 + i * 35.0)
 		_box(k.pack, "Vane_%d" % i, Vector3(0.16, 1.5, 0.3), Vector3(sin(a) * 1.2, 0.55 + cos(a) * 0.9, 0.55), "glow", Vector3(0.0, 0.0, -rad_to_deg(a)))
 	_weapons(k, 0.75)
+
+# =====================================================================
+# KAGE-PYRO «Shinobi-07»: ninja mecánico (diseño original). Silueta estrecha y
+# alta, hombreras en punta, casco con cuernos laterales y careta, bufanda en dos
+# tiras hacia atrás, katana envainada a la espalda, shuriken en el antebrazo
+# izquierdo y rejillas térmicas ámbar en pecho, hombros y pantorrillas.
+# =====================================================================
+func _build_kage(rig: Node3D) -> void:
+	var k: Dictionary = _skeleton(rig, {
+		"hip_y": 3.9, "pelvis": Vector3(1.8, 0.7, 1.25), "hip_x": 0.72,
+		"thigh": Vector3(0.78, 1.8, 0.9), "thigh_len": 1.8, "shin": Vector3(0.9, 1.75, 1.05), "shin_len": 1.75,
+		"foot": Vector3(0.85, 0.3, 1.8), "spine_y": 4.25, "waist": Vector3(1.05, 0.8, 0.85),
+		"chest": Vector3(2.4, 1.3, 1.5), "chest_y": 1.45, "neck_y": 2.35, "head": Vector3(0.78, 0.74, 0.88),
+		"pack": Vector3(1.2, 1.3, 0.6), "shoulder_x": 1.75, "shoulder_y": 1.78,
+		"upper": Vector3(0.58, 1.4, 0.64), "upper_len": 1.6, "forearm": Vector3(0.74, 1.4, 0.82), "forearm_len": 1.4,
+		"hand_scale": 0.8})
+	# Pecho en V con rejillas térmicas y emblema
+	_box(k.spine, "ChestV_L", Vector3(1.0, 0.5, 0.16), Vector3(-0.45, 1.45, -0.8), "accent", Vector3(0.0, 0.0, -24.0))
+	_box(k.spine, "ChestV_R", Vector3(1.0, 0.5, 0.16), Vector3(0.45, 1.45, -0.8), "accent", Vector3(0.0, 0.0, 24.0))
+	_box(k.spine, "HeatGrille_L", Vector3(0.5, 0.22, 0.1), Vector3(-0.55, 1.05, -0.82), "glow")
+	_box(k.spine, "HeatGrille_R", Vector3(0.5, 0.22, 0.1), Vector3(0.55, 1.05, -0.82), "glow")
+	_box(k.spine, "Sash", Vector3(1.25, 0.28, 1.0), Vector3(0.0, 0.3, 0.0), "accent")
+	# Cabeza: careta, visor estrecho, cuernos laterales y cresta
+	_box(k.neck, "Mask", Vector3(0.62, 0.36, 0.14), Vector3(0.0, 0.24, -0.47), "accent")
+	_box(k.neck, "Horn_L", Vector3(0.08, 0.9, 0.12), Vector3(-0.42, 0.95, -0.15), "dark", Vector3(-10.0, 0.0, 28.0))
+	_box(k.neck, "Horn_R", Vector3(0.08, 0.9, 0.12), Vector3(0.42, 0.95, -0.15), "dark", Vector3(-10.0, 0.0, -28.0))
+	_box(k.neck, "Crest", Vector3(0.1, 0.5, 0.8), Vector3(0.0, 0.9, 0.1), "secondary", Vector3(-25.0, 0.0, 0.0))
+	# Bufanda: dos tiras largas que caen hacia atrás desde el cuello
+	_box(k.spine, "ScarfWrap", Vector3(1.1, 0.35, 1.0), Vector3(0.0, 2.2, 0.0), "dark")
+	_box(k.spine, "Scarf_A", Vector3(0.38, 0.08, 2.6), Vector3(-0.35, 1.75, 1.6), "accent", Vector3(22.0, -10.0, 0.0))
+	_box(k.spine, "Scarf_B", Vector3(0.32, 0.08, 2.1), Vector3(0.3, 1.6, 1.35), "accent", Vector3(34.0, 12.0, 0.0))
+	_box(k.spine, "ScarfTip", Vector3(0.36, 0.09, 0.45), Vector3(-0.58, 1.27, 2.78), "glow", Vector3(22.0, -10.0, 0.0))
+	# Katana envainada en diagonal a la espalda
+	_box(k.pack, "Saya", Vector3(0.22, 4.4, 0.3), Vector3(0.1, 0.4, 0.45), "dark", Vector3(0.0, 0.0, 34.0))
+	_box(k.pack, "Tsuka", Vector3(0.18, 0.9, 0.2), Vector3(-1.15, 2.2, 0.45), "accent", Vector3(0.0, 0.0, 34.0))
+	for s: String in ["L", "R"]:
+		var side: float = -1.0 if s == "L" else 1.0
+		var sh: Node3D = k["shoulder_" + s]
+		# Hombreras en punta (dos placas superpuestas) con borde rojo y escape ámbar
+		_box(sh, "Pauldron", Vector3(1.05, 0.3, 1.25), Vector3(0.32 * side, 0.42, 0.0), "primary", Vector3(0.0, 0.0, -26.0 * side))
+		_box(sh, "PauldronTip", Vector3(0.7, 0.22, 0.5), Vector3(0.85 * side, 0.62, -0.25), "accent", Vector3(0.0, 25.0 * side, -38.0 * side))
+		_box(sh, "ShoulderVent", Vector3(0.12, 0.35, 0.6), Vector3(0.62 * side, 0.15, 0.25), "glow")
+		_box(k["elbow_" + s], "Bracer", Vector3(0.85, 0.9, 0.95), Vector3(0.0, -0.75, 0.0), "secondary")
+		_box(k["knee_" + s], "KneeBlade", Vector3(0.5, 0.95, 0.4), Vector3(0.0, 0.25, -0.55), "accent", Vector3(-25.0, 0.0, 0.0))
+		_box(k["knee_" + s], "CalfVent", Vector3(0.12, 0.8, 0.5), Vector3(0.48 * side, -0.85, 0.25), "glow")
+		_box(k["ankle_" + s], "Tabi", Vector3(0.75, 0.22, 0.5), Vector3(0.0, -0.2, -1.15), "accent")
+		_cyl(k.pack, "Thruster_" + s, 0.24, 0.55, Vector3(0.36 * side, -0.45, 0.4), "joint", Vector3(90.0, 0.0, 0.0))
+		_marker(k.pack, "ThrusterFX_" + s, Vector3(0.36 * side, -0.45, 0.75))
+	# Shuriken de reserva en el antebrazo izquierdo (cuatro hojas finas)
+	for i: int in 2:
+		_box(k.elbow_L, "Shuriken_%d" % i, Vector3(1.0, 0.07, 0.22), Vector3(-0.55, -0.7, 0.0), "accent", Vector3(0.0, 45.0 + 90.0 * i, 90.0))
+	_weapons(k, 0.6)
 
 ## IGNIS-01 · Meteoro de impulso: el mecha se pliega en un proyectil blindado con
 ## puño-ariete al frente y alas de llama detrás. Vuela (FlightMode).

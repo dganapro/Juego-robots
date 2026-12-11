@@ -347,8 +347,8 @@ func _build_picker() -> void:
 	_picker.add_child(dim)
 	var box := VBoxContainer.new()
 	box.set_anchors_preset(Control.PRESET_CENTER)
-	box.offset_left = -620
-	box.offset_right = 620
+	box.offset_left = -940
+	box.offset_right = 940
 	box.offset_top = -270
 	box.offset_bottom = 270
 	box.add_theme_constant_override(&"separation", 14)
@@ -484,6 +484,9 @@ func _bind() -> void:
 				_show_banner("PURGA TÉRMICA · %d" % n, Color(1.0, 0.55, 0.2)))
 	if melee != null:
 		melee.special_changed.connect(_on_special_changed)
+		melee.fusion_changed.connect(func(_on: bool) -> void:
+			if weapons != null:
+				_on_heat_changed(weapons.heat, weapons.overheated))
 		melee.hit_landed.connect(_on_melee_hit)
 		melee.charge_changed.connect(func(r: float, lvl: int) -> void:
 			_charge_ratio = r if lvl >= 0 else -1.0
@@ -577,12 +580,13 @@ func _refresh_vehicle_special() -> void:
 
 func _on_heat_changed(heat: float, overheated: bool) -> void:
 	var purge: bool = weapons != null and heat >= weapons.purge_threshold
+	var fusion: String = " · FUSIÓN" if melee != null and melee.fusion_active else ""
 	if overheated:
 		_heat_label.text = "TEMP · SOBRECALENTADO · PURGA"
 	elif purge:
-		_heat_label.text = "TEMP %d%% · PURGA LISTA" % int(heat)
+		_heat_label.text = "TEMP %d%% · PURGA LISTA%s" % [int(heat), fusion]
 	else:
-		_heat_label.text = "TEMPERATURA %d%%" % int(heat)
+		_heat_label.text = ("TEMP %d%%%s" if fusion != "" else "TEMPERATURA %d%%%s") % [int(heat), fusion]
 	_heat_label.add_theme_color_override(&"font_color", C_DANGER if overheated else (C_WARN if purge else C_HUD))
 	_heat_bar.value = heat / 100.0
 	_heat_bar.fill_color = C_DANGER if overheated else (Color(1.0, 0.45, 0.15) if purge else C_WARN)
@@ -598,7 +602,8 @@ func _refresh_salvo() -> void:
 		_salvo_bar.value = 1.0
 		_salvo_bar.fill_color = Color(1.0, 0.45, 0.15)
 	else:
-		_salvo_label.text = "SALVA · LISTA" if r >= 1.0 and not weapons.overheated else ("SALVA · BLOQUEADA" if weapons.overheated else "SALVA · %d%%" % int(r * 100.0))
+		var sn: String = weapons.salvo_name()
+		_salvo_label.text = ("%s · LISTA" % sn) if r >= 1.0 and not weapons.overheated else (("%s · BLOQUEADA" % sn) if weapons.overheated else "%s · %d%%" % [sn, int(r * 100.0)])
 		_salvo_label.add_theme_color_override(&"font_color", C_HUD if r >= 1.0 and not weapons.overheated else C_HUD_DIM)
 		_salvo_bar.value = r
 		_salvo_bar.fill_color = Color(1.0, 0.62, 0.25)
@@ -785,7 +790,9 @@ func _on_upgrade_offered(idx: int, choices: Array) -> void:
 
 func _card(i: int, title: String, lines: Array[String], accent: Color) -> Button:
 	var b := Button.new()
-	b.custom_minimum_size = Vector2(290, 400)
+	# Con 6+ chasis las cartas se estrechan para caber en 16:9 (1920 de ancho).
+	var n_items: int = maxi(_picker_items.size(), 1)
+	b.custom_minimum_size = Vector2(minf(290.0, (1840.0 - 16.0 * float(n_items - 1)) / float(n_items)), 400)
 	b.focus_mode = Control.FOCUS_NONE
 	var sb := StyleBoxFlat.new()
 	sb.bg_color = Color(0.03, 0.08, 0.12, 0.92)
@@ -940,7 +947,7 @@ func _unhandled_input(event: InputEvent) -> void:
 			_help.visible = _help_panel.visible
 		elif key.physical_keycode == KEY_F3:
 			_debug.visible = not _debug.visible
-		elif _picker.visible and key.physical_keycode >= KEY_1 and key.physical_keycode <= KEY_5 \
+		elif _picker.visible and key.physical_keycode >= KEY_1 and key.physical_keycode <= KEY_9 \
 				and (mecha == null or mecha.input.uses_mouse()):
 			# Respaldo directo por evento: un toque de tecla nunca se pierde.
 			_pick(int(key.physical_keycode - KEY_1))

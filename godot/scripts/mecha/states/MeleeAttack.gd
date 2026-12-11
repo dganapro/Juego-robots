@@ -94,6 +94,10 @@ func _start_swing(resolved: Array) -> void:
 		match _melee.data.special:
 			MeleeData.Special.DRILL_DASH, MeleeData.Special.ERUPTION:
 				mecha.invulnerable_time = maxf(mecha.invulnerable_time, _total)
+			MeleeData.Special.INFERNO_DASH:
+				# Invulnerable solo durante el asalto (no en la recuperación).
+				mecha.invulnerable_time = maxf(mecha.invulnerable_time, _step.startup + _step.active)
+				_melee.inferno_begin()
 			MeleeData.Special.OVERLOAD_SPIN:
 				mecha.frontal_invulnerable_deg = 70.0
 				thrust(0.4)
@@ -111,7 +115,8 @@ func physics_update(delta: float) -> void:
 	var in_active: bool = t >= _step.startup and t < _step.startup + _step.active
 
 	# --- Movimiento ---
-	var dash_special: bool = _special and (_melee.data.special == MeleeData.Special.DRILL_DASH or _melee.data.special == MeleeData.Special.ERUPTION)
+	var inferno: bool = _special and _melee.data.special == MeleeData.Special.INFERNO_DASH
+	var dash_special: bool = inferno or (_special and (_melee.data.special == MeleeData.Special.DRILL_DASH or _melee.data.special == MeleeData.Special.ERUPTION))
 	if _special and _melee.data.special == MeleeData.Special.ERUPTION and not _erupted and t >= _step.startup + _step.active:
 		_erupted = true
 		_melee.eruption(_step)  # puñetazo final: explosión ígnea en área
@@ -119,7 +124,9 @@ func physics_update(delta: float) -> void:
 		var v: Vector3 = _lunge_dir * _step.lunge_speed
 		mecha.velocity.x = v.x
 		mecha.velocity.z = v.z
-		spin = TAU * 2.0 * clampf(t / (_step.startup + _step.active), 0.0, 1.0)
+		spin = 0.0 if inferno else TAU * 2.0 * clampf(t / (_step.startup + _step.active), 0.0, 1.0)
+		if inferno:
+			_melee.inferno_tick()
 	elif _close_enough() or t > _step.startup:
 		mecha.apply_horizontal_friction(70.0, delta)
 	if _special and _melee.data.special == MeleeData.Special.OVERLOAD_SPIN:
@@ -282,6 +289,8 @@ func exit() -> void:
 					_melee.begin_overheat()
 			MeleeData.Special.DRILL_DASH, MeleeData.Special.ERUPTION:
 				mecha.invulnerable_time = minf(mecha.invulnerable_time, 0.1)
+			MeleeData.Special.INFERNO_DASH:
+				_melee.inferno_end()
 	if _charge_level >= 2:
 		mecha.invulnerable_time = minf(mecha.invulnerable_time, 0.1)
 	if _label == "aerial":

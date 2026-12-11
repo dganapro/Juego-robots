@@ -54,6 +54,12 @@ func try_robot_actions(allow_jump: bool) -> bool:
 func try_transform() -> bool:
 	var guardian: bool = mecha.consume_input(InputSetup.GUARDIAN)
 	var tr: bool = mecha.consume_input(InputSetup.TRANSFORM)
+	# Kage-Pyro: sin vehículo, Transformar enciende/apaga la fusión ígnea de la hoja.
+	if tr and mecha.chassis != null and mecha.chassis.fusion_blade:
+		var m := mecha.get_node_or_null("MeleeSystem") as MeleeSystem
+		if m != null:
+			m.toggle_fusion()
+		return false
 	if not (guardian or tr) or not mecha.can_transform_now():
 		return false
 	guardian = guardian or (tr and pressed(InputSetup.DESCEND))

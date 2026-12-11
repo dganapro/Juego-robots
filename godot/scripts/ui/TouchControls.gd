@@ -189,7 +189,7 @@ func layout_for(s: Vector2) -> void:
 		{"id": &"special", "action": &"special", "label": _special_short()},
 		{"id": &"lock", "action": &"lock_on", "label": "FIJAR"},
 		{"id": &"transform", "action": &"transform", "label": _transform_label(),
-			"when": func() -> bool: return mecha != null and mecha.can_transform},
+			"when": func() -> bool: return mecha != null and (mecha.can_transform or _has_fusion())},
 		{"id": &"descend", "action": &"descend", "label": "BAJAR", "hold": true,
 			"when": func() -> bool: return mecha != null and mecha.is_flying_form()},
 		{"id": &"guardian", "action": &"guardian", "label": "GUARDIÁN",
@@ -218,9 +218,15 @@ func _special_short() -> String:
 		n = m.data.special_name if m != null and m.data != null else "ESPECIAL"
 	return n.get_slice(" ", n.get_slice_count(" ") - 1).to_upper().left(10)
 
+func _has_fusion() -> bool:
+	return mecha != null and mecha.chassis != null and mecha.chassis.fusion_blade
+
 func _transform_label() -> String:
 	if mecha == null or mecha.chassis == null:
 		return "TRANSF."
+	if mecha.chassis.fusion_blade:
+		var m := mecha.get_node_or_null("MeleeSystem") as MeleeSystem
+		return "FUSIÓN ON" if m != null and m.fusion_active else "FUSIÓN"
 	return "ROBOT" if mecha.mode != MechaController.Mode.ROBOT else mecha.chassis.vehicle_name.left(9)
 
 func _hangar_available() -> bool:

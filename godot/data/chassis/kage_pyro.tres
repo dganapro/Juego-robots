@@ -1,0 +1,49 @@
+[gd_resource type="Resource" script_class="ChassisData" format=3]
+
+[ext_resource type="Resource" path="res://data/melee/kage_katana.tres" id="1_rqmn8"]
+[ext_resource type="Script" path="res://scripts/data/ChassisData.gd" id="2_5rf07"]
+
+[resource]
+script = ExtResource("2_5rf07")
+id = &"kage_pyro"
+display_name = "Kage-Pyro Shinobi-07"
+role = "Ninja ígneo · sigilo y velocidad"
+description = "Ligero y muy ágil. Katana con FUSIÓN ÍGNEA (transformar: más daño y ruptura, sube la Temperatura). Salva de shurikens. Especial: Infierno ninja, asalto que deja un rastro de fuego."
+style = 5
+height = 7.8
+radius = 1.8
+mass = 0.85
+base_mass = 33.0
+mass_limit = 68.0
+en_capacity = 75.0
+stats = {
+"boost_distance": 15.5,
+"boost_energy_cost": 13.0,
+"boost_iframes": 0.24,
+"energy_regen": 38.0,
+"ground_acceleration": 82.0,
+"hover_energy_per_sec": 22.0,
+"jump_velocity": 18.5,
+"max_energy": 115.0,
+"max_health": 900.0,
+"salvo_cooldown": 4.5,
+"stagger_threshold": 95.0,
+"turn_speed": 13.5,
+"walk_speed": 21.0
+}
+armor = 0.04
+model_set = &"kage_pyro"
+vehicle_name = ""
+melee = ExtResource("1_rqmn8")
+melee_affinity = 1.3
+gun_affinity = 0.85
+salvo_kind = 1
+fusion_blade = true
+color_primary = Color(0.29803923, 0.30588236, 0.34509805, 1)
+color_secondary = Color(0.4392157, 0.4509804, 0.49803922, 1)
+color_dark = Color(0.11372549, 0.11372549, 0.13333334, 1)
+color_accent = Color(0.7647059, 0.13333334, 0.16862746, 1)
+color_glow = Color(0.84705883, 0.2509804, 0.05490196, 1)
+color_flame = Color(1, 0.5411765, 0.1882353, 1)
+wear = 0.5
+grime = 0.35

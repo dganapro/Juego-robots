@@ -4,11 +4,13 @@ extends Resource
 ## estadísticas, identidad visual y armas. MechaController.apply_chassis() lo aplica.
 ## Las mejoras (UpgradeData) se suman encima mediante StatBlock, sin tocar este recurso.
 
-enum Style { GV3, SR5, TITAN_V, TITAN_01, IGNIS }
+enum Style { GV3, SR5, TITAN_V, TITAN_01, IGNIS, KAGE }
 ## Forma de vehículo (Mode.JET de MechaController = "forma vehículo", sea cual sea).
 enum Vehicle { NONE, JET, BIKE, APC, LAND_SHIP, METEOR }
 ## Habilidad especial de la forma vehículo (la del robot vive en MeleeData.special).
 enum VehicleSpecial { NONE, RAIL_CANNON, LIGHTNING_DASH, DRIFT_SPIN, STORM_CANNON, METEOR_STRIKE }
+## Qué lanza la tecla de salva aérea (la purga ≥ 75 % es igual para todos).
+enum SalvoKind { MISSILES, SHURIKENS }
 
 @export var id: StringName = &"gv3"
 @export var display_name: String = "GV-3 Gaviota"
@@ -64,6 +66,10 @@ func vehicle_flies() -> bool:
 ## Afinidad: multiplica el daño de espada / de fuego de este chasis.
 @export var melee_affinity: float = 1.0
 @export var gun_affinity: float = 1.0
+## Salva del chasis: misiles en parábola (por defecto) o shurikens (Kage-Pyro).
+@export var salvo_kind: SalvoKind = SalvoKind.MISSILES
+## Kage-Pyro: sin vehículo, «Transformar» enciende/apaga la FUSIÓN ÍGNEA de la hoja.
+@export var fusion_blade: bool = false
 
 @export_group("Aspecto")
 @export var color_primary: Color = Color(0.66, 0.74, 0.86)

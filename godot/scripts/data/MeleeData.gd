@@ -10,7 +10,8 @@ extends Resource
 ##   pesado en el aire   → plunge    (picado con explosión al aterrizar)
 ##   mantener pesado     → charged   (nivel 1 a 0,45 s, nivel 2 a 1,0 s; ×daño y onda)
 
-enum Special { DRILL_DASH, STATIC_BURST, SLASH_WAVE, OVERLOAD_SPIN, ERUPTION }
+## INFERNO_DASH (Kage-Pyro): asalto que deja un rastro de fuego que quema.
+enum Special { DRILL_DASH, STATIC_BURST, SLASH_WAVE, OVERLOAD_SPIN, ERUPTION, INFERNO_DASH }
 ## FISTS: artes marciales (puños y patadas envueltos en llamas de energía, IGNIS-01).
 enum Archetype { BEAM_SABER, TWIN_BLADES, GREATSWORD, HALBERD, FISTS }
 

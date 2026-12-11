@@ -198,6 +198,33 @@ static func _build_melee() -> void:
 	_heavy_tree(ig, 0.9, 8.0, 1.35, 0.04, 0.26)
 	_save(ig, DIR + "melee/ignis01_fists.tres")
 
+	# KAGE-PYRO (Shinobi-07): katana de cortes cerrados y rápidos (iai, kesa, gyaku,
+	# estocada y tajo ígneo que eleva). Especial INFIERNO NINJA: asalto en línea
+	# recta que deja un rastro de fuego en el suelo que quema a la horda.
+	var kp := MeleeData.new()
+	kp.weapon_name = "Katana de fusión"
+	kp.archetype = MeleeData.Archetype.BEAM_SABER
+	kp.combo = [
+		_step("Iai", 40.0, 0.05, 0.07, 0.12, 8.5, 150.0, 26.0, 1, false, 10.0, 0.04),
+		_step("Kesa", 42.0, 0.05, 0.07, 0.12, 8.5, 150.0, 22.0, -1, false, 10.0, 0.04),
+		_step("Gyaku", 46.0, 0.05, 0.08, 0.13, 8.5, 160.0, 20.0, 1, false, 11.0, 0.04),
+		_step("Tsuki", 58.0, 0.06, 0.08, 0.16, 10.0, 60.0, 36.0, 0, false, 16.0, 0.05),
+		_gb4(_step("Tajo ígneo", 100.0, 0.08, 0.10, 0.26, 9.0, 200.0, 24.0, 1, true, 12.0), 12.0, 8.0, 120.0, 0.0, 0.0, 0.0, 4.0),
+	]
+	kp.combo_window = 0.34
+	kp.special = MeleeData.Special.INFERNO_DASH
+	kp.special_name = "Infierno ninja"
+	kp.special_step = _gb4(_step("Infierno ninja", 70.0, 0.05, 0.36, 0.25, 7.0, 220.0, 62.0, 1, true, 14.0), 0.0, 0.0, 90.0, 0.0, 0.0, 0.0, 5.0)
+	kp.special_cooldown = 7.0
+	kp.special_energy = 30.0
+	kp.energy_blade = false   # acero oscuro; la FUSIÓN ÍGNEA la vuelve incandescente
+	kp.blade_length = 5.4
+	kp.blade_width = 0.3
+	kp.blade_color = Color(1.0, 0.38, 0.12)
+	kp.blade_energy = 3.0
+	_heavy_tree(kp, 1.0, 9.0, 1.2, 0.05, 0.3)
+	_save(kp, DIR + "melee/kage_katana.tres")
+
 # =====================================================================
 # CHASIS
 # =====================================================================
@@ -394,6 +421,43 @@ static func _build_chassis() -> void:
 	ic.mass_limit = 74.0
 	ic.en_capacity = 65.0
 	_save(ic, DIR + "chassis/ignis01.tres")
+
+	var kg := ChassisData.new()
+	kg.id = &"kage_pyro"
+	kg.display_name = "Kage-Pyro Shinobi-07"
+	kg.role = "Ninja ígneo · sigilo y velocidad"
+	kg.description = "Ligero y muy ágil. Katana con FUSIÓN ÍGNEA (transformar: más daño y ruptura, sube la Temperatura). Salva de shurikens. Especial: Infierno ninja, asalto que deja un rastro de fuego."
+	kg.style = ChassisData.Style.KAGE
+	kg.height = 7.8
+	kg.radius = 1.8
+	kg.mass = 0.85
+	kg.armor = 0.04
+	kg.can_transform = false
+	kg.vehicle = ChassisData.Vehicle.NONE
+	kg.vehicle_name = ""
+	kg.fusion_blade = true
+	kg.salvo_kind = ChassisData.SalvoKind.SHURIKENS
+	kg.model_set = &"kage_pyro"
+	kg.stats = {"walk_speed": 21.0, "ground_acceleration": 82.0, "turn_speed": 13.5, "jump_velocity": 18.5,
+		"boost_distance": 15.5, "boost_energy_cost": 13.0, "max_health": 900.0, "max_energy": 115.0,
+		"energy_regen": 38.0, "hover_energy_per_sec": 22.0, "stagger_threshold": 95.0, "boost_iframes": 0.24,
+		"salvo_cooldown": 4.5}
+	kg.melee = load(DIR + "melee/kage_katana.tres")
+	kg.melee_affinity = 1.3
+	kg.gun_affinity = 0.85
+	kg.color_primary = Color("4c4e58")
+	kg.color_secondary = Color("70737f")
+	kg.color_dark = Color("1d1d22")
+	kg.color_accent = Color("c3222b")
+	kg.color_glow = Color("d8400e")
+	kg.color_flame = Color("ff8a30")
+	kg.wear = 0.5
+	kg.grime = 0.35
+	# Peso y carga: entre el SR-5 (30 t) y el GV-3 (40 t).
+	kg.base_mass = 33.0
+	kg.mass_limit = 68.0
+	kg.en_capacity = 75.0
+	_save(kg, DIR + "chassis/kage_pyro.tres")
 
 # =====================================================================
 # ZOMBIS

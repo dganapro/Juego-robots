@@ -94,6 +94,11 @@ func _run() -> void:
 	await _test_touch_layout_save_and_editor()
 	await _test_touch_gestures()
 	await _test_touch_pad_and_haptics()
+	# --- Chasis Kage-Pyro (Shinobi-07) ---
+	await _test_kage_identity()
+	await _test_kage_shurikens()
+	await _test_kage_fusion()
+	await _test_kage_inferno()
 
 	_finish()
 
@@ -112,6 +117,11 @@ func _run_only(group: String) -> void:
 			await _test_touch_layout_save_and_editor()
 			await _test_touch_gestures()
 			await _test_touch_pad_and_haptics()
+		"kage":
+			await _test_kage_identity()
+			await _test_kage_shurikens()
+			await _test_kage_fusion()
+			await _test_kage_inferno()
 
 # ---------------------------------------------------------------------
 func _gfm() -> Node:
@@ -2207,3 +2217,196 @@ func _test_touch_pad_and_haptics() -> void:
 	_check("Táctil pro: mando oculta lo táctil (conectar/pulsar), símbolos PlayStation en HUD, vibración y botones contextuales",
 		hap_ok and robot_vis and jet_hidden and hidden_conn and back_touch and hidden_btn and ps_ok and xbox_ok,
 		"vibración %s · contextual %s/%s · ocultar al conectar %s · vuelve al tocar %s · ocultar al pulsar %s · PS %s · Xbox %s" % [hap_ok, robot_vis, jet_hidden, hidden_conn, back_touch, hidden_btn, ps_ok, xbox_ok])
+
+
+# =====================================================================
+# Chasis Kage-Pyro (Shinobi-07)
+# =====================================================================
+func _mesh_count(n: Node) -> int:
+	return n.find_children("*", "MeshInstance3D", true, false).size()
+
+func _light_count(n: Node) -> int:
+	return n.find_children("*", "Light3D", true, false).size()
+
+## Stats ligeros y ágiles, carga coherente, modelo procedural dentro del
+## presupuesto de mallas de los chasis existentes y sin luces.
+func _test_kage_identity() -> void:
+	await _reset_gv3()
+	var budget: int = 0
+	for id: String in ["gv3", "sr5", "titan_v", "titan01", "ignis01"]:
+		budget = maxi(budget, _mesh_count(ChassisBuilder.build_visual(_chassis(id))))
+	var kc := _chassis("kage_pyro")
+	gv3.apply_chassis(kc)
+	await _frames(5)
+	var meshes: int = _mesh_count(gv3.visual)
+	var lights: int = _light_count(gv3.visual)
+	var st: Dictionary = (gv3.get_node("Build") as BuildManager).load_state()
+	var gv := _chassis("gv3")
+	var stats_ok: bool = gv3.walk_speed > float(gv.stats.get("walk_speed", 17.0)) and gv3.max_health < 1200.0 \
+		and kc.base_mass < gv.base_mass and kc.base_mass > _chassis("sr5").base_mass \
+		and is_equal_approx(float(st.mass_limit), 68.0) and is_equal_approx(float(st.en_capacity), 75.0) \
+		and not gv3.can_transform and kc.fusion_blade and kc.salvo_kind == ChassisData.SalvoKind.SHURIKENS
+	var rig_ok: bool = gv3.get_pivot(&"Spine") != null and gv3.get_pivot(&"Elbow_L") != null \
+		and (gv3.get_node("WeaponSystem") as WeaponSystem)._muzzles.has(&"Muzzle_Primary") \
+		and gv3.visual.find_child("Saya", true, false) != null and gv3.visual.find_child("Scarf_A", true, false) != null
+	var melee_ok: bool = _melee().data.special == MeleeData.Special.INFERNO_DASH and _melee().data.combo.size() == 5
+	var in_hangar: bool = (main.get_node("HUD") as HUD)._chassis_list.any(func(c: ChassisData) -> bool: return c.id == &"kage_pyro")
+	gv3.apply_chassis(_chassis("gv3"))
+	await _frames(3)
+	_check("Kage-Pyro: ligero y ágil (masa 33 t, límite 68, EN 75), modelo procedural ≤ presupuesto de mallas y sin luces, en el hangar",
+		stats_ok and rig_ok and melee_ok and meshes <= budget and lights == 0 and in_hangar,
+		"stats %s · rig %s · katana %s · mallas %d (máx. %d) · luces %d · hangar %s" % [stats_ok, rig_ok, melee_ok, meshes, budget, lights, in_hangar])
+
+func _shurikens() -> Array:
+	return FX._root().get_children().filter(func(n: Node) -> bool: return n is Projectile and (n as Projectile).shape == "shuriken")
+
+## Salva de shurikens: abanico recto sin blanco y ráfaga que converge con blanco.
+func _test_kage_shurikens() -> void:
+	await _reset_gv3(Vector3(20.0, 0.0, 100.0))
+	gv3.apply_chassis(_chassis("kage_pyro"))
+	await _frames(5)
+	var w := gv3.get_node("WeaponSystem") as WeaponSystem
+	w.heat = 0.0
+	w._salvo_cd = 0.0
+	var hud := main.get_node("HUD") as HUD
+	if hud.is_picker_open():
+		hud._close_picker()
+	var fan: Array = []   # [velocidad, persigue, gira] de cada shuriken al nacer
+	var grab := func(n: Node) -> void:
+		if n is Projectile and (n as Projectile).shape == "shuriken":
+			var pr := n as Projectile
+			fan.append([pr.velocity, pr.homing_target != null, pr.spin > 0.0])
+	FX._root().child_entered_tree.connect(grab)
+	await _tap(IN.SALVO)
+	await _seconds(0.3)
+	FX._root().child_entered_tree.disconnect(grab)
+	var spread_deg: float = 0.0
+	for a: Array in fan:
+		for b: Array in fan:
+			var va: Vector3 = a[0]
+			var vb: Vector3 = b[0]
+			spread_deg = maxf(spread_deg, rad_to_deg(Vector3(va.x, 0, va.z).angle_to(Vector3(vb.x, 0, vb.z))))
+	var fan_ok: bool = fan.size() == WeaponSystem.SHURIKEN_COUNT and spread_deg > 30.0 and w.heat >= WeaponSystem.SHURIKEN_HEAT * 0.8 \
+		and fan.all(func(r: Array) -> bool: return not r[1] and r[2])
+	var name_ok: bool = w.salvo_name() == "SHURIKEN" and w.salvo_label() == "SHURIKEN"
+	await _seconds(2.4)
+	# Con blanco fijado: persiguen y dañan.
+	var e := _activate("Enemy_Static", Vector3(20.0, 0.0, 70.0))
+	e.max_health = 5000.0
+	e.health = 5000.0
+	await _frames(3)
+	await _tap(IN.LOCK_ON)
+	await _frames(3)
+	w.heat = 0.0
+	w._salvo_cd = 0.0
+	await _tap(IN.SALVO)
+	await _seconds(0.25)
+	var homing_ok: bool = not _shurikens().is_empty() and _shurikens().all(func(p: Projectile) -> bool: return p.homing_target == e)
+	await _seconds(1.2)
+	var hit_ok: bool = e.health < 5000.0
+	if is_instance_valid(gv3.camera_rig.lock_target):
+		await _tap(IN.LOCK_ON)
+	_park(e)
+	gv3.apply_chassis(_chassis("gv3"))
+	await _frames(3)
+	_check("Kage-Pyro: salva de shurikens (6 en abanico sin blanco, convergen y dañan con blanco, suben la Temperatura)",
+		fan_ok and name_ok and homing_ok and hit_ok,
+		"abanico %d (%.0f°) %s · nombre %s · persiguen %s · daño %s (vida %d)" % [fan.size(), spread_deg, fan_ok, name_ok, homing_ok, hit_ok, int(e.health)])
+
+## Fusión ígnea: Transformar la enciende, más daño/alcance, sube la Temperatura
+## y se apaga sola al sobrecalentarse.
+func _test_kage_fusion() -> void:
+	await _reset_gv3(Vector3(-80.0, 0.0, 95.0))
+	gv3.apply_chassis(_chassis("kage_pyro"))
+	await _frames(5)
+	var w := gv3.get_node("WeaponSystem") as WeaponSystem
+	var m := _melee()
+	var e := _activate("Enemy_Static", Vector3(-80.0, 0.0, 87.0))
+	e.max_health = 9000.0
+	e.health = 9000.0
+	await _frames(3)
+	# Daño de un corte sin fusión.
+	await _tap(IN.MELEE)
+	await _seconds(0.6)
+	var d_off: float = 9000.0 - e.health
+	await _seconds(0.5)
+	# Transformar = fusión (sigue en robot).
+	w.heat = 0.0
+	await _tap(IN.TRANSFORM)
+	await _frames(3)
+	var on_ok: bool = m.fusion_active and gv3.mode == MechaController.Mode.ROBOT
+	var reach_ok: bool = is_equal_approx(m.reach(m.data.combo[0]), m.data.combo[0].reach * m.melee_reach_mult * MeleeSystem.FUSION_REACH)
+	var tc := _tc()
+	tc._layout()
+	var label_ok: bool = false
+	for b: Dictionary in tc._buttons:
+		if b.id == &"transform":
+			label_ok = String(b.label) == "FUSIÓN ON" and tc._button_visible(b)
+	e.health = 9000.0
+	await _tap(IN.MELEE)
+	await _seconds(0.6)
+	var d_on: float = 9000.0 - e.health
+	var dmg_ok: bool = d_off > 0.0 and d_on >= d_off * 1.3
+	var heat_ok: bool = w.heat > 0.0
+	# Sobrecalentar: se apaga y no vuelve a encender hasta enfriar.
+	w.add_heat(100.0)
+	await _frames(3)
+	var off_ok: bool = not m.fusion_active
+	await _tap(IN.TRANSFORM)
+	await _frames(3)
+	var blocked_ok: bool = not m.fusion_active
+	var stats := main.find_child("MatchStats", true, false) as MatchStats
+	var stats_ok: bool = stats != null and float(stats.abilities.get("fusion_usos", 0.0)) >= 1.0 and float(stats.abilities.get("fusion_s", 0.0)) > 0.0
+	_park(e)
+	w.heat = 0.0
+	w.overheated = false
+	gv3.apply_chassis(_chassis("gv3"))
+	await _frames(3)
+	_check("Kage-Pyro: fusión ígnea con Transformar (×daño y alcance, sube Temperatura, se apaga al sobrecalentar) y métricas",
+		on_ok and reach_ok and label_ok and dmg_ok and heat_ok and off_ok and blocked_ok and stats_ok,
+		"encendida %s · alcance %s · botón %s · daño %d → %d · calor %s · se apaga %s · bloqueada %s · métricas %s" % [on_ok, reach_ok, label_ok, int(d_off), int(d_on), heat_ok, off_ok, blocked_ok, stats_ok])
+
+## Infierno ninja: asalto con rastro de fuego (MultiMesh + cinta) que quema a
+## quien lo pisa, cuesta energía/Temperatura y caduca.
+func _test_kage_inferno() -> void:
+	await _reset_gv3(Vector3(20.0, 0.0, 100.0))
+	gv3.apply_chassis(_chassis("kage_pyro"))
+	gv3.max_health = 99999.0
+	gv3.health = 99999.0
+	await _frames(5)
+	var w := gv3.get_node("WeaponSystem") as WeaponSystem
+	w.heat = 0.0
+	gv3.energy = gv3.max_energy
+	var en0: float = gv3.energy
+	var stats := main.find_child("MatchStats", true, false) as MatchStats
+	var burn0: float = float(stats.abilities.get("quemadura_dano", 0.0)) if stats != null else 0.0
+	await _tap(IN.SPECIAL)
+	await _frames(3)
+	var cost_ok: bool = gv3.energy < en0 - 15.0 and w.heat >= MeleeSystem.INFERNO_HEAT * 0.8
+	await _seconds(0.2)
+	var st_ok: bool = gv3.state_machine.current_name() == &"MeleeAttack"
+	var ribbon_ok: bool = FXRibbons.instance().owned_count(_melee()) >= 1
+	await _seconds(0.5)
+	var trail := FireTrail.for_mecha(gv3)
+	var segs: int = trail.segment_count()
+	var one_dc: bool = trail.find_children("*", "MultiMeshInstance3D", true, false).size() == 1 and _light_count(trail) == 0
+	# Un zombi sobre el rastro recibe quemaduras.
+	var mid: Vector3 = trail._segments[segs / 2].pos if segs > 0 else gv3.global_position
+	var z: Zombie = await _spawn_zombie("brute", Vector3(mid.x, 0.0, mid.z))
+	z.health = 5000.0
+	z.process_mode = Node.PROCESS_MODE_DISABLED
+	await _frames(1)
+	z.process_mode = Node.PROCESS_MODE_INHERIT
+	var zhp: float = z.health
+	await _seconds(0.8)
+	var burned: bool = z.health < zhp
+	var burn_stat: bool = stats != null and float(stats.abilities.get("quemadura_dano", 0.0)) > burn0 and float(stats.abilities.get("infierno_usos", 0.0)) >= 1.0
+	z.queue_free()
+	await _seconds(FireTrail.LIFETIME)
+	var expired: bool = trail.segment_count() == 0
+	gv3.apply_chassis(_chassis("gv3"))
+	w.heat = 0.0
+	await _frames(3)
+	_check("Kage-Pyro: Infierno ninja deja un rastro de fuego (1 llamada de dibujo, cinta) que quema, cuesta energía/Temperatura y caduca",
+		st_ok and ribbon_ok and segs >= 4 and cost_ok and one_dc and burned and burn_stat and expired,
+		"asalto %s · cinta %s · segmentos %d · coste %s · 1 MultiMesh %s · quema %s · métricas %s · caduca %s" % [st_ok, ribbon_ok, segs, cost_ok, one_dc, burned, burn_stat, expired])
