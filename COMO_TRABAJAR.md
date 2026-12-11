@@ -10,6 +10,7 @@
 | Paso | Qué hacer |
 |---|---|
 | Abrir | Doble clic en `abrir_juego.bat` (hace `git pull` y abre Godot) |
+| Probar en vivo lo que se sube a GitHub | Doble clic en `sync_en_vivo.bat`: abre Godot y trae los commits nuevos cada 30 s (no actualiza si tienes cambios sin commit). Al llegar uno: vuelve a Godot → *Recargar* → F6 |
 | Probar en PC | `Main.tscn` → **F6** |
 | Comprobar que nada se rompió | `tests/TestRunner.tscn` → **F6** → debe decir `Fallos: 0 de N` |
 | Guardar tus cambios | GitHub Desktop → escribe un resumen → *Commit to main* → *Push origin* |

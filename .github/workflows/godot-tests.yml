@@ -16,11 +16,11 @@ jobs:
         working-directory: godot
     steps:
       - uses: actions/checkout@v4
-      - name: Descargar Godot 4.7.1
+      - name: Descargar Godot 4.7.2
         run: |
-          curl -fsSL -o /tmp/godot.zip https://github.com/godotengine/godot/releases/download/4.7.1-stable/Godot_v4.7.1-stable_linux.x86_64.zip
+          curl -fsSL -o /tmp/godot.zip https://github.com/godotengine/godot/releases/download/4.7.2-stable/Godot_v4.7.2-stable_linux.x86_64.zip
           unzip -q /tmp/godot.zip -d /tmp/godot
-          echo "GODOT=/tmp/godot/Godot_v4.7.1-stable_linux.x86_64" >> $GITHUB_ENV
+          echo "GODOT=/tmp/godot/Godot_v4.7.2-stable_linux.x86_64" >> $GITHUB_ENV
       - name: Importar recursos
         run: timeout 300 $GODOT --headless --path . --import || true
       - name: Regenerar escenas
@@ -29,5 +29,5 @@ jobs:
         run: |
           timeout 900 $GODOT --headless --path . res://tests/TestRunner.tscn | tee /tmp/tests.log
           code=${PIPESTATUS[0]}
-          grep -E "^FALLO" /tmp/tests.log || true
+          grep -E "^FALLO" /tmp/tests.log | sed 's/^/::error title=Prueba fallida::/' || true
           exit $code
