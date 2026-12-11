@@ -55,6 +55,10 @@ var overload_time: float = 0.0      # s con peso > 100 %
 var en_overload_time: float = 0.0   # s con carga EN > 100 %
 var overload_salvaged: int = 0      # piezas recicladas por superar el 110 %
 var load_state: Dictionary = {}     # último estado recibido (load_changed)
+## Habilidades propias de chasis (Kage-Pyro, M-9…): usos, tiempo y daño.
+var abilities: Dictionary = {}
+## Uso de modos por chasis: id → {robot, vehiculo, guardian} en s (M-9: jeep/helicóptero).
+var form_by_chassis: Dictionary = {}
 
 var _wave_open: Dictionary = {}
 var _last_state: StringName = &""
@@ -75,10 +79,18 @@ func _bind() -> void:
 		var melee := mecha.get_node_or_null("MeleeSystem") as MeleeSystem
 		if melee != null:
 			melee.attack_started.connect(func(label: String) -> void: _inc(attacks, label))
-			melee.hit_landed.connect(func(_t: Node3D, _d: float, _b: bool) -> void: _inc(hits, melee.last_label))
+			melee.hit_landed.connect(func(_t: Node3D, _d: float, _b: bool) -> void:
+				_inc(hits, melee.last_label)
+				if melee.fusion_active:
+					_add_ability("golpes_fusion", 1.0))
+			melee.ability_event.connect(_on_ability)
 		var weapons := mecha.get_node_or_null("WeaponSystem") as WeaponSystem
 		if weapons != null:
 			weapons.fired.connect(func(heavy: bool) -> void: _inc(shots, "canon" if heavy else "rafaga"))
+			weapons.salvo_fired.connect(func(n: int) -> void:
+				if weapons.is_shuriken_salvo():
+					_add_ability("shuriken_salvas", 1.0)
+					_add_ability("shurikens", float(n)))
 		var ab := mecha.get_node_or_null("VehicleAbility") as VehicleAbility
 		if ab != null:
 			ab.used.connect(func(_k: ChassisData.VehicleSpecial) -> void: vehicle_abilities += 1)
@@ -127,6 +139,8 @@ func reset() -> void:
 	overload_time = 0.0
 	en_overload_time = 0.0
 	overload_salvaged = 0
+	abilities.clear()
+	form_by_chassis.clear()
 	_wave_open.clear()
 
 func _process(delta: float) -> void:
@@ -138,6 +152,12 @@ func _process(delta: float) -> void:
 		time_by_chassis[cid] = float(time_by_chassis.get(cid, 0.0)) + delta
 		var form: String = "vehiculo" if mecha.mode == MechaController.Mode.JET else ("guardian" if mecha.mode == MechaController.Mode.GUARDIAN else "robot")
 		time_by_form[form] = float(time_by_form[form]) + delta
+		if not form_by_chassis.has(cid):
+			form_by_chassis[cid] = {"robot": 0.0, "vehiculo": 0.0, "guardian": 0.0}
+		form_by_chassis[cid][form] = float(form_by_chassis[cid][form]) + delta
+		var ms := mecha.get_node_or_null("MeleeSystem") as MeleeSystem
+		if ms != null and ms.fusion_active:
+			_add_ability("fusion_s", delta)
 	if not load_state.is_empty():
 		mass_time += float(load_state.mass) * delta
 		if bool(load_state.overloaded):
@@ -152,6 +172,15 @@ func average_mass() -> float:
 # =====================================================================
 # Señales
 # =====================================================================
+## Eventos de habilidades de chasis → claves legibles de "habilidades_chasis".
+const ABILITY_KEYS: Dictionary = {&"fusion": "fusion_usos", &"infierno": "infierno_usos", &"quemadura": "quemadura_dano",
+	&"berserker": "berserker_usos", &"golpe_berserker": "golpes_berserker"}
+func _on_ability(kind: StringName, v: float) -> void:
+	_add_ability(ABILITY_KEYS.get(kind, String(kind)), v)
+
+func _add_ability(key: String, v: float) -> void:
+	abilities[key] = float(abilities.get(key, 0.0)) + v
+
 func _inc(d: Dictionary, key: String, n: int = 1) -> void:
 	d[key] = int(d.get(key, 0)) + n
 
@@ -249,7 +278,15 @@ func to_dict() -> Dictionary:
 		"tiempo_sobrecarga_s": snappedf(overload_time, 0.1),
 		"tiempo_sobrecarga_en_s": snappedf(en_overload_time, 0.1),
 		"recicladas_por_peso": overload_salvaged,
+		"habilidades_chasis": _rounded(abilities),
+		"forma_por_chasis_s": _form_by_chassis_rounded(),
 	}
+
+func _form_by_chassis_rounded() -> Dictionary:
+	var out: Dictionary = {}
+	for k: Variant in form_by_chassis:
+		out[k] = _rounded(form_by_chassis[k])
+	return out
 
 func _rounded(d: Dictionary) -> Dictionary:
 	var out: Dictionary = {}

@@ -22,6 +22,11 @@ func _run() -> void:
 	gv3 = main.get_node("GV3") as MechaController
 	# Despejar el área: GV-3 en una zona abierta, enemigos lejos salvo cuando se prueban
 	_park_enemies()
+	# Solo un grupo (desarrollo): GODOT_TEST_ONLY=tactil ejecuta solo las pruebas nuevas.
+	if OS.get_environment("GODOT_TEST_ONLY") != "":
+		await _run_only(OS.get_environment("GODOT_TEST_ONLY"))
+		_finish()
+		return
 
 	await _test_walk()
 	await _test_quick_boost()
@@ -84,12 +89,49 @@ func _run() -> void:
 	await _test_load_floor_and_stats()
 	await _test_stress()
 	await _test_touch_controls()
+	# --- Etapa 4.5: táctil pro ---
+	await _test_touch_layout_screens()
+	await _test_touch_layout_save_and_editor()
+	await _test_touch_gestures()
+	await _test_touch_pad_and_haptics()
+	# --- Chasis Kage-Pyro (Shinobi-07) ---
+	await _test_kage_identity()
+	await _test_kage_shurikens()
+	await _test_kage_fusion()
+	await _test_kage_inferno()
+	# --- Chasis M-9 Valkyr ---
+	await _test_m9_identity()
+	await _test_m9_forms()
+	await _test_m9_weapons()
+	await _test_m9_berserker()
 
+	_finish()
+
+func _finish() -> void:
 	print("\n========== RESULTADOS ==========")
 	for r: String in results:
 		print(r)
 	print("Fallos: %d de %d" % [failures, results.size()])
 	get_tree().quit(1 if failures > 0 else 0)
+
+func _run_only(group: String) -> void:
+	match group:
+		"tactil":
+			await _test_touch_controls()
+			await _test_touch_layout_screens()
+			await _test_touch_layout_save_and_editor()
+			await _test_touch_gestures()
+			await _test_touch_pad_and_haptics()
+		"kage":
+			await _test_kage_identity()
+			await _test_kage_shurikens()
+			await _test_kage_fusion()
+			await _test_kage_inferno()
+		"m9":
+			await _test_m9_identity()
+			await _test_m9_forms()
+			await _test_m9_weapons()
+			await _test_m9_berserker()
 
 # ---------------------------------------------------------------------
 func _gfm() -> Node:
@@ -1938,3 +1980,653 @@ func _test_load_floor_and_stats() -> void:
 	_check("Peso: tope de velocidad (nunca < 60 % aunque se combinen malus, nunca inmoviliza) y MatchStats registra peso medio y tiempo en sobrecarga",
 		floor_ok and moving and ov1 > ov0 + 0.3 and keys_ok and st.summary_text().contains("Peso medio"),
 		"marcha con malus %.2f/10 · velocidad real %.1f · sobrecarga %.1f→%.1f s · claves %s" % [sb.value(&"walk_speed"), walk_over, ov0, ov1, keys_ok])
+
+
+# =====================================================================
+# Etapa 4.5 · Táctil pro
+# =====================================================================
+func _tc() -> TouchControls:
+	return main.get_node("TouchControls") as TouchControls
+
+func _tc_on() -> TouchControls:
+	var tc := _tc()
+	tc.force_enabled = true
+	tc.enabled = true
+	tc.visible = true
+	tc.gesture_counts.clear()
+	var hud := main.get_node("HUD") as HUD
+	if hud.is_picker_open():
+		hud._close_picker()
+	return tc
+
+func _tc_off() -> void:
+	var tc := _tc()
+	tc._release_everything()
+	tc.force_enabled = false
+	tc.enabled = false
+	tc.visible = false
+
+func _btn_pos(tc: TouchControls, id: StringName) -> Vector2:
+	tc._layout()
+	for b: Dictionary in tc._buttons:
+		if b.id == id:
+			return b.pos
+	return Vector2(-1, -1)
+
+## Sin solapes ni botones fuera de pantalla o sobre el joystick en 19,5:9, 20:9 y
+## tablet 4:3, para los tres presets; Zurdo es el espejo de Clásico.
+func _test_touch_layout_screens() -> void:
+	var tc := _tc()
+	var tl: TouchLayout = Settings.touch_layout
+	var saved := TouchLayout.new()
+	saved.copy_from(tl)
+	var problems: Array = []
+	var screens: Array[Vector2] = [Vector2(2340, 1080), Vector2(2400, 1080), Vector2(1920, 1440), Vector2(1920, 1080)]
+	for p: int in 3:
+		tl.apply_preset(p as TouchLayout.Preset)
+		for s: Vector2 in screens:
+			for pr: Array in tc.layout_problems(s):
+				problems.append([TouchLayout.PRESET_NAMES[p], s, pr])
+	# Espejo del zurdo: DISPARO a la izquierda, joystick a la derecha.
+	var s0 := Vector2(2340, 1080)
+	tl.apply_preset(TouchLayout.Preset.CLASSIC)
+	var fire_c: Vector2 = tl.resolve(s0)[&"fire"].pos
+	tl.apply_preset(TouchLayout.Preset.LEFTY)
+	var fire_l: Vector2 = tl.resolve(s0)[&"fire"].pos
+	var mirror_ok: bool = is_equal_approx(fire_l.x, s0.x - fire_c.x) and is_equal_approx(fire_l.y, fire_c.y) \
+		and tl.in_joystick_zone(Vector2(s0.x * 0.9, s0.y * 0.7), s0) and not tl.in_joystick_zone(Vector2(s0.x * 0.1, s0.y * 0.7), s0)
+	# Pro (garra): BOOST y SALTO arriba (índice), DISPARO abajo (pulgar).
+	tl.apply_preset(TouchLayout.Preset.PRO)
+	var pro: Dictionary = tl.resolve(s0)
+	var claw_ok: bool = (pro[&"boost"].pos as Vector2).y < s0.y * 0.3 and (pro[&"jump"].pos as Vector2).y < s0.y * 0.3 \
+		and (pro[&"fire"].pos as Vector2).y > s0.y * 0.6
+	tl.copy_from(saved)
+	tc._layout()
+	_check("Táctil pro: presets Clásico/Pro/Zurdo sin solapes en 19,5:9, 20:9 y tablet; zurdo en espejo; garra con boost arriba",
+		problems.is_empty() and mirror_ok and claw_ok,
+		"problemas %s · espejo %s · garra %s" % [problems, mirror_ok, claw_ok])
+
+## Guardar/cargar la distribución y el editor de botones desde la pausa.
+func _test_touch_layout_save_and_editor() -> void:
+	await _reset_gv3()
+	var tc := _tc_on()
+	var tl: TouchLayout = Settings.touch_layout
+	var saved := TouchLayout.new()
+	saved.copy_from(tl)
+	var old_path: String = Settings.touch_file_path
+	Settings.touch_file_path = "user://test_controles.cfg"
+	# 1) Guardar y cargar.
+	tl.apply_preset(TouchLayout.Preset.PRO)
+	tl.opacity = 0.55
+	tl.deadzone = 0.2
+	tl.look_sens_y = 1.7
+	tl.set_button_pos(&"fire", Vector2(1500, 700), Vector2(1920, 1080))
+	tl.set_button_scale(&"fire", 1.3)
+	tl.save(Settings.touch_file_path)
+	var other := TouchLayout.new()
+	var loaded: bool = other.load_from(Settings.touch_file_path)
+	var r1: Dictionary = tl.resolve(Vector2(1920, 1080))
+	var r2: Dictionary = other.resolve(Vector2(1920, 1080))
+	var save_ok: bool = loaded and other.preset == TouchLayout.Preset.PRO and is_equal_approx(other.opacity, 0.55) \
+		and is_equal_approx(other.deadzone, 0.2) and is_equal_approx(other.look_sens_y, 1.7) \
+		and (r2[&"fire"].pos as Vector2).distance_to(Vector2(1500, 700)) < 1.0 \
+		and is_equal_approx(float(r2[&"fire"].r), float(r1[&"fire"].r))
+	# 2) Editor: Pausa → Editar botones; arrastrar ESPADA; Listo guarda y vuelve a Ajustes.
+	tl.apply_preset(TouchLayout.Preset.CLASSIC)
+	var pm := main.get_node("PauseMenu") as PauseMenu
+	pm.open()
+	await _frames(2)
+	pm._show_page("settings")
+	pm.start_touch_edit()
+	await _frames(2)
+	var editing_ok: bool = tc.edit_mode and not pm.visible and get_tree().paused and pm.is_editing_touch()
+	var from: Vector2 = _btn_pos(tc, &"melee")
+	var to := from + Vector2(-200, -120)
+	_touch(0, from, true)
+	_drag(0, to, to - from)
+	_touch(0, to, false)
+	await _frames(2)
+	var moved_ok: bool = _btn_pos(tc, &"melee").distance_to(to) < 2.0 and tc.edit_selected() == &"melee"
+	tc._edit_size.value = 1.4   # deslizador de tamaño del botón elegido
+	var size_ok: bool = is_equal_approx(tl.button_scale(&"melee"), 1.4)
+	tc.end_edit()
+	await _frames(2)
+	var back_ok: bool = not tc.edit_mode and pm.visible and (pm._pages["settings"] as Control).visible
+	var disk := TouchLayout.new()
+	var disk_ok: bool = disk.load_from(Settings.touch_file_path) and disk.custom.has(&"melee")
+	pm.close()
+	await _frames(2)
+	tl.copy_from(saved)
+	Settings.touch_file_path = old_path
+	_tc_off()
+	_check("Táctil pro: guardar/cargar distribución (preset, opacidad, zona muerta, cámara, posición y tamaño) y editor en Pausa",
+		save_ok and editing_ok and moved_ok and size_ok and back_ok and disk_ok and not get_tree().paused,
+		"guardado %s · editor abierto %s · arrastre %s · tamaño %s · vuelve a Ajustes %s · en disco %s" % [save_ok, editing_ok, moved_ok, size_ok, back_ok, disk_ok])
+
+## Gestos: deslizar = Quick Boost (sin girar la cámara), doble toque = fijar,
+## mantener ESPADA = pesado cargado; joystick con zona muerta y sprint al borde.
+func _test_touch_gestures() -> void:
+	await _reset_gv3()
+	var tc := _tc_on()
+	var size: Vector2 = get_viewport().get_visible_rect().size
+	var e := _activate("Enemy_Static", Vector3(-80.0, 0.0, 80.0))
+	e.health = e.max_health
+	# Deslizar rápido en la zona de mirar.
+	var yaw0: float = gv3.camera_rig.yaw
+	var lp := Vector2(size.x * 0.6, size.y * 0.3)
+	_touch(1, lp, true)
+	_drag(1, lp + Vector2(0, -320), Vector2(0, -320))
+	_touch(1, lp + Vector2(0, -320), false)
+	var boosted: bool = false
+	for i: int in 8:
+		await _frames(1)
+		boosted = boosted or gv3.state_machine.current_name() == &"QuickBoost"
+	var swipe_ok: bool = boosted and int(tc.gesture_counts.get(&"swipe_boost", 0)) == 1 \
+		and absf(wrapf(gv3.camera_rig.yaw - yaw0, -PI, PI)) < 0.01
+	await _seconds(0.6)
+	# Doble toque = fijar blanco (desde la posición inicial, con el blanco delante).
+	await _reset_gv3()
+	e.global_position = Vector3(-80.0, 0.0, 80.0)
+	e.velocity = Vector3.ZERO
+	await _frames(2)
+	var lp2 := Vector2(size.x * 0.62, size.y * 0.35)
+	for i: int in 2:
+		_touch(1, lp2, true)
+		await _frames(2)
+		_touch(1, lp2, false)
+		await _frames(3)
+	await _frames(4)
+	var lock_ok: bool = int(tc.gesture_counts.get(&"double_tap_lock", 0)) == 1 and is_instance_valid(gv3.camera_rig.lock_target)
+	if is_instance_valid(gv3.camera_rig.lock_target):
+		await _tap(IN.LOCK_ON)
+	await _seconds(0.3)
+	# Mantener ESPADA = pesado (carga) mientras se mantiene.
+	var mp: Vector2 = _btn_pos(tc, &"melee")
+	_touch(2, mp, true)
+	await _seconds(0.5)
+	var heavy_held: bool = Input.is_action_pressed(&"heavy") and int(tc.gesture_counts.get(&"hold_charge", 0)) == 1
+	_touch(2, mp, false)
+	await _frames(2)
+	var heavy_released: bool = not Input.is_action_pressed(&"heavy")
+	await _seconds(1.5)
+	# Joystick: un toque mínimo no mueve (zona muerta); empujar al borde = sprint.
+	await _reset_gv3()
+	var jo := Vector2(size.x * 0.15, size.y * 0.7)
+	_touch(0, jo, true)
+	_drag(0, jo + Vector2(0, -8), Vector2(0, -8))
+	await _frames(2)
+	var dead_ok: bool = tc.joystick_vector() == Vector2.ZERO
+	_drag(0, jo + Vector2(0, -260), Vector2(0, -252))
+	await _seconds(0.6)
+	var sprint_ok: bool = tc.is_sprinting() and gv3.touch_sprint and is_equal_approx(gv3.sprint_factor(), MechaController.TOUCH_SPRINT_MULT)
+	var speed_sprint: float = Vector2(gv3.velocity.x, gv3.velocity.z).length()
+	_touch(0, jo + Vector2(0, -260), false)
+	await _frames(2)
+	var sprint_off: bool = not gv3.touch_sprint
+	e.process_mode = Node.PROCESS_MODE_DISABLED
+	_tc_off()
+	_check("Táctil pro: deslizar = boost sin girar cámara, doble toque = fijar, mantener ESPADA = carga, zona muerta y sprint al borde",
+		swipe_ok and lock_ok and heavy_held and heavy_released and dead_ok and sprint_ok and sprint_off and speed_sprint > gv3.walk_speed * 1.05,
+		"deslizar %s · fijar %s (toques %d) · carga %s/%s · zona muerta %s · sprint %s (%.1f m/s vs %.1f) · se apaga %s" % [swipe_ok, lock_ok, int(tc.gesture_counts.get(&"double_tap_lock", 0)), heavy_held, heavy_released, dead_ok, sprint_ok, speed_sprint, gv3.walk_speed, sprint_off])
+
+## Mando: se oculta lo táctil al conectarlo o usarlo; con PlayStation el HUD muestra
+## sus símbolos. Vibración en golpe/BREAK/purga/daño. Botones contextuales por forma.
+func _test_touch_pad_and_haptics() -> void:
+	await _reset_gv3()
+	var tc := _tc_on()
+	tc.force_enabled = false
+	var hud := main.get_node("HUD") as HUD
+	# Vibración (cuenta aunque no haya hardware).
+	Haptics.reset()
+	Haptics.enabled = true
+	_gfm().break_registered.emit(gv3.global_position, false)
+	_gfm().player_damaged.emit(10.0, gv3.global_position)
+	(gv3.get_node("WeaponSystem") as WeaponSystem).purged.emit(40.0, 2)
+	_melee().hit_landed.emit(gv3, 10.0, false)
+	var hap_ok: bool = int(Haptics.counts.get(&"break", 0)) == 1 and int(Haptics.counts.get(&"damage", 0)) == 1 \
+		and int(Haptics.counts.get(&"purge", 0)) == 1 and int(Haptics.counts.get(&"hit", 0)) == 1
+	# Contextuales: en vehículo no hay ESPADA/PESADO.
+	tc._layout()
+	var melee_b: Dictionary = {}
+	for b: Dictionary in tc._buttons:
+		if b.id == &"melee":
+			melee_b = b
+	var robot_vis: bool = tc._button_visible(melee_b)
+	gv3.complete_transform(MechaController.Mode.JET)
+	var jet_hidden: bool = not tc._button_visible(melee_b)
+	gv3.complete_transform(MechaController.Mode.ROBOT)
+	# Conectar un mando oculta lo táctil; tocar la pantalla lo devuelve.
+	tc._on_joy_connection(0, true)
+	var hidden_conn: bool = not tc.enabled and not tc.visible
+	_touch(0, Vector2(10, 10), true)
+	_touch(0, Vector2(10, 10), false)
+	var back_touch: bool = tc.enabled and tc.visible
+	# Pulsar un botón del mando también lo oculta.
+	var jb := InputEventJoypadButton.new()
+	jb.button_index = JOY_BUTTON_A
+	jb.pressed = true
+	tc._input(jb)
+	var hidden_btn: bool = not tc.enabled and not tc.visible
+	# Mando PlayStation: ✕ ○ □ △ dibujados en la ayuda y R1/R2/L2 en las fichas.
+	PadGlyphs.force_style = PadGlyphs.Style.PLAYSTATION
+	hud._pad_active = true
+	hud._update_hint(0.0)
+	hud._show_hint()
+	var ps_ok: bool = hud.hint_uses_ps_glyphs() and hud._special_key.text == "R1" and hud._fire_key.text == "R2" \
+		and not hud.hint_plain_text().contains(" X ") and PadGlyphs.texture(&"triangle").get_width() == 48 \
+		and PadGlyphs.is_playstation_name("Wireless Controller (STANDARD GAMEPAD Vendor: 054c Product: 09cc)")
+	PadGlyphs.force_style = PadGlyphs.Style.XBOX
+	hud._update_hint(0.0)
+	hud._show_hint()
+	var xbox_ok: bool = not hud.hint_uses_ps_glyphs() and hud._special_key.text == "RB"
+	PadGlyphs.force_style = -1
+	hud._pad_active = false
+	hud._update_hint(0.0)
+	hud._hint_t = 0.0
+	_tc_off()
+	_check("Táctil pro: mando oculta lo táctil (conectar/pulsar), símbolos PlayStation en HUD, vibración y botones contextuales",
+		hap_ok and robot_vis and jet_hidden and hidden_conn and back_touch and hidden_btn and ps_ok and xbox_ok,
+		"vibración %s · contextual %s/%s · ocultar al conectar %s · vuelve al tocar %s · ocultar al pulsar %s · PS %s · Xbox %s" % [hap_ok, robot_vis, jet_hidden, hidden_conn, back_touch, hidden_btn, ps_ok, xbox_ok])
+
+
+# =====================================================================
+# Chasis Kage-Pyro (Shinobi-07)
+# =====================================================================
+func _mesh_count(n: Node) -> int:
+	return n.find_children("*", "MeshInstance3D", true, false).size()
+
+func _light_count(n: Node) -> int:
+	return n.find_children("*", "Light3D", true, false).size()
+
+## Stats ligeros y ágiles, carga coherente, modelo procedural dentro del
+## presupuesto de mallas de los chasis existentes y sin luces.
+func _test_kage_identity() -> void:
+	await _reset_gv3()
+	var budget: int = 0
+	for id: String in ["gv3", "sr5", "titan_v", "titan01", "ignis01"]:
+		budget = maxi(budget, _mesh_count(ChassisBuilder.build_visual(_chassis(id))))
+	var kc := _chassis("kage_pyro")
+	gv3.apply_chassis(kc)
+	await _frames(5)
+	var meshes: int = _mesh_count(gv3.visual)
+	var lights: int = _light_count(gv3.visual)
+	var st: Dictionary = (gv3.get_node("Build") as BuildManager).load_state()
+	var gv := _chassis("gv3")
+	var stats_ok: bool = gv3.walk_speed > float(gv.stats.get("walk_speed", 17.0)) and gv3.max_health < 1200.0 \
+		and kc.base_mass < gv.base_mass and kc.base_mass > _chassis("sr5").base_mass \
+		and is_equal_approx(float(st.mass_limit), 68.0) and is_equal_approx(float(st.en_capacity), 75.0) \
+		and not gv3.can_transform and kc.fusion_blade and kc.salvo_kind == ChassisData.SalvoKind.SHURIKENS
+	var rig_ok: bool = gv3.get_pivot(&"Spine") != null and gv3.get_pivot(&"Elbow_L") != null \
+		and (gv3.get_node("WeaponSystem") as WeaponSystem)._muzzles.has(&"Muzzle_Primary") \
+		and gv3.visual.find_child("Saya", true, false) != null and gv3.visual.find_child("Scarf_A", true, false) != null
+	var melee_ok: bool = _melee().data.special == MeleeData.Special.INFERNO_DASH and _melee().data.combo.size() == 5
+	var in_hangar: bool = (main.get_node("HUD") as HUD)._chassis_list.any(func(c: ChassisData) -> bool: return c.id == &"kage_pyro")
+	gv3.apply_chassis(_chassis("gv3"))
+	await _frames(3)
+	_check("Kage-Pyro: ligero y ágil (masa 33 t, límite 68, EN 75), modelo procedural ≤ presupuesto de mallas y sin luces, en el hangar",
+		stats_ok and rig_ok and melee_ok and meshes <= budget and lights == 0 and in_hangar,
+		"stats %s · rig %s · katana %s · mallas %d (máx. %d) · luces %d · hangar %s" % [stats_ok, rig_ok, melee_ok, meshes, budget, lights, in_hangar])
+
+func _shurikens() -> Array:
+	return FX._root().get_children().filter(func(n: Node) -> bool: return n is Projectile and (n as Projectile).shape == "shuriken")
+
+## Salva de shurikens: abanico recto sin blanco y ráfaga que converge con blanco.
+func _test_kage_shurikens() -> void:
+	await _reset_gv3(Vector3(20.0, 0.0, 100.0))
+	gv3.apply_chassis(_chassis("kage_pyro"))
+	await _frames(5)
+	var w := gv3.get_node("WeaponSystem") as WeaponSystem
+	w.heat = 0.0
+	w._salvo_cd = 0.0
+	var hud := main.get_node("HUD") as HUD
+	if hud.is_picker_open():
+		hud._close_picker()
+	var fan: Array = []   # [velocidad, persigue, gira] de cada shuriken al nacer
+	var grab := func(n: Node) -> void:
+		if n is Projectile and (n as Projectile).shape == "shuriken":
+			var pr := n as Projectile
+			fan.append([pr.velocity, pr.homing_target != null, pr.spin > 0.0])
+	FX._root().child_entered_tree.connect(grab)
+	await _tap(IN.SALVO)
+	await _seconds(0.3)
+	FX._root().child_entered_tree.disconnect(grab)
+	var spread_deg: float = 0.0
+	for a: Array in fan:
+		for b: Array in fan:
+			var va: Vector3 = a[0]
+			var vb: Vector3 = b[0]
+			spread_deg = maxf(spread_deg, rad_to_deg(Vector3(va.x, 0, va.z).angle_to(Vector3(vb.x, 0, vb.z))))
+	var fan_ok: bool = fan.size() == WeaponSystem.SHURIKEN_COUNT and spread_deg > 30.0 and w.heat >= WeaponSystem.SHURIKEN_HEAT * 0.8 \
+		and fan.all(func(r: Array) -> bool: return not r[1] and r[2])
+	var name_ok: bool = w.salvo_name() == "SHURIKEN" and w.salvo_label() == "SHURIKEN"
+	await _seconds(2.4)
+	# Con blanco fijado: persiguen y dañan.
+	var e := _activate("Enemy_Static", Vector3(20.0, 0.0, 70.0))
+	e.max_health = 5000.0
+	e.health = 5000.0
+	await _frames(3)
+	await _tap(IN.LOCK_ON)
+	await _frames(3)
+	w.heat = 0.0
+	w._salvo_cd = 0.0
+	await _tap(IN.SALVO)
+	await _seconds(0.25)
+	var homing_ok: bool = not _shurikens().is_empty() and _shurikens().all(func(p: Projectile) -> bool: return p.homing_target == e)
+	await _seconds(1.2)
+	var hit_ok: bool = e.health < 5000.0
+	if is_instance_valid(gv3.camera_rig.lock_target):
+		await _tap(IN.LOCK_ON)
+	_park(e)
+	gv3.apply_chassis(_chassis("gv3"))
+	await _frames(3)
+	_check("Kage-Pyro: salva de shurikens (6 en abanico sin blanco, convergen y dañan con blanco, suben la Temperatura)",
+		fan_ok and name_ok and homing_ok and hit_ok,
+		"abanico %d (%.0f°) %s · nombre %s · persiguen %s · daño %s (vida %d)" % [fan.size(), spread_deg, fan_ok, name_ok, homing_ok, hit_ok, int(e.health)])
+
+## Fusión ígnea: Transformar la enciende, más daño/alcance, sube la Temperatura
+## y se apaga sola al sobrecalentarse.
+func _test_kage_fusion() -> void:
+	await _reset_gv3(Vector3(-80.0, 0.0, 95.0))
+	gv3.apply_chassis(_chassis("kage_pyro"))
+	await _frames(5)
+	var w := gv3.get_node("WeaponSystem") as WeaponSystem
+	var m := _melee()
+	var e := _activate("Enemy_Static", Vector3(-80.0, 0.0, 87.0))
+	e.max_health = 9000.0
+	e.health = 9000.0
+	await _frames(3)
+	# Daño de un corte sin fusión.
+	await _tap(IN.MELEE)
+	await _seconds(0.6)
+	var d_off: float = 9000.0 - e.health
+	await _seconds(0.5)
+	# Transformar = fusión (sigue en robot).
+	w.heat = 0.0
+	await _tap(IN.TRANSFORM)
+	await _frames(3)
+	var on_ok: bool = m.fusion_active and gv3.mode == MechaController.Mode.ROBOT
+	var reach_ok: bool = is_equal_approx(m.reach(m.data.combo[0]), m.data.combo[0].reach * m.melee_reach_mult * MeleeSystem.FUSION_REACH)
+	var tc := _tc()
+	tc._layout()
+	var label_ok: bool = false
+	for b: Dictionary in tc._buttons:
+		if b.id == &"transform":
+			label_ok = String(b.label) == "FUSIÓN ON" and tc._button_visible(b)
+	e.health = 9000.0
+	await _tap(IN.MELEE)
+	await _seconds(0.6)
+	var d_on: float = 9000.0 - e.health
+	var dmg_ok: bool = d_off > 0.0 and d_on >= d_off * 1.3
+	var heat_ok: bool = w.heat > 0.0
+	# Sobrecalentar: se apaga y no vuelve a encender hasta enfriar.
+	w.add_heat(100.0)
+	await _frames(3)
+	var off_ok: bool = not m.fusion_active
+	await _tap(IN.TRANSFORM)
+	await _frames(3)
+	var blocked_ok: bool = not m.fusion_active
+	var stats := main.find_child("MatchStats", true, false) as MatchStats
+	var stats_ok: bool = stats != null and float(stats.abilities.get("fusion_usos", 0.0)) >= 1.0 and float(stats.abilities.get("fusion_s", 0.0)) > 0.0
+	_park(e)
+	w.heat = 0.0
+	w.overheated = false
+	gv3.apply_chassis(_chassis("gv3"))
+	await _frames(3)
+	_check("Kage-Pyro: fusión ígnea con Transformar (×daño y alcance, sube Temperatura, se apaga al sobrecalentar) y métricas",
+		on_ok and reach_ok and label_ok and dmg_ok and heat_ok and off_ok and blocked_ok and stats_ok,
+		"encendida %s · alcance %s · botón %s · daño %d → %d · calor %s · se apaga %s · bloqueada %s · métricas %s" % [on_ok, reach_ok, label_ok, int(d_off), int(d_on), heat_ok, off_ok, blocked_ok, stats_ok])
+
+## Infierno ninja: asalto con rastro de fuego (MultiMesh + cinta) que quema a
+## quien lo pisa, cuesta energía/Temperatura y caduca.
+func _test_kage_inferno() -> void:
+	await _reset_gv3(Vector3(20.0, 0.0, 100.0))
+	gv3.apply_chassis(_chassis("kage_pyro"))
+	gv3.max_health = 99999.0
+	gv3.health = 99999.0
+	await _frames(5)
+	var w := gv3.get_node("WeaponSystem") as WeaponSystem
+	w.heat = 0.0
+	gv3.energy = gv3.max_energy
+	var en0: float = gv3.energy
+	var stats := main.find_child("MatchStats", true, false) as MatchStats
+	var burn0: float = float(stats.abilities.get("quemadura_dano", 0.0)) if stats != null else 0.0
+	await _tap(IN.SPECIAL)
+	await _frames(3)
+	var cost_ok: bool = gv3.energy < en0 - 15.0 and w.heat >= MeleeSystem.INFERNO_HEAT * 0.8
+	await _seconds(0.2)
+	var st_ok: bool = gv3.state_machine.current_name() == &"MeleeAttack"
+	var ribbon_ok: bool = FXRibbons.instance().owned_count(_melee()) >= 1
+	await _seconds(0.5)
+	var trail := FireTrail.for_mecha(gv3)
+	var segs: int = trail.segment_count()
+	var one_dc: bool = trail.find_children("*", "MultiMeshInstance3D", true, false).size() == 1 and _light_count(trail) == 0
+	# Un zombi sobre el rastro recibe quemaduras.
+	var mid: Vector3 = trail._segments[segs / 2].pos if segs > 0 else gv3.global_position
+	var z: Zombie = await _spawn_zombie("brute", Vector3(mid.x, 0.0, mid.z))
+	z.health = 5000.0
+	z.process_mode = Node.PROCESS_MODE_DISABLED
+	await _frames(1)
+	z.process_mode = Node.PROCESS_MODE_INHERIT
+	var zhp: float = z.health
+	await _seconds(0.8)
+	var burned: bool = z.health < zhp
+	var burn_stat: bool = stats != null and float(stats.abilities.get("quemadura_dano", 0.0)) > burn0 and float(stats.abilities.get("infierno_usos", 0.0)) >= 1.0
+	z.queue_free()
+	await _seconds(FireTrail.LIFETIME)
+	var expired: bool = trail.segment_count() == 0
+	gv3.apply_chassis(_chassis("gv3"))
+	w.heat = 0.0
+	await _frames(3)
+	_check("Kage-Pyro: Infierno ninja deja un rastro de fuego (1 llamada de dibujo, cinta) que quema, cuesta energía/Temperatura y caduca",
+		st_ok and ribbon_ok and segs >= 4 and cost_ok and one_dc and burned and burn_stat and expired,
+		"asalto %s · cinta %s · segmentos %d · coste %s · 1 MultiMesh %s · quema %s · métricas %s · caduca %s" % [st_ok, ribbon_ok, segs, cost_ok, one_dc, burned, burn_stat, expired])
+
+
+# =====================================================================
+# Chasis M-9 Valkyr
+# =====================================================================
+func _m9() -> void:
+	gv3.apply_chassis(_chassis("m9_valkyr"))
+	gv3.max_health = 99999.0
+	gv3.health = 99999.0
+	_clear_build(gv3.get_node("Build") as BuildManager)
+	await _frames(5)
+
+## Pesado-táctico: carga coherente, rig y armas en su sitio, marca de unidad,
+## sin luces y dentro del presupuesto de mallas; el hangar con 7 cartas cabe.
+func _test_m9_identity() -> void:
+	await _reset_gv3()
+	var budget: int = 0
+	for id: String in ["gv3", "sr5", "titan_v", "titan01", "ignis01"]:
+		budget = maxi(budget, _mesh_count(ChassisBuilder.build_visual(_chassis(id))))
+	var mc := _chassis("m9_valkyr")
+	await _m9()
+	var st: Dictionary = (gv3.get_node("Build") as BuildManager).load_state()
+	var w := gv3.get_node("WeaponSystem") as WeaponSystem
+	var load_ok: bool = is_equal_approx(float(st.mass), 58.0) and is_equal_approx(float(st.mass_limit), 100.0) \
+		and is_equal_approx(float(st.en_capacity), 85.0) and mc.base_mass > _chassis("gv3").base_mass and mc.base_mass < _chassis("titan_v").base_mass
+	var rig_ok: bool = w._muzzles.has(&"Muzzle_Primary") and w._muzzles.has(&"Muzzle_PrimaryB") and w._muzzles.has(&"Muzzle_Secondary") \
+		and w._spinners.size() == 2 and gv3.visual.find_child("MissilePod", true, false) != null \
+		and gv3.visual.find_child("HeliRotor", true, false) != null and gv3.visual.find_child("Wheel_FL", true, false) != null
+	var mark := gv3.visual.find_child("UnitMark_R", true, false) as Label3D
+	var mark_ok: bool = mark != null and mark.text.contains("VALKYR")
+	var meshes: int = _mesh_count(gv3.visual)
+	var lights: int = _light_count(gv3.visual)
+	var blades_ok: bool = _melee().data.dual_wield and _melee().data.special == MeleeData.Special.BERSERKER
+	var hud := main.get_node("HUD") as HUD
+	hud._open_hangar()
+	await _frames(3)
+	var n: int = hud._picker_cards.get_child_count()
+	var cw: float = (hud._picker_cards.get_child(0) as Control).custom_minimum_size.x
+	var fits: bool = n == 7 and cw * n + 16.0 * (n - 1) <= 1860.0
+	hud._close_picker()
+	gv3.apply_chassis(_chassis("gv3"))
+	await _frames(3)
+	_check("M-9 Valkyr: pesado-táctico (58 t / 100 / EN 85), miniguns dobles, artillería, misiles, rotor y ruedas, marca M-9, sin luces, hangar de 7 cartas",
+		load_ok and rig_ok and mark_ok and blades_ok and meshes <= budget and lights == 0 and fits,
+		"carga %s · rig %s · marca %s · cuchillas %s · mallas %d (máx. %d) · luces %d · hangar %d cartas de %.0f px %s" % [load_ok, rig_ok, mark_ok, blades_ok, meshes, budget, lights, n, cw, fits])
+
+## Robot → jeep (terrestre, ruedas) → robot → helicóptero (rotor desplegado que
+## gira y vuela) → robot; métricas de uso de modos por chasis.
+func _test_m9_forms() -> void:
+	await _reset_gv3(Vector3(20.0, 0.0, 100.0))
+	await _m9()
+	await _tap(IN.TRANSFORM)
+	await _seconds(gv3.transform_duration + 0.15)
+	var jeep_ok: bool = gv3.mode == MechaController.Mode.JET and gv3.state_machine.current_name() == &"VehicleMode" \
+		and not gv3.vehicle_flies() and gv3._wheels.size() == 4
+	Input.action_press(IN.MOVE_FORWARD)
+	await _seconds(1.4)
+	var jeep_speed: float = gv3.horizontal_speed()
+	Input.action_release(IN.MOVE_FORWARD)
+	await _tap(IN.TRANSFORM)
+	await _seconds(gv3.transform_duration + 0.3)
+	var robot_ok: bool = gv3.mode == MechaController.Mode.ROBOT
+	var folded_first: bool = not gv3.is_rotor_deployed()
+	await _tap(IN.GUARDIAN)
+	await _seconds(gv3.transform_duration + 0.15)
+	var heli_ok: bool = gv3.mode == MechaController.Mode.GUARDIAN and gv3.state_machine.current_name() == &"FlightMode" and gv3.is_rotor_deployed()
+	var rotor := gv3.visual.find_child("HeliRotor", true, false) as Node3D
+	var r0: float = rotor.rotation.y
+	Input.action_press(IN.JUMP_ASCEND)
+	await _seconds(0.8)
+	Input.action_release(IN.JUMP_ASCEND)
+	var spinning: bool = absf(angle_difference(r0, rotor.rotation.y)) > 0.05 or gv3._rotor_spin > 10.0
+	var alt: float = gv3.global_position.y
+	var tc := _tc()
+	tc._layout()
+	var label_ok: bool = false
+	for b: Dictionary in tc._buttons:
+		if b.id == &"guardian":
+			label_ok = String(b.label) == "HELI"
+	await _tap(IN.TRANSFORM)
+	await _seconds(gv3.transform_duration + 0.3)
+	var back_ok: bool = gv3.mode == MechaController.Mode.ROBOT
+	await _seconds(1.5)
+	var folded_again: bool = not gv3.is_rotor_deployed()
+	var stats := main.find_child("MatchStats", true, false) as MatchStats
+	var forms: Dictionary = stats.form_by_chassis.get("m9_valkyr", {}) if stats != null else {}
+	var stats_ok: bool = float(forms.get("vehiculo", 0.0)) > 0.5 and float(forms.get("guardian", 0.0)) > 0.5 \
+		and stats.to_dict().has("forma_por_chasis_s")
+	gv3.apply_chassis(_chassis("gv3"))
+	await _frames(3)
+	_check("M-9 Valkyr: robot ↔ jeep (4 ruedas, más rápido) ↔ helicóptero (rotor desplegado que gira, vuela) y métricas por modo",
+		jeep_ok and jeep_speed > float(_chassis("m9_valkyr").stats.walk_speed) and robot_ok and folded_first and heli_ok and spinning and alt > 4.0 and label_ok and back_ok and folded_again and stats_ok,
+		"jeep %s (%.1f m/s) · robot %s · rotor plegado %s · heli %s · gira %s · altura %.1f · botón %s · vuelve %s/%s · métricas %s" % [jeep_ok, jeep_speed, robot_ok, folded_first, heli_ok, spinning, alt, label_ok, back_ok, folded_again, stats_ok])
+
+## Miniguns alternas (ambos brazos, giran, poco calor por disparo), artillería con
+## retroceso largo que vuelve amortiguado y salva de 10 misiles desde la caja.
+func _test_m9_weapons() -> void:
+	await _reset_gv3(Vector3(20.0, 0.0, 100.0))
+	await _m9()
+	var w := gv3.get_node("WeaponSystem") as WeaponSystem
+	w.heat = 0.0
+	w.overheated = false
+	var fired_b: Array[bool] = [false, false]
+	var max_spin: float = 0.0
+	Input.action_press(IN.FIRE_PRIMARY)
+	for i: int in 20:
+		await _frames(1)
+		fired_b[1 if w._primary_b else 0] = true
+		max_spin = maxf(max_spin, w.minigun_spin())
+	Input.action_release(IN.FIRE_PRIMARY)
+	var both_arms: bool = fired_b[0] and fired_b[1] and absf(w.recoil_offset(&"Muzzle_PrimaryB")) > 0.0 or (fired_b[0] and fired_b[1])
+	var heat_per: float = w.primary_heat_per_shot
+	var mini_ok: bool = both_arms and max_spin > 10.0 and heat_per < 3.0 and is_equal_approx(w.primary_rate_robot, 16.0)
+	await _seconds(1.0)
+	# Artillería
+	w.heat = 0.0
+	w._secondary_cd = 0.0
+	var peak: float = 0.0
+	await _tap(IN.FIRE_SECONDARY)
+	for i: int in 30:
+		await _frames(1)
+		peak = maxf(peak, w.recoil_offset(&"Muzzle_Secondary"))
+	await _seconds(2.0)
+	var settled: bool = absf(w.recoil_offset(&"Muzzle_Secondary")) < 0.1
+	var art_ok: bool = peak > float(WeaponSystem.RECOIL.secondary.dist) and settled
+	# Salva desde la caja del hombro
+	await _seconds(0.5)
+	w.heat = 0.0
+	w._salvo_cd = 0.0
+	var pod := gv3.visual.find_child("SalvoOrigin", true, false) as Node3D
+	var spawned: Array = []
+	var grab := func(n: Node) -> void:
+		if n is Projectile:
+			spawned.append(n)
+	FX._root().child_entered_tree.connect(grab)
+	var count: Array[int] = [0]
+	var cb := func(c: int) -> void: count[0] = c
+	w.salvo_fired.connect(cb)
+	await _tap(IN.SALVO)
+	await _seconds(0.8)
+	FX._root().child_entered_tree.disconnect(grab)
+	w.salvo_fired.disconnect(cb)
+	var origins: Array[float] = []
+	for pr: Variant in spawned:
+		if is_instance_valid(pr) and (pr as Projectile).homing_target != null:
+			origins.append((pr as Projectile).origin.distance_to(pod.global_position))
+	var from_pod: bool = origins.size() >= 5 and origins.all(func(d: float) -> bool: return d < 3.0)
+	var salvo_ok: bool = count[0] == 10 and from_pod
+	await _seconds(3.0)
+	gv3.apply_chassis(_chassis("gv3"))
+	w.heat = 0.0
+	await _frames(3)
+	_check("M-9 Valkyr: miniguns alternas en ambos brazos (giran, poco calor), artillería con retroceso largo amortiguado y 10 misiles desde la caja",
+		mini_ok and art_ok and salvo_ok,
+		"miniguns %s (giro %.0f, calor/disparo %.1f) · artillería pico %.2f m vuelve %s · salva %d desde la caja %s" % [mini_ok, max_spin, heat_per, peak, settled, count[0], from_pod])
+
+## Berserker: más velocidad de ataque, empuje y daño, escapes visibles y calor;
+## al terminar, contrapeso (calor extra y más lento unos segundos).
+func _test_m9_berserker() -> void:
+	await _reset_gv3(Vector3(-80.0, 0.0, 95.0))
+	await _m9()
+	var w := gv3.get_node("WeaponSystem") as WeaponSystem
+	var m := _melee()
+	var e := _activate("Enemy_Static", Vector3(-80.0, 0.0, 87.0))
+	e.max_health = 20000.0
+	e.health = 20000.0
+	await _frames(3)
+	await _tap(IN.MELEE)
+	await _seconds(0.6)
+	var d_off: float = 20000.0 - e.health
+	await _seconds(0.6)
+	w.heat = 0.0
+	gv3.energy = gv3.max_energy
+	await _tap(IN.SPECIAL)
+	await _frames(4)
+	var vents: Array = gv3.visual.find_children("BerserkVent_*", "Node3D", true, false)
+	var on_ok: bool = m.is_berserk() and is_equal_approx(m.attack_speed(), MeleeSystem.BERSERK_SPEED) \
+		and not vents.is_empty() and vents.all(func(v: Node3D) -> bool: return v.visible) and w.heat >= MeleeSystem.BERSERK_HEAT_START * 0.8
+	await _seconds(0.8)
+	e.global_position = Vector3(-80.0, 0.0, 87.0)   # el giro térmico lo empuja: se recoloca
+	e.velocity = Vector3.ZERO
+	gv3.global_position = Vector3(-80.0, 0.0, 95.0)
+	gv3.velocity = Vector3.ZERO
+	await _frames(2)
+	e.health = 20000.0
+	await _tap(IN.MELEE)
+	await _seconds(0.5)
+	var d_on: float = 20000.0 - e.health
+	var dmg_ok: bool = d_off > 0.0 and d_on >= d_off * 1.1
+	var hud := main.get_node("HUD") as HUD
+	hud._refresh_special()
+	var hud_ok: bool = hud._special_label.text.begins_with("BERSERKER · ACTIVO")
+	# Forzar el final: contrapeso.
+	var heat_before: float = w.heat
+	m.berserk_time = 0.02
+	await _frames(3)
+	var cool_ok: bool = not m.is_berserk() and m.berserk_cooldown > 0.0 and is_equal_approx(gv3.move_speed_multiplier, MeleeSystem.BERSERK_COOL_SPEED) \
+		and w.heat >= minf(heat_before + MeleeSystem.BERSERK_COOL_HEAT * 0.8, 100.0) and vents.all(func(v: Node3D) -> bool: return not v.visible)
+	await _seconds(MeleeSystem.BERSERK_COOL_TIME + 0.2)
+	var recovered: bool = is_equal_approx(gv3.move_speed_multiplier, 1.0)
+	var stats := main.find_child("MatchStats", true, false) as MatchStats
+	var stats_ok: bool = stats != null and float(stats.abilities.get("berserker_usos", 0.0)) >= 1.0 and float(stats.abilities.get("golpes_berserker", 0.0)) >= 1.0
+	_park(e)
+	w.heat = 0.0
+	w.overheated = false
+	gv3.apply_chassis(_chassis("gv3"))
+	await _frames(3)
+	_check("M-9 Valkyr: Modo Berserker (×velocidad y daño, escapes y calor), contrapeso al terminar (calor y lentitud) y métricas",
+		on_ok and dmg_ok and hud_ok and cool_ok and recovered and stats_ok,
+		"activo %s · daño %d → %d · HUD %s · contrapeso %s · recupera %s · métricas %s" % [on_ok, int(d_off), int(d_on), hud_ok, cool_ok, recovered, stats_ok])

@@ -417,3 +417,82 @@ Inspirado en AC6, con nombres propios. Sin cambios en firmas, capas, señales ex
 3. Cambia a SR-5 con las mismas piezas: el límite baja a 64 t y la penalización sube al instante.
 4. Una pieza que te pasaría del 110 % aparece como «RECICLADA POR PESO» y suma Burst.
 5. Pruebas: `res://tests/TestRunner.tscn` (F6) debe terminar con «Fallos: 0 de 51».
+
+## Etapa 4.5 — Táctil pro
+Rama `etapa-4.5-tactil-pro`, encima de `main`.
+
+### Controles y mecánicas
+- **Editor de botones**: Pausa → Ajustes → Controles → «Editar botones táctiles». Arrastras cada botón y ajustas su tamaño y la opacidad general. «Listo» guarda en `user://controles.cfg`.
+- **Presets**: Clásico, Pro (garra, con BOOST/SALTO/FIJAR arriba para el índice) y Zurdo (espejo de Clásico, con el joystick a la derecha).
+- **Gestos**:
+  - Deslizar rápido y soltar en la zona de mirar hace un Quick Boost en esa dirección y deshace el giro de cámara que causó el gesto.
+  - Doble toque fija el blanco.
+  - Mantener ESPADA activa el pesado cargado.
+- **Joystick**: zona muerta y sensibilidad ajustables, y sprint ×1,3 al empujar hasta el borde.
+- **Cámara**: sensibilidad X/Y, aceleración y asistencia de apuntado (fricción sobre el blanco más un leve imán al disparar).
+- **Vibración** (Android/Chrome): en golpe, BREAK, purga y daño recibido. iOS no lo permite.
+- **Botones contextuales** con íconos vectoriales, efecto de pulsado y anillos de recarga. En el vehículo no aparecen ESPADA ni PESADO.
+- **Mando**: lo táctil se oculta al conectar o usar un mando. Con mando PlayStation, el HUD muestra ✕ ○ □ △ (dibujados, porque la fuente no los trae) y R1/R2/L2.
+- En pausa, los toques se convierten en clics, así que el menú funciona con el dedo.
+
+### Archivos
+| Archivo | Cambio |
+|---|---|
+| `scripts/ui/TouchLayout.gd` (nuevo) | Presets, personalización, guardado y carga |
+| `scripts/ui/Haptics.gd` (nuevo) | Vibración con intervalos mínimos |
+| `scripts/ui/PadGlyphs.gd` (nuevo) | Estilo de mando y símbolos PS |
+| `scripts/ui/TouchControls.gd` | Diseño por preset, editor, gestos, sprint, cámara, asistencia, contextuales, íconos y mando |
+| `scripts/ui/PauseMenu.gd` | Pestaña Táctil y entrada al editor |
+| `scripts/ui/HUD.gd` | Ayuda con símbolos PS y detección del último dispositivo usado |
+| `autoloads/Settings.gd` | `touch_layout` |
+| `MechaController.gd` | `touch_sprint` |
+| `Walk.gd` | Aplica el sprint |
+| `MeleeAttack.gd` | El pesado mantenido tras un combo puede cargar |
+
+**Pruebas:** 51 → 55.
+
+## Chasis Kage-Pyro (Shinobi-07)
+Rama `etapa-kage-pyro`, encima de 4.5. Ninja ígneo, ligero y ágil: masa 33 t, límite 68, EN 75. No tiene vehículo.
+
+- **Fusión ígnea**: se enciende y apaga con Transformar (Q/L3, o el botón táctil FUSIÓN).
+  - Daño ×1,35, ruptura ×1,6 y alcance ×1,15. La hoja se vuelve incandescente.
+  - Sube la Temperatura +5/s y +4 por golpe.
+  - Se apaga sola al sobrecalentarse.
+- **Salva de shurikens**: 6 shurikens giratorios. Sin blanco salen en abanico recto de 50°; con blanco convergen sobre él. Cada salva suma 22 de Temperatura y recarga en 4,5 s.
+- **Infierno ninja** (especial): asalto que deja un rastro de fuego durante 3,2 s.
+  - El rastro es un MultiMesh (1 llamada de dibujo) más una cinta FXRibbons, sin luces.
+  - Quema 10 de daño cada 0,25 s a lo que lo pise.
+  - Cuesta 30 de energía y 18 de Temperatura.
+- **Métricas** (`habilidades_chasis`): usos y segundos de fusión, golpes con fusión, salvas y shurikens, usos de infierno y daño por quemadura.
+
+**Archivos:** `ChassisData.gd` (`salvo_kind`, `fusion_blade`), `MeleeData.gd` (`INFERNO_DASH`), `DataBuilder.gd`, `ChassisBuilder.gd` (`_build_kage`), `FireTrail.gd` (nuevo), `MeleeSystem.gd`, `MeleeAttack.gd`, `MechaState.gd`, `WeaponSystem.gd`, `Projectile.gd` (forma shuriken), `HUD.gd`, `TouchControls.gd`, `MatchStats.gd`, `tools/snap_chassis.gd` (capturas de verificación).
+
+**Pruebas:** 55 → 59.
+
+## Chasis M-9 Valkyr
+Rama `etapa-m9-valkyr`, encima de Kage-Pyro. Militar pesado-táctico: masa 58 t, límite 100, EN 85.
+
+- **Formas**: robot ↔ jeep de guerra (Q/L3; 4 ruedas, inclinación, embestida en Quick Boost y miniguns gemelas en la barra antivuelco) ↔ helicóptero (C, o LB+L3). El helicóptero usa la forma guardián con el rotor desplegado girando y el rotor de cola.
+- **Miniguns** en ambos brazos: la ráfaga alterna de brazo y de patada, los cañones giran, 16 disparos/s y 1,9 de calor por disparo.
+- **Artillería de hombro**: perfil de retroceso `artillery`, con patada de unos 1,3 m, cabeceo y retorno amortiguado.
+- **Salva**: 10 misiles desde la caja del hombro izquierdo.
+- **Dos cuchillas térmicas** con cortes alternados.
+- **Modo Berserker** (especial), 6 s:
+  - Velocidad de ataque ×1,4, empuje ×1,35 y daño ×1,15.
+  - Calor +12 al empezar y +4/s mientras dura.
+  - Escapes ámbar en torso y hombros.
+  - Al terminar: +25 de Temperatura y 2,5 s al 80 % de velocidad.
+- **HUD y táctil**: el HUD muestra BERSERKER ACTIVO o ENFRIANDO. El botón táctil del tercer modo dice HELI, y la marca «M-9 VALKYR» va en las hombreras (Label3D).
+- **Métricas**: `forma_por_chasis_s` (tiempo en robot/vehículo/guardián por chasis), y usos y golpes de Berserker.
+- El hangar estrecha las cartas para que quepan 7, y las teclas van de 1 a 9.
+
+**Archivos:** `ChassisData.gd` (`M9`, `JEEP`, `guardian_name`, `dual_primary`, `heavy_artillery`), `MeleeData.gd` (`BERSERKER`), `DataBuilder.gd`, `ChassisBuilder.gd` (`_build_m9`, `_build_jeep`), `MechaController.gd` (rotor), `WeaponSystem.gd`, `MeleeSystem.gd`, `MeleeAttack.gd` (velocidad de golpe), `HUD.gd`, `TouchControls.gd`, `MatchStats.gd`, `Projectile.gd` (`origin`).
+
+**Pruebas:** 59 → 63.
+
+### Cómo probar
+- **`Main.tscn` (F6)**: hangar (H en el intermedio o la tecla de carta) → elige Kage-Pyro o M-9.
+  - Kage-Pyro: Q = fusión, X = shurikens, R = infierno.
+  - M-9: Q = jeep, C = helicóptero, R = Berserker.
+- **`TestRunner.tscn` (F6)**: debe terminar con «Fallos: 0 de 63». Para correr un solo grupo: `GODOT_TEST_ONLY=tactil|kage|m9`.
+- **Celular**: https://dganapro.github.io/Juego-robots/horda-beta/ (build de esta rama).

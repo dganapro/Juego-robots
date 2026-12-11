@@ -83,6 +83,10 @@ var _fire_key: Label
 var _cannon_key: Label
 var _last_special_text: String = ""
 var _last_input_pad: bool = false
+## Etapa 4.5: último dispositivo usado (mando vs teclado/táctil) y estilo de glifos.
+var _pad_active: bool = false
+var _pad_style: int = -1
+var _hint_rich: RichTextLabel
 var _last_form: int = -1
 var _break_floats: int = 0
 var _charge_ratio: float = -1.0
@@ -121,6 +125,7 @@ func _ready() -> void:
 				_chassis_list.append(c)
 	_chassis_list.sort_custom(func(a: ChassisData, b: ChassisData) -> bool: return int(a.style) < int(b.style))
 	_build()
+	Input.joy_connection_changed.connect(_on_joy_connection)
 	_bind.call_deferred()
 
 # =====================================================================
@@ -237,6 +242,20 @@ func _build() -> void:
 	_hint.set_anchors_preset(Control.PRESET_FULL_RECT)
 	_hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_hint.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	# Con mando PlayStation la ayuda se escribe con ✕ ○ □ △ dibujados (RichTextLabel).
+	_hint_rich = RichTextLabel.new()
+	_hint_rich.bbcode_enabled = false
+	_hint_rich.fit_content = true
+	_hint_rich.scroll_active = false
+	_hint_rich.autowrap_mode = TextServer.AUTOWRAP_OFF
+	_hint_rich.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_hint_rich.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	_hint_rich.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_hint_rich.add_theme_font_size_override(&"normal_font_size", 17)
+	_hint_rich.add_theme_color_override(&"default_color", C_HUD)
+	_hint_rich.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_hint_rich.visible = false
+	_hint_panel.add_child(_hint_rich)
 	# Pool de rótulos flotantes (daño y BREAK!)
 	for i: int in MAX_NUMBERS:
 		var nl := _label(_overlay, "", 18, Color.WHITE, Vector2.ZERO)
@@ -328,8 +347,8 @@ func _build_picker() -> void:
 	_picker.add_child(dim)
 	var box := VBoxContainer.new()
 	box.set_anchors_preset(Control.PRESET_CENTER)
-	box.offset_left = -620
-	box.offset_right = 620
+	box.offset_left = -940
+	box.offset_right = 940
 	box.offset_top = -270
 	box.offset_bottom = 270
 	box.add_theme_constant_override(&"separation", 14)
@@ -465,6 +484,9 @@ func _bind() -> void:
 				_show_banner("PURGA TÉRMICA · %d" % n, Color(1.0, 0.55, 0.2)))
 	if melee != null:
 		melee.special_changed.connect(_on_special_changed)
+		melee.fusion_changed.connect(func(_on: bool) -> void:
+			if weapons != null:
+				_on_heat_changed(weapons.heat, weapons.overheated))
 		melee.hit_landed.connect(_on_melee_hit)
 		melee.charge_changed.connect(func(r: float, lvl: int) -> void:
 			_charge_ratio = r if lvl >= 0 else -1.0
@@ -535,7 +557,13 @@ func _refresh_special() -> void:
 	var enough: bool = mecha.energy >= cost
 	var txt: String
 	var col: Color
-	if sname == "":
+	if melee != null and mecha.mode != MechaController.Mode.JET and melee.is_berserk():
+		txt = "BERSERKER · ACTIVO %ds" % ceili(melee.berserk_time)
+		col = Color(1.0, 0.55, 0.15)
+	elif melee != null and mecha.mode != MechaController.Mode.JET and melee.berserk_cooldown > 0.0:
+		txt = "BERSERKER · ENFRIANDO"
+		col = C_WARN
+	elif sname == "":
 		txt = "—"
 		col = C_HUD_DIM
 	elif ratio >= 1.0:
@@ -558,12 +586,13 @@ func _refresh_vehicle_special() -> void:
 
 func _on_heat_changed(heat: float, overheated: bool) -> void:
 	var purge: bool = weapons != null and heat >= weapons.purge_threshold
+	var fusion: String = " · FUSIÓN" if melee != null and melee.fusion_active else ""
 	if overheated:
 		_heat_label.text = "TEMP · SOBRECALENTADO · PURGA"
 	elif purge:
-		_heat_label.text = "TEMP %d%% · PURGA LISTA" % int(heat)
+		_heat_label.text = "TEMP %d%% · PURGA LISTA%s" % [int(heat), fusion]
 	else:
-		_heat_label.text = "TEMPERATURA %d%%" % int(heat)
+		_heat_label.text = ("TEMP %d%%%s" if fusion != "" else "TEMPERATURA %d%%%s") % [int(heat), fusion]
 	_heat_label.add_theme_color_override(&"font_color", C_DANGER if overheated else (C_WARN if purge else C_HUD))
 	_heat_bar.value = heat / 100.0
 	_heat_bar.fill_color = C_DANGER if overheated else (Color(1.0, 0.45, 0.15) if purge else C_WARN)
@@ -579,7 +608,8 @@ func _refresh_salvo() -> void:
 		_salvo_bar.value = 1.0
 		_salvo_bar.fill_color = Color(1.0, 0.45, 0.15)
 	else:
-		_salvo_label.text = "SALVA · LISTA" if r >= 1.0 and not weapons.overheated else ("SALVA · BLOQUEADA" if weapons.overheated else "SALVA · %d%%" % int(r * 100.0))
+		var sn: String = weapons.salvo_name()
+		_salvo_label.text = ("%s · LISTA" % sn) if r >= 1.0 and not weapons.overheated else (("%s · BLOQUEADA" % sn) if weapons.overheated else "%s · %d%%" % [sn, int(r * 100.0)])
 		_salvo_label.add_theme_color_override(&"font_color", C_HUD if r >= 1.0 and not weapons.overheated else C_HUD_DIM)
 		_salvo_bar.value = r
 		_salvo_bar.fill_color = Color(1.0, 0.62, 0.25)
@@ -766,7 +796,9 @@ func _on_upgrade_offered(idx: int, choices: Array) -> void:
 
 func _card(i: int, title: String, lines: Array[String], accent: Color) -> Button:
 	var b := Button.new()
-	b.custom_minimum_size = Vector2(290, 400)
+	# Con 6+ chasis las cartas se estrechan para caber en 16:9 (1920 de ancho).
+	var n_items: int = maxi(_picker_items.size(), 1)
+	b.custom_minimum_size = Vector2(minf(290.0, (1840.0 - 16.0 * float(n_items - 1)) / float(n_items)), 400)
 	b.focus_mode = Control.FOCUS_NONE
 	var sb := StyleBoxFlat.new()
 	sb.bg_color = Color(0.03, 0.08, 0.12, 0.92)
@@ -880,6 +912,39 @@ func picker_mode() -> String:
 # =====================================================================
 # Actualización
 # =====================================================================
+## Último dispositivo usado: con mando se muestran sus botones (✕ ○ □ △ si es PlayStation).
+func _input(event: InputEvent) -> void:
+	if event is InputEventJoypadButton and event.is_pressed():
+		_pad_active = true
+	elif event is InputEventJoypadMotion and absf((event as InputEventJoypadMotion).axis_value) > 0.5:
+		_pad_active = true
+	elif (event is InputEventKey or event is InputEventMouseButton or event is InputEventScreenTouch) and event.is_pressed():
+		_pad_active = false
+
+func _on_joy_connection(_device: int, connected: bool) -> void:
+	if connected:
+		_pad_active = true
+		_show_hint.call_deferred()
+
+func uses_pad() -> bool:
+	return mecha != null and (not mecha.input.uses_mouse() or _pad_active)
+
+## true si la ayuda actual se muestra con los símbolos de PlayStation.
+func hint_uses_ps_glyphs() -> bool:
+	return _hint_rich != null and _hint_rich.visible
+
+func hint_plain_text() -> String:
+	return _hint_rich.get_parsed_text() if hint_uses_ps_glyphs() else _hint.text
+
+func _set_hint(text: String, pad: bool) -> void:
+	var ps: bool = pad and PadGlyphs.style() == PadGlyphs.Style.PLAYSTATION
+	_hint.visible = not ps
+	_hint_rich.visible = ps
+	if ps:
+		PadGlyphs.fill_rich(_hint_rich, text, 20)
+	else:
+		_hint.text = text
+
 func _unhandled_input(event: InputEvent) -> void:
 	if event is InputEventKey and event.pressed and not event.echo:
 		var key := event as InputEventKey
@@ -888,7 +953,7 @@ func _unhandled_input(event: InputEvent) -> void:
 			_help.visible = _help_panel.visible
 		elif key.physical_keycode == KEY_F3:
 			_debug.visible = not _debug.visible
-		elif _picker.visible and key.physical_keycode >= KEY_1 and key.physical_keycode <= KEY_5 \
+		elif _picker.visible and key.physical_keycode >= KEY_1 and key.physical_keycode <= KEY_9 \
 				and (mecha == null or mecha.input.uses_mouse()):
 			# Respaldo directo por evento: un toque de tecla nunca se pierde.
 			_pick(int(key.physical_keycode - KEY_1))
@@ -957,7 +1022,7 @@ func _show_hint() -> void:
 	if mecha == null or (get_tree().root.find_child("TouchControls", true, false) != null
 			and (get_tree().root.find_child("TouchControls", true, false) as TouchControls).enabled):
 		return
-	_hint.text = _hint_text(not mecha.input.uses_mouse())
+	_set_hint(_hint_text(uses_pad()), uses_pad())
 	_hint_t = HINT_TIME
 
 func _hint_text(pad: bool) -> String:
@@ -970,20 +1035,28 @@ func _hint_text(pad: bool) -> String:
 			return ("B turbo · A salto · LB freno · RB habilidad · L3 robot" if pad
 				else "Shift turbo · Espacio salto · Ctrl freno · R habilidad · Q robot · atropella zombis")
 		MechaController.Mode.GUARDIAN:
-			return "Vuelo bajo · F/G espada · R especial · Q robot" if not pad else "Vuelo bajo · X/Y espada · L3 robot"
+			var gname: String = mecha.chassis.guardian_name.capitalize() if mecha.chassis != null and mecha.chassis.guardian_name != "GUARDIÁN" else "Vuelo bajo"
+			return ("%s · F/G espada · R especial · Q robot" % gname) if not pad else ("%s · X/Y espada · L3 robot" % gname)
+	if mecha.chassis != null and mecha.chassis.fusion_blade:
+		vname = "fusión"   # Kage-Pyro: transformar = fusión ígnea
+	var extra: String = ""
+	if mecha.has_guardian() and mecha.chassis.guardian_name != "GUARDIÁN":
+		extra = (" · LB+L3 " if pad else " · C ") + mecha.chassis.guardian_name.to_lower()
 	return ("X ligero · Y pesado (mantener) · RB especial · L3 %s · Back burst · RT/LT disparo" % vname if pad
-		else "F ligero · G pesado (mantener) · R especial · Q %s · V burst · F1 controles" % vname)
+		else "F ligero · G pesado (mantener) · R especial · Q %s · V burst · F1 controles" % vname) + extra
 
 func _update_hint(dt: float) -> void:
-	var pad: bool = not mecha.input.uses_mouse()
-	if pad != _last_input_pad:
+	var pad: bool = uses_pad()
+	var style: int = int(PadGlyphs.style())
+	if pad != _last_input_pad or style != _pad_style:
 		_last_input_pad = pad
-		_special_key.text = "RB" if pad else "R"
+		_pad_style = style
+		_special_key.text = PadGlyphs.key_text("RB") if pad else "R"
 		_salvo_key.text = "↑" if pad else "X"
-		_fire_key.text = "RT" if pad else "CLIC"
-		_cannon_key.text = "LT" if pad else "CLIC D"
+		_fire_key.text = PadGlyphs.key_text("RT") if pad else "CLIC"
+		_cannon_key.text = PadGlyphs.key_text("LT") if pad else "CLIC D"
 		if _hint_t > 0.0:
-			_hint.text = _hint_text(pad)
+			_set_hint(_hint_text(pad), pad)
 	_hint_t -= dt
 	_hint_panel.visible = _hint_t > 0.0 and not _picker.visible and not _help_panel.visible
 	_hint_panel.modulate.a = clampf(_hint_t / 1.0, 0.0, 1.0) * combat_focus()

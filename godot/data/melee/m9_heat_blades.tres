@@ -1,0 +1,262 @@
+[gd_resource type="Resource" script_class="MeleeData" format=3]
+
+[ext_resource type="Script" path="res://scripts/data/MeleeStep.gd" id="1_r4vv2"]
+[ext_resource type="Script" path="res://scripts/data/MeleeData.gd" id="2_x5a6u"]
+
+[sub_resource type="Resource" id="Resource_be460"]
+script = ExtResource("1_r4vv2")
+name = "Aéreo I"
+damage = 51.74999999999999
+knockback = 8.0
+startup = 0.0631578947368421
+active = 0.09
+recovery = 0.16842105263157894
+reach = 8.549999999999999
+arc_deg = 160.0
+lunge_speed = 10.0
+cancel_after = 0.10815789473684209
+hitstop = 0.05600000000000001
+trauma = 0.16
+launch = 6.0
+self_launch = 2.0
+burst_gain = 2.5
+
+[sub_resource type="Resource" id="Resource_0uy0f"]
+script = ExtResource("1_r4vv2")
+name = "Aéreo II"
+damage = 57.49999999999999
+knockback = 8.0
+startup = 0.0631578947368421
+active = 0.09
+recovery = 0.16842105263157894
+reach = 8.549999999999999
+arc_deg = 160.0
+lunge_speed = 10.0
+cancel_after = 0.10815789473684209
+hitstop = 0.05600000000000001
+trauma = 0.16
+sweep = -1
+launch = 6.0
+self_launch = 2.0
+burst_gain = 2.5
+
+[sub_resource type="Resource" id="Resource_o0na0"]
+script = ExtResource("1_r4vv2")
+name = "Aéreo III"
+damage = 92.0
+poise_multiplier = 2.2
+knockback = 16.0
+heavy = true
+startup = 0.08421052631578947
+recovery = 0.23157894736842105
+arc_deg = 180.0
+lunge_speed = 12.0
+cancel_after = 0.13421052631578947
+hitstop = 0.08
+trauma = 0.32
+sweep = 0
+launch = 7.5
+self_launch = 3.0
+burst_gain = 3.0
+
+[sub_resource type="Resource" id="Resource_v03jf"]
+script = ExtResource("1_r4vv2")
+name = "Corte cargado"
+damage = 138.0
+poise_multiplier = 2.2
+knockback = 30.0
+heavy = true
+active = 0.16
+recovery = 0.42105263157894735
+reach = 11.700000000000001
+arc_deg = 360.0
+lunge_speed = 26.0
+cancel_after = 0.18
+hitstop = 0.11200000000000002
+trauma = 0.38
+break_damage = 184.0
+aoe_radius = 10.799999999999999
+wave_distance = 60.0
+burst_gain = 6.0
+
+[sub_resource type="Resource" id="Resource_dtknn"]
+script = ExtResource("1_r4vv2")
+name = "Tajo derecho"
+damage = 44.0
+startup = 0.06
+active = 0.08
+recovery = 0.14
+reach = 8.0
+arc_deg = 150.0
+lunge_speed = 22.0
+cancel_after = 0.1
+hitstop = 0.04
+trauma = 0.16
+
+[sub_resource type="Resource" id="Resource_8a3ml"]
+script = ExtResource("1_r4vv2")
+name = "Tajo izquierdo"
+damage = 46.0
+startup = 0.06
+active = 0.08
+recovery = 0.14
+reach = 8.0
+arc_deg = 150.0
+lunge_speed = 20.0
+cancel_after = 0.1
+hitstop = 0.04
+trauma = 0.16
+sweep = -1
+
+[sub_resource type="Resource" id="Resource_yw6jn"]
+script = ExtResource("1_r4vv2")
+name = "Doble cruz"
+damage = 62.0
+knockback = 18.0
+startup = 0.07
+recovery = 0.18
+reach = 8.5
+arc_deg = 190.0
+cancel_after = 0.12000000000000001
+trauma = 0.16
+
+[sub_resource type="Resource" id="Resource_40k67"]
+script = ExtResource("1_r4vv2")
+name = "Empuje térmico"
+damage = 110.0
+poise_multiplier = 2.2
+knockback = 30.0
+heavy = true
+recovery = 0.28
+arc_deg = 120.0
+lunge_speed = 30.0
+cancel_after = 0.15000000000000002
+hitstop = 0.08
+trauma = 0.32
+sweep = 0
+break_damage = 130.0
+burst_gain = 4.0
+
+[sub_resource type="Resource" id="Resource_5m6iq"]
+script = ExtResource("1_r4vv2")
+name = "Remate"
+damage = 195.49999999999997
+poise_multiplier = 2.2
+knockback = 34.0
+heavy = true
+startup = 0.21052631578947367
+active = 0.14
+recovery = 0.42105263157894735
+reach = 10.35
+arc_deg = 220.0
+lunge_speed = 22.0
+cancel_after = 0.2805263157894737
+hitstop = 0.098
+trauma = 0.38
+sweep = 0
+break_damage = 229.99999999999997
+aoe_radius = 9.9
+burst_gain = 6.0
+
+[sub_resource type="Resource" id="Resource_elsq5"]
+script = ExtResource("1_r4vv2")
+name = "Tajo pesado"
+damage = 109.24999999999999
+poise_multiplier = 2.2
+knockback = 26.0
+heavy = true
+startup = 0.1894736842105263
+active = 0.12
+recovery = 0.3157894736842105
+reach = 9.9
+arc_deg = 170.0
+cancel_after = 0.2494736842105263
+hitstop = 0.08
+trauma = 0.38
+break_damage = 126.49999999999999
+burst_gain = 4.0
+
+[sub_resource type="Resource" id="Resource_qmr7r"]
+script = ExtResource("1_r4vv2")
+name = "Lanzador"
+damage = 80.5
+poise_multiplier = 2.2
+knockback = 10.0
+heavy = true
+startup = 0.1263157894736842
+recovery = 0.2947368421052632
+arc_deg = 120.0
+lunge_speed = 14.0
+cancel_after = 0.1763157894736842
+hitstop = 0.08
+trauma = 0.38
+sweep = 0
+launch = 19.0
+self_launch = 17.0
+break_damage = 92.0
+burst_gain = 4.0
+
+[sub_resource type="Resource" id="Resource_2i2y1"]
+script = ExtResource("1_r4vv2")
+name = "Picado"
+damage = 172.5
+poise_multiplier = 2.2
+knockback = 26.0
+heavy = true
+startup = 0.12
+recovery = 0.34
+arc_deg = 360.0
+lunge_speed = 0.0
+cancel_after = 0.16999999999999998
+hitstop = 0.10500000000000001
+trauma = 0.38
+sweep = 0
+launch = 7.0
+break_damage = 184.0
+aoe_radius = 10.799999999999999
+plunge_speed = 70.0
+burst_gain = 5.0
+
+[sub_resource type="Resource" id="Resource_lkesl"]
+script = ExtResource("1_r4vv2")
+name = "Furia térmica"
+damage = 80.0
+poise_multiplier = 2.2
+knockback = 22.0
+heavy = true
+startup = 0.08
+active = 0.22
+recovery = 0.2
+reach = 8.5
+arc_deg = 360.0
+lunge_speed = 10.0
+cancel_after = 0.19
+hitstop = 0.08
+trauma = 0.32
+break_damage = 110.0
+burst_gain = 6.0
+
+[resource]
+script = ExtResource("2_x5a6u")
+weapon_name = "Cuchillas térmicas"
+archetype = 1
+combo = Array[ExtResource("1_r4vv2")]([SubResource("Resource_dtknn"), SubResource("Resource_8a3ml"), SubResource("Resource_yw6jn"), SubResource("Resource_40k67")])
+combo_window = 0.4
+heavy_step = SubResource("Resource_elsq5")
+launcher_step = SubResource("Resource_qmr7r")
+finisher_step = SubResource("Resource_5m6iq")
+aerial_combo = Array[ExtResource("1_r4vv2")]([SubResource("Resource_be460"), SubResource("Resource_0uy0f"), SubResource("Resource_o0na0")])
+plunge_step = SubResource("Resource_2i2y1")
+charged_step = SubResource("Resource_v03jf")
+charge_damage = PackedFloat32Array(1, 1.6, 2.5)
+special = 6
+special_name = "Modo Berserker"
+special_step = SubResource("Resource_lkesl")
+special_cooldown = 16.0
+special_energy = 35.0
+blade_length = 4.6
+blade_width = 0.45
+blade_color = Color(1, 0.55, 0.15, 1)
+blade_energy = 3.0
+energy_blade = false
+dual_wield = true

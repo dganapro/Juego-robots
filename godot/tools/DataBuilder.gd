@@ -198,6 +198,59 @@ static func _build_melee() -> void:
 	_heavy_tree(ig, 0.9, 8.0, 1.35, 0.04, 0.26)
 	_save(ig, DIR + "melee/ignis01_fists.tres")
 
+	# KAGE-PYRO (Shinobi-07): katana de cortes cerrados y rápidos (iai, kesa, gyaku,
+	# estocada y tajo ígneo que eleva). Especial INFIERNO NINJA: asalto en línea
+	# recta que deja un rastro de fuego en el suelo que quema a la horda.
+	var kp := MeleeData.new()
+	kp.weapon_name = "Katana de fusión"
+	kp.archetype = MeleeData.Archetype.BEAM_SABER
+	kp.combo = [
+		_step("Iai", 40.0, 0.05, 0.07, 0.12, 8.5, 150.0, 26.0, 1, false, 10.0, 0.04),
+		_step("Kesa", 42.0, 0.05, 0.07, 0.12, 8.5, 150.0, 22.0, -1, false, 10.0, 0.04),
+		_step("Gyaku", 46.0, 0.05, 0.08, 0.13, 8.5, 160.0, 20.0, 1, false, 11.0, 0.04),
+		_step("Tsuki", 58.0, 0.06, 0.08, 0.16, 10.0, 60.0, 36.0, 0, false, 16.0, 0.05),
+		_gb4(_step("Tajo ígneo", 100.0, 0.08, 0.10, 0.26, 9.0, 200.0, 24.0, 1, true, 12.0), 12.0, 8.0, 120.0, 0.0, 0.0, 0.0, 4.0),
+	]
+	kp.combo_window = 0.34
+	kp.special = MeleeData.Special.INFERNO_DASH
+	kp.special_name = "Infierno ninja"
+	kp.special_step = _gb4(_step("Infierno ninja", 70.0, 0.05, 0.36, 0.25, 7.0, 220.0, 62.0, 1, true, 14.0), 0.0, 0.0, 90.0, 0.0, 0.0, 0.0, 5.0)
+	kp.special_cooldown = 7.0
+	kp.special_energy = 30.0
+	kp.energy_blade = false   # acero oscuro; la FUSIÓN ÍGNEA la vuelve incandescente
+	kp.blade_length = 5.4
+	kp.blade_width = 0.3
+	kp.blade_color = Color(1.0, 0.38, 0.12)
+	kp.blade_energy = 3.0
+	_heavy_tree(kp, 1.0, 9.0, 1.2, 0.05, 0.3)
+	_save(kp, DIR + "melee/kage_katana.tres")
+
+	# M-9 VALKYR: dos cuchillas tácticas de filo térmico. Cortes alternados con
+	# empuje; especial MODO BERSERKER (giro térmico que enciende la furia).
+	var vk := MeleeData.new()
+	vk.weapon_name = "Cuchillas térmicas"
+	vk.archetype = MeleeData.Archetype.TWIN_BLADES
+	vk.combo = [
+		_step("Tajo derecho", 44.0, 0.06, 0.08, 0.14, 8.0, 150.0, 22.0, 1, false, 14.0, 0.04),
+		_step("Tajo izquierdo", 46.0, 0.06, 0.08, 0.14, 8.0, 150.0, 20.0, -1, false, 14.0, 0.04),
+		_step("Doble cruz", 62.0, 0.07, 0.10, 0.18, 8.5, 190.0, 18.0, 1, false, 18.0, 0.05),
+		_gb4(_step("Empuje térmico", 110.0, 0.10, 0.10, 0.28, 9.0, 120.0, 30.0, 0, true, 30.0), 0.0, 0.0, 130.0, 0.0, 0.0, 0.0, 4.0),
+	]
+	vk.combo_window = 0.36
+	vk.special = MeleeData.Special.BERSERKER
+	vk.special_name = "Modo Berserker"
+	vk.special_step = _gb4(_step("Furia térmica", 80.0, 0.08, 0.22, 0.20, 8.5, 360.0, 10.0, 1, true, 22.0), 0.0, 0.0, 110.0, 0.0, 0.0, 0.0, 6.0)
+	vk.special_cooldown = 16.0
+	vk.special_energy = 35.0
+	vk.dual_wield = true
+	vk.energy_blade = false
+	vk.blade_length = 4.6
+	vk.blade_width = 0.45
+	vk.blade_color = Color(1.0, 0.55, 0.15)
+	vk.blade_energy = 3.0
+	_heavy_tree(vk, 1.15, 9.0, 0.95, 0.07, 0.38)
+	_save(vk, DIR + "melee/m9_heat_blades.tres")
+
 # =====================================================================
 # CHASIS
 # =====================================================================
@@ -394,6 +447,91 @@ static func _build_chassis() -> void:
 	ic.mass_limit = 74.0
 	ic.en_capacity = 65.0
 	_save(ic, DIR + "chassis/ignis01.tres")
+
+	var kg := ChassisData.new()
+	kg.id = &"kage_pyro"
+	kg.display_name = "Kage-Pyro Shinobi-07"
+	kg.role = "Ninja ígneo · sigilo y velocidad"
+	kg.description = "Ligero y muy ágil. Katana con FUSIÓN ÍGNEA (transformar: más daño y ruptura, sube la Temperatura). Salva de shurikens. Especial: Infierno ninja, asalto que deja un rastro de fuego."
+	kg.style = ChassisData.Style.KAGE
+	kg.height = 7.8
+	kg.radius = 1.8
+	kg.mass = 0.85
+	kg.armor = 0.04
+	kg.can_transform = false
+	kg.vehicle = ChassisData.Vehicle.NONE
+	kg.vehicle_name = ""
+	kg.fusion_blade = true
+	kg.salvo_kind = ChassisData.SalvoKind.SHURIKENS
+	kg.model_set = &"kage_pyro"
+	kg.stats = {"walk_speed": 21.0, "ground_acceleration": 82.0, "turn_speed": 13.5, "jump_velocity": 18.5,
+		"boost_distance": 15.5, "boost_energy_cost": 13.0, "max_health": 900.0, "max_energy": 115.0,
+		"energy_regen": 38.0, "hover_energy_per_sec": 22.0, "stagger_threshold": 95.0, "boost_iframes": 0.24,
+		"salvo_cooldown": 4.5}
+	kg.melee = load(DIR + "melee/kage_katana.tres")
+	kg.melee_affinity = 1.3
+	kg.gun_affinity = 0.85
+	kg.color_primary = Color("4c4e58")
+	kg.color_secondary = Color("70737f")
+	kg.color_dark = Color("1d1d22")
+	kg.color_accent = Color("c3222b")
+	kg.color_glow = Color("d8400e")
+	kg.color_flame = Color("ff8a30")
+	kg.wear = 0.5
+	kg.grime = 0.35
+	# Peso y carga: entre el SR-5 (30 t) y el GV-3 (40 t).
+	kg.base_mass = 33.0
+	kg.mass_limit = 68.0
+	kg.en_capacity = 75.0
+	_save(kg, DIR + "chassis/kage_pyro.tres")
+
+	var m9 := ChassisData.new()
+	m9.id = &"m9_valkyr"
+	m9.display_name = "M-9 Valkyr"
+	m9.role = "Militar pesado-táctico"
+	m9.description = "Robot · jeep de guerra · helicóptero (C). Miniguns en ambos brazos, artillería de hombro, misiles en caja y dos cuchillas térmicas. Especial: Modo Berserker."
+	m9.style = ChassisData.Style.M9
+	m9.height = 8.6
+	m9.radius = 2.2
+	m9.mass = 1.25
+	m9.armor = 0.14
+	m9.can_transform = true
+	m9.vehicle = ChassisData.Vehicle.JEEP
+	m9.vehicle_name = "JEEP"
+	m9.guardian_mode = true
+	m9.guardian_name = "HELICÓPTERO"
+	m9.vehicle_special = ChassisData.VehicleSpecial.DRIFT_SPIN
+	m9.vehicle_special_name = "Derrape artillado"
+	m9.vehicle_special_cooldown = 6.0
+	m9.vehicle_special_energy = 22.0
+	m9.vehicle_special_damage = 200.0
+	m9.dual_primary = true
+	m9.heavy_artillery = true
+	m9.model_set = &"m9_valkyr"
+	m9.stats = {"walk_speed": 16.0, "ground_acceleration": 58.0, "turn_speed": 9.5, "jump_velocity": 15.5,
+		"boost_distance": 12.0, "boost_energy_cost": 18.0, "max_health": 1450.0, "max_energy": 105.0,
+		"energy_regen": 30.0, "hover_energy_per_sec": 30.0, "stagger_threshold": 200.0,
+		"flight_speed": 52.0, "flight_acceleration": 44.0,
+		"vehicle_speed": 54.0, "vehicle_acceleration": 46.0, "vehicle_turn_speed": 2.9, "vehicle_grip": 62.0,
+		"primary_rate_robot": 16.0, "primary_rate_jet": 14.0, "primary_damage": 10.0, "primary_heat_per_shot": 1.9,
+		"primary_spread_deg": 1.3, "secondary_damage": 210.0, "secondary_cooldown": 1.9, "secondary_splash": 9.0,
+		"secondary_recoil": 11.0, "secondary_heat": 18.0, "salvo_count": 10}
+	m9.melee = load(DIR + "melee/m9_heat_blades.tres")
+	m9.melee_affinity = 1.1
+	m9.gun_affinity = 1.15
+	m9.color_primary = Color("5a6640")
+	m9.color_secondary = Color("6f7266")
+	m9.color_dark = Color("2a2e25")
+	m9.color_accent = Color("c9a227")
+	m9.color_glow = Color("ff9a2a")
+	m9.color_flame = Color("ffb04a")
+	m9.wear = 0.6
+	m9.grime = 0.55
+	# Peso y carga: pesado-táctico, algo más ligero que el TITÁN-V (62 t / 104).
+	m9.base_mass = 58.0
+	m9.mass_limit = 100.0
+	m9.en_capacity = 85.0
+	_save(m9, DIR + "chassis/m9_valkyr.tres")
 
 # =====================================================================
 # ZOMBIS

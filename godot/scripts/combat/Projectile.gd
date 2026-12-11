@@ -22,6 +22,12 @@ var poise_multiplier: float = 1.0
 ## Misiles: blanco a perseguir y giro máximo (rad/s). null = recto.
 var homing_target: Node3D = null
 var turn_rate: float = 0.0
+## Forma especial ("shuriken": estrella plana que gira) y giro (rad/s).
+var shape: String = ""
+var spin: float = 0.0
+## Punto de salida (lectura de pruebas y depuración).
+var origin: Vector3 = Vector3.ZERO
+var _spinner: Node3D
 var _exclude: Array[RID] = []
 var _query: PhysicsRayQueryParameters3D
 
@@ -46,16 +52,22 @@ static func fire(shooter: CollisionObject3D, origin: Vector3, direction: Vector3
 	var h: Variant = params.get("homing", null)
 	p.homing_target = h as Node3D if is_instance_valid(h) else null
 	p.turn_rate = params.get("turn_rate", 0.0)
+	p.shape = String(params.get("shape", ""))
+	p.spin = float(params.get("spin", 0.0))
 	if p.collision_mask == CollisionLayers.ENEMY_PROJECTILE_MASK:
 		p.add_to_group(&"enemy_projectiles")
 	p._exclude = [shooter.get_rid()]
 	p._build_visual(float(params.get("size", 0.35)), float(params.get("length", 4.0)))
 	FX._root().add_child(p)
 	p.global_position = origin
+	p.origin = origin
 	p.look_at(origin + p.velocity, Vector3.UP if absf(direction.normalized().y) < 0.99 else Vector3.RIGHT)
 	return p
 
 func _build_visual(size: float, length: float) -> void:
+	if shape == "shuriken":
+		_build_shuriken(size)
+		return
 	var ckey: String = color.to_html()
 	if not _mats.has(ckey):
 		var mat := StandardMaterial3D.new()
@@ -94,7 +106,44 @@ func _build_visual(size: float, length: float) -> void:
 		light.omni_range = 9.0
 		add_child(light)
 
+## Estrella de 4 puntas plana (malla compartida) con núcleo incandescente.
+func _build_shuriken(size: float) -> void:
+	var mkey: String = "shuriken_%.2f" % size
+	if not _meshes.has(mkey):
+		var st := SurfaceTool.new()
+		st.begin(Mesh.PRIMITIVE_TRIANGLES)
+		var pts: Array[Vector3] = []
+		for k: int in 8:
+			var a: float = TAU * k / 8.0
+			var r: float = size if k % 2 == 0 else size * 0.3
+			pts.append(Vector3(cos(a) * r, 0.0, sin(a) * r))
+		for k: int in 8:
+			for y: float in [0.05, -0.05]:
+				st.add_vertex(Vector3(0.0, y, 0.0))
+				st.add_vertex(pts[k] + Vector3(0.0, y * 0.3, 0.0))
+				st.add_vertex(pts[(k + 1) % 8] + Vector3(0.0, y * 0.3, 0.0))
+		_meshes[mkey] = st.commit()
+	var ckey: String = "shuriken_" + color.to_html()
+	if not _mats.has(ckey):
+		var mat := StandardMaterial3D.new()
+		mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		mat.cull_mode = BaseMaterial3D.CULL_DISABLED
+		mat.albedo_color = color.lerp(Color(0.15, 0.12, 0.12), 0.35)
+		mat.emission_enabled = true
+		mat.emission = color
+		mat.emission_energy_multiplier = 3.5
+		_mats[ckey] = mat
+	_spinner = Node3D.new()
+	add_child(_spinner)
+	var mi := MeshInstance3D.new()
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	mi.mesh = _meshes[mkey]
+	mi.material_override = _mats[ckey]
+	_spinner.add_child(mi)
+
 func _physics_process(delta: float) -> void:
+	if _spinner != null:
+		_spinner.rotate_y(spin * delta)
 	lifetime -= delta
 	if lifetime <= 0.0:
 		queue_free()

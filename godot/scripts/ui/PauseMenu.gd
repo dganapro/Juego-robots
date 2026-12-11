@@ -38,6 +38,8 @@ var _summary: Label
 var _build_box: VBoxContainer
 var _was_captured: bool = false
 var _glb_was: bool = true
+var _editing_touch: bool = false
+var _edit_end_frame: int = -1
 
 func _ready() -> void:
 	layer = 30
@@ -62,6 +64,8 @@ func _bind() -> void:
 # Abrir / cerrar
 # =====================================================================
 func _process(_delta: float) -> void:
+	if _editing_touch or Engine.get_process_frames() == _edit_end_frame:
+		return
 	if Input.is_action_just_pressed(InputSetup.PAUSE):
 		toggle()
 
@@ -122,6 +126,30 @@ func quit_game() -> void:
 		return
 	get_tree().paused = false
 	get_tree().quit()
+
+## Etapa 4.5: editor de botones táctiles. El menú se oculta (el juego sigue en
+## pausa) y vuelve a Ajustes al pulsar «Listo».
+func start_touch_edit() -> void:
+	var tc := _touch_controls()
+	if tc == null or _editing_touch:
+		return
+	_editing_touch = true
+	visible = false
+	tc.edit_finished.connect(_on_touch_edit_done, CONNECT_ONE_SHOT)
+	tc.begin_edit()
+
+func is_editing_touch() -> bool:
+	return _editing_touch
+
+func _on_touch_edit_done() -> void:
+	_editing_touch = false
+	_edit_end_frame = Engine.get_process_frames()
+	visible = true
+	_show_page("settings")
+
+func _touch_controls() -> TouchControls:
+	var root: Node = get_parent()
+	return root.find_child("TouchControls", true, false) as TouchControls if root != null else null
 
 func _hangar_allowed() -> bool:
 	return director == null or not director.is_running() or director.phase == WaveDirector.Phase.INTERMISSION
@@ -276,6 +304,36 @@ func _build_settings(area: Control) -> Control:
 	_check(ctl, "Controles táctiles en pantalla", Settings.touch_controls, func(v: bool) -> void:
 		Settings.touch_controls = v
 		Settings.apply())
+	# --- Etapa 4.5 · Táctil pro ---
+	var tl: TouchLayout = Settings.touch_layout
+	_option(ctl, "Distribución táctil", Array(TouchLayout.PRESET_NAMES), int(tl.preset), func(i: int) -> void:
+		Settings.touch_layout.apply_preset(i as TouchLayout.Preset)
+		Settings.save_touch_layout()
+		Settings.apply())
+	_button(ctl, "Editar botones táctiles (mover, tamaño, opacidad)", start_touch_edit)
+	_check(ctl, "Vibración (Android): golpe, BREAK, purga y daño", tl.vibration, func(v: bool) -> void:
+		Settings.touch_layout.vibration = v
+		Settings.apply())
+	# --- Táctil: joystick, cámara y gestos ---
+	var tac := _tab(tabs, "Táctil")
+	tac.add_theme_constant_override(&"separation", 8)
+	_slider(tac, "Zona muerta del joystick", tl.deadzone, 0.0, 0.4, 0.01, func(v: float) -> void:
+		Settings.touch_layout.deadzone = v, true)
+	_slider(tac, "Sensibilidad del joystick", tl.joy_sensitivity, 0.5, 2.0, 0.1, func(v: float) -> void:
+		Settings.touch_layout.joy_sensitivity = v, false)
+	_check(tac, "Sprint al empujar el joystick hasta el borde", tl.sprint_edge, func(v: bool) -> void:
+		Settings.touch_layout.sprint_edge = v)
+	_slider(tac, "Cámara: sensibilidad horizontal", tl.look_sens_x, 0.2, 3.0, 0.1, func(v: float) -> void:
+		Settings.touch_layout.look_sens_x = v, false)
+	_slider(tac, "Cámara: sensibilidad vertical", tl.look_sens_y, 0.2, 3.0, 0.1, func(v: float) -> void:
+		Settings.touch_layout.look_sens_y = v, false)
+	_slider(tac, "Cámara: aceleración (giros rápidos)", tl.look_accel, 0.0, 1.0, 0.05, func(v: float) -> void:
+		Settings.touch_layout.look_accel = v, true)
+	_slider(tac, "Asistencia de apuntado", tl.aim_assist, 0.0, 1.0, 0.05, func(v: float) -> void:
+		Settings.touch_layout.aim_assist = v
+		Settings.apply(), true)
+	_check(tac, "Gestos: deslizar = boost · doble toque = fijar · mantener ESPADA = carga", tl.gestures, func(v: bool) -> void:
+		Settings.touch_layout.gestures = v)
 	_button(page, "Volver", func() -> void: _show_page("main"))
 	return page
 

@@ -80,6 +80,10 @@ func _build(data: ChassisData) -> Node3D:
 			_build_titan01(rig)
 		ChassisData.Style.IGNIS:
 			_build_ignis(rig)
+		ChassisData.Style.KAGE:
+			_build_kage(rig)
+		ChassisData.Style.M9:
+			_build_m9(rig)
 	if data.can_transform and data.vehicle != ChassisData.Vehicle.NONE:
 		# "JetForm" se conserva como nombre de la forma vehículo (compatibilidad v1/v2).
 		var jet := Node3D.new()
@@ -97,6 +101,8 @@ func _build(data: ChassisData) -> Node3D:
 				_build_land_ship(jet)
 			ChassisData.Vehicle.METEOR:
 				_build_meteor(jet)
+			ChassisData.Vehicle.JEEP:
+				_build_jeep(jet)
 	var anchors := _group(visual, "Anchors")
 	_marker(anchors, "CameraTarget", Vector3(0.0, data.height * 0.78, 0.0))
 	_marker(anchors, "LockOnCenter", Vector3(0.0, data.height * 0.56, 0.0))
@@ -170,6 +176,10 @@ func _design_height() -> float:
 			return 8.6
 		ChassisData.Style.IGNIS:
 			return 8.2
+		ChassisData.Style.KAGE:
+			return 8.0
+		ChassisData.Style.M9:
+			return 8.6
 	return 8.0
 
 # =====================================================================
@@ -442,6 +452,203 @@ func _build_ignis(rig: Node3D) -> void:
 		var a: float = deg_to_rad(-70.0 + i * 35.0)
 		_box(k.pack, "Vane_%d" % i, Vector3(0.16, 1.5, 0.3), Vector3(sin(a) * 1.2, 0.55 + cos(a) * 0.9, 0.55), "glow", Vector3(0.0, 0.0, -rad_to_deg(a)))
 	_weapons(k, 0.75)
+
+# =====================================================================
+# KAGE-PYRO «Shinobi-07»: ninja mecánico (diseño original). Silueta estrecha y
+# alta, hombreras en punta, casco con cuernos laterales y careta, bufanda en dos
+# tiras hacia atrás, katana envainada a la espalda, shuriken en el antebrazo
+# izquierdo y rejillas térmicas ámbar en pecho, hombros y pantorrillas.
+# =====================================================================
+func _build_kage(rig: Node3D) -> void:
+	var k: Dictionary = _skeleton(rig, {
+		"hip_y": 3.9, "pelvis": Vector3(1.8, 0.7, 1.25), "hip_x": 0.72,
+		"thigh": Vector3(0.78, 1.8, 0.9), "thigh_len": 1.8, "shin": Vector3(0.9, 1.75, 1.05), "shin_len": 1.75,
+		"foot": Vector3(0.85, 0.3, 1.8), "spine_y": 4.25, "waist": Vector3(1.05, 0.8, 0.85),
+		"chest": Vector3(2.4, 1.3, 1.5), "chest_y": 1.45, "neck_y": 2.35, "head": Vector3(0.78, 0.74, 0.88),
+		"pack": Vector3(1.2, 1.3, 0.6), "shoulder_x": 1.75, "shoulder_y": 1.78,
+		"upper": Vector3(0.58, 1.4, 0.64), "upper_len": 1.6, "forearm": Vector3(0.74, 1.4, 0.82), "forearm_len": 1.4,
+		"hand_scale": 0.8})
+	# Pecho en V con rejillas térmicas y emblema
+	_box(k.spine, "ChestV_L", Vector3(1.0, 0.5, 0.16), Vector3(-0.45, 1.45, -0.8), "accent", Vector3(0.0, 0.0, -24.0))
+	_box(k.spine, "ChestV_R", Vector3(1.0, 0.5, 0.16), Vector3(0.45, 1.45, -0.8), "accent", Vector3(0.0, 0.0, 24.0))
+	_box(k.spine, "HeatGrille_L", Vector3(0.5, 0.22, 0.1), Vector3(-0.55, 1.05, -0.82), "glow")
+	_box(k.spine, "HeatGrille_R", Vector3(0.5, 0.22, 0.1), Vector3(0.55, 1.05, -0.82), "glow")
+	_box(k.spine, "Sash", Vector3(1.25, 0.28, 1.0), Vector3(0.0, 0.3, 0.0), "accent")
+	# Cabeza: careta, visor estrecho, cuernos laterales y cresta
+	_box(k.neck, "Mask", Vector3(0.62, 0.36, 0.14), Vector3(0.0, 0.24, -0.47), "accent")
+	_box(k.neck, "Horn_L", Vector3(0.08, 0.9, 0.12), Vector3(-0.42, 0.95, -0.15), "dark", Vector3(-10.0, 0.0, 28.0))
+	_box(k.neck, "Horn_R", Vector3(0.08, 0.9, 0.12), Vector3(0.42, 0.95, -0.15), "dark", Vector3(-10.0, 0.0, -28.0))
+	_box(k.neck, "Crest", Vector3(0.1, 0.5, 0.8), Vector3(0.0, 0.9, 0.1), "secondary", Vector3(-25.0, 0.0, 0.0))
+	# Bufanda: dos tiras largas que caen hacia atrás desde el cuello
+	_box(k.spine, "ScarfWrap", Vector3(1.1, 0.35, 1.0), Vector3(0.0, 2.2, 0.0), "dark")
+	_box(k.spine, "Scarf_A", Vector3(0.38, 0.08, 2.6), Vector3(-0.35, 1.75, 1.6), "accent", Vector3(22.0, -10.0, 0.0))
+	_box(k.spine, "Scarf_B", Vector3(0.32, 0.08, 2.1), Vector3(0.3, 1.6, 1.35), "accent", Vector3(34.0, 12.0, 0.0))
+	_box(k.spine, "ScarfTip", Vector3(0.36, 0.09, 0.45), Vector3(-0.58, 1.27, 2.78), "glow", Vector3(22.0, -10.0, 0.0))
+	# Katana envainada en diagonal a la espalda
+	_box(k.pack, "Saya", Vector3(0.22, 4.4, 0.3), Vector3(0.1, 0.4, 0.45), "dark", Vector3(0.0, 0.0, 34.0))
+	_box(k.pack, "Tsuka", Vector3(0.18, 0.9, 0.2), Vector3(-1.15, 2.2, 0.45), "accent", Vector3(0.0, 0.0, 34.0))
+	for s: String in ["L", "R"]:
+		var side: float = -1.0 if s == "L" else 1.0
+		var sh: Node3D = k["shoulder_" + s]
+		# Hombreras en punta (dos placas superpuestas) con borde rojo y escape ámbar
+		_box(sh, "Pauldron", Vector3(1.05, 0.3, 1.25), Vector3(0.32 * side, 0.42, 0.0), "primary", Vector3(0.0, 0.0, -26.0 * side))
+		_box(sh, "PauldronTip", Vector3(0.7, 0.22, 0.5), Vector3(0.85 * side, 0.62, -0.25), "accent", Vector3(0.0, 25.0 * side, -38.0 * side))
+		_box(sh, "ShoulderVent", Vector3(0.12, 0.35, 0.6), Vector3(0.62 * side, 0.15, 0.25), "glow")
+		_box(k["elbow_" + s], "Bracer", Vector3(0.85, 0.9, 0.95), Vector3(0.0, -0.75, 0.0), "secondary")
+		_box(k["knee_" + s], "KneeBlade", Vector3(0.5, 0.95, 0.4), Vector3(0.0, 0.25, -0.55), "accent", Vector3(-25.0, 0.0, 0.0))
+		_box(k["knee_" + s], "CalfVent", Vector3(0.12, 0.8, 0.5), Vector3(0.48 * side, -0.85, 0.25), "glow")
+		_box(k["ankle_" + s], "Tabi", Vector3(0.75, 0.22, 0.5), Vector3(0.0, -0.2, -1.15), "accent")
+		_cyl(k.pack, "Thruster_" + s, 0.24, 0.55, Vector3(0.36 * side, -0.45, 0.4), "joint", Vector3(90.0, 0.0, 0.0))
+		_marker(k.pack, "ThrusterFX_" + s, Vector3(0.36 * side, -0.45, 0.75))
+	# Shuriken de reserva en el antebrazo izquierdo (cuatro hojas finas)
+	for i: int in 2:
+		_box(k.elbow_L, "Shuriken_%d" % i, Vector3(1.0, 0.07, 0.22), Vector3(-0.55, -0.7, 0.0), "accent", Vector3(0.0, 45.0 + 90.0 * i, 90.0))
+	_weapons(k, 0.6)
+
+# =====================================================================
+# M-9 VALKYR: chasis militar pesado-táctico (diseño original). Blindaje
+# angular verde oliva y gris mate con placas reactivas en X y bandas de aviso,
+# ruedas todoterreno en pantorrillas y cintura (forma jeep), rotor plegado y
+# turbina en la espalda (forma helicóptero), artillería articulada en el hombro
+# derecho, caja de misiles en el izquierdo, miniguns con cinta en ambos brazos
+# y escapes térmicos (Berserker) en torso y hombros, apagados en reposo.
+# =====================================================================
+func _build_m9(rig: Node3D) -> void:
+	var k: Dictionary = _skeleton(rig, {
+		"hip_y": 3.8, "pelvis": Vector3(2.6, 1.0, 1.7), "hip_x": 1.05,
+		"thigh": Vector3(1.15, 1.6, 1.25), "thigh_len": 1.6, "shin": Vector3(1.35, 1.65, 1.5), "shin_len": 1.65,
+		"foot": Vector3(1.45, 0.42, 2.3), "spine_y": 4.2, "waist": Vector3(1.9, 0.8, 1.3),
+		"chest": Vector3(3.3, 1.5, 2.0), "chest_y": 1.5, "neck_y": 2.5, "head": Vector3(0.95, 0.8, 1.05),
+		"pack": Vector3(2.2, 1.8, 1.0), "shoulder_x": 2.4, "shoulder_y": 1.8,
+		"upper": Vector3(0.85, 1.4, 0.9), "upper_len": 1.55, "forearm": Vector3(1.1, 1.35, 1.15), "forearm_len": 1.35})
+	# Pecho angular: placas reactivas en X y bandas de aviso
+	for cs: float in [-1.0, 1.0]:
+		_box(k.spine, "ReactivePlate", Vector3(1.1, 0.75, 0.18), Vector3(0.75 * cs, 1.45, -1.05), "secondary")
+		_box(k.spine, "XBrace", Vector3(1.1, 0.1, 0.06), Vector3(0.75 * cs, 1.45, -1.16), "dark", Vector3(0.0, 0.0, 34.0 * cs))
+	_box(k.spine, "Hazard", Vector3(0.5, 0.5, 0.1), Vector3(0.9, 0.95, -1.06), "accent", Vector3(0.0, 0.0, 45.0))
+	_box(k.spine, "Collar", Vector3(2.4, 0.4, 1.6), Vector3(0.0, 2.3, 0.05), "dark")
+	_box(k.pelvis, "Codpiece", Vector3(0.9, 0.8, 0.5), Vector3(0.0, -0.25, -0.9), "secondary")
+	# Cabeza: casco con visera, antenas y sensor
+	_box(k.neck, "HelmetBrim", Vector3(1.1, 0.14, 1.2), Vector3(0.0, 0.85, -0.1), "primary")
+	_box(k.neck, "Antenna_L", Vector3(0.06, 0.9, 0.06), Vector3(-0.4, 1.2, 0.2), "dark")
+	_box(k.neck, "Antenna_R", Vector3(0.06, 0.7, 0.06), Vector3(0.4, 1.1, 0.25), "dark")
+	_box(k.neck, "Sensor", Vector3(0.22, 0.22, 0.1), Vector3(0.0, 0.95, -0.5), "glow")
+	# Escapes térmicos del Berserker (ocultos en reposo; los muestra el MeleeSystem)
+	var vents: Array = [[k.spine, Vector3(-0.7, 2.0, -0.6)], [k.spine, Vector3(0.7, 2.0, -0.6)],
+		[k.spine, Vector3(-1.2, 0.8, -0.95)], [k.spine, Vector3(1.2, 0.8, -0.95)]]
+	for i: int in vents.size():
+		var vb := _box(vents[i][0], "BerserkVent_%d" % i, Vector3(0.45, 0.22, 0.12), vents[i][1], "glow")
+		vb.visible = false
+		_marker(vents[i][0], "VentFX_%d" % i, (vents[i][1] as Vector3) + Vector3(0.0, 0.0, -0.2))
+	for s: String in ["L", "R"]:
+		var side: float = -1.0 if s == "L" else 1.0
+		var sh: Node3D = k["shoulder_" + s]
+		_box(sh, "ShoulderArmor", Vector3(1.4, 1.1, 1.6), Vector3(0.35 * side, 0.25, 0.0), "primary")
+		_box(sh, "ShoulderStripe", Vector3(1.42, 0.16, 1.62), Vector3(0.35 * side, -0.15, 0.0), "accent")
+		var vb2 := _box(sh, "BerserkVent_S" + s, Vector3(0.14, 0.4, 0.7), Vector3(1.08 * side, 0.3, 0.2), "glow")
+		vb2.visible = false
+		_marker(sh, "VentFX_S" + s, Vector3(1.2 * side, 0.3, 0.2))
+		# Marca de unidad en las hombreras (Label3D: una llamada de dibujo, sin textura)
+		var tag := Label3D.new()
+		tag.name = "UnitMark_" + s
+		tag.text = "M-9\nVALKYR"
+		tag.font_size = 40
+		tag.pixel_size = 0.006
+		tag.modulate = Color(0.9, 0.9, 0.82)
+		tag.outline_size = 0
+		tag.shaded = false
+		tag.position = Vector3(1.06 * side, 0.3, -0.25)
+		tag.rotation_degrees = Vector3(0.0, 90.0 * side, 0.0)
+		sh.add_child(tag)
+		# Ruedas todoterreno: pantorrillas y cintura (se ven en robot y en jeep)
+		_cyl(k["knee_" + s], "LegWheel", 0.62, 0.5, Vector3(0.82 * side, -0.9, 0.35), "tire", Vector3(0.0, 0.0, 90.0))
+		_cyl(k["knee_" + s], "LegHub", 0.3, 0.56, Vector3(0.82 * side, -0.9, 0.35), "accent", Vector3(0.0, 0.0, 90.0))
+		_cyl(k.pelvis, "HipWheel_" + s, 0.55, 0.45, Vector3(1.55 * side, -0.1, 0.2), "tire", Vector3(0.0, 0.0, 90.0))
+		_box(k["knee_" + s], "Shock", Vector3(0.18, 1.0, 0.18), Vector3(0.6 * side, -0.4, 0.55), "joint")
+		_box(k["ankle_" + s], "Toe", Vector3(1.3, 0.3, 0.55), Vector3(0.0, -0.25, -1.45), "dark")
+		_box(k["hip_" + s], "ThighPlate", Vector3(1.2, 0.9, 0.3), Vector3(0.0, -0.7, -0.68), "secondary")
+	# Espalda: turbina, rotor plegado (alas) y rotor de cola
+	_cyl(k.pack, "Turbine", 0.55, 1.4, Vector3(0.0, 0.5, 0.75), "joint", Vector3(90.0, 0.0, 0.0))
+	_cyl(k.pack, "TurbineIntake", 0.45, 0.2, Vector3(0.0, 0.5, 1.48), "dark", Vector3(90.0, 0.0, 0.0))
+	_cyl(k.pack, "RotorMast", 0.16, 1.1, Vector3(0.0, 1.4, 0.3), "dark")
+	var folded := _pivot(k.pack, "RotorFolded", Vector3(0.0, 1.9, 0.3))
+	for i: int in 4:
+		var ang: float = -30.0 + i * 20.0
+		_box(folded, "FoldedBlade_%d" % i, Vector3(0.32, 0.08, 5.2), Vector3(0.35 + i * 0.25, -1.6 - i * 0.1, 1.4), "dark", Vector3(62.0 + i * 4.0, ang, 0.0))
+	var rotor := _pivot(k.pack, "HeliRotor", Vector3(0.0, 2.0, 0.3))
+	rotor.visible = false
+	_cyl(rotor, "RotorHub", 0.35, 0.3, Vector3.ZERO, "dark")
+	for i: int in 4:
+		var blade := _box(rotor, "RotorBlade_%d" % i, Vector3(0.45, 0.08, 4.4), Vector3.ZERO, "dark")
+		blade.position = Vector3(sin(TAU * i / 4.0), 0.0, cos(TAU * i / 4.0)) * 2.3
+		blade.rotation = Vector3(0.0, TAU * i / 4.0, 0.0)
+	var tail := _pivot(k.pack, "TailRotor", Vector3(0.0, 0.3, 1.7))
+	for i: int in 2:
+		_box(tail, "TailBlade_%d" % i, Vector3(0.08, 1.4, 0.2), Vector3.ZERO, "dark", Vector3(0.0, 0.0, 90.0 * i))
+	for s2: String in ["L", "R"]:
+		var sd: float = -1.0 if s2 == "L" else 1.0
+		_cyl(k.pack, "Thruster_" + s2, 0.32, 0.6, Vector3(0.75 * sd, -0.6, 0.6), "joint", Vector3(90.0, 0.0, 0.0))
+		_marker(k.pack, "ThrusterFX_" + s2, Vector3(0.75 * sd, -0.6, 0.95))
+	# Hombro izquierdo: caja de misiles con 8 bocas
+	var pod := _pivot(k.shoulder_L, "MissilePod", Vector3(-0.35, 1.35, 0.1))
+	_box(pod, "PodBox", Vector3(1.3, 1.1, 1.5), Vector3.ZERO, "primary")
+	for r: int in 2:
+		for c: int in 2:
+			_cyl(pod, "Tube_%d%d" % [r, c], 0.2, 0.12, Vector3(-0.3 + c * 0.6, 0.22 - r * 0.45, -0.76), "dark", Vector3(90.0, 0.0, 0.0))
+	_marker(pod, "SalvoOrigin", Vector3(0.0, 0.3, -0.2))
+	# Hombro derecho: artillería articulada con amortiguadores (la patada mueve este soporte)
+	var art := _pivot(k.spine, "ArtilleryMount", Vector3(1.45, 2.65, 0.25))
+	_box(art, "ArtilleryCradle", Vector3(0.9, 0.7, 1.4), Vector3.ZERO, "dark")
+	_cyl(art, "Cannon", 0.28, 4.6, Vector3(0.0, 0.1, -2.6), "dark", Vector3(90.0, 0.0, 0.0))
+	_cyl(art, "MuzzleBrake", 0.38, 0.5, Vector3(0.0, 0.1, -4.9), "joint", Vector3(90.0, 0.0, 0.0))
+	for sd2: float in [-1.0, 1.0]:
+		_cyl(art, "Damper", 0.1, 1.4, Vector3(0.36 * sd2, -0.15, -0.9), "accent", Vector3(90.0, 0.0, 0.0))
+	_marker(art, "Muzzle_Secondary", Vector3(0.0, 0.1, -5.2))
+	# Miniguns en ambos antebrazos con cinta de munición (Muzzle_Primary / Muzzle_PrimaryB)
+	for s3: String in ["R", "L"]:
+		var sd3: float = 1.0 if s3 == "R" else -1.0
+		var mount: Node3D = k["mount_" + s3]
+		_box(mount, "Rifle", Vector3(0.7, 0.5, 0.7), Vector3(0.0, -0.35, -0.1), "dark")
+		var spin := _pivot(mount, "MinigunBarrels_" + s3, Vector3(0.0, -1.2, -0.1))
+		for b: int in 6:
+			var a: float = TAU * b / 6.0
+			_cyl(spin, "Barrel_%d" % b, 0.06, 1.8, Vector3(cos(a) * 0.17, 0.0, sin(a) * 0.17), "joint")
+		_cyl(spin, "BarrelRing", 0.26, 0.12, Vector3(0.0, -0.75, 0.0), "dark")
+		_box(mount, "AmmoBelt", Vector3(0.18, 0.9, 0.5), Vector3(0.45 * sd3, -0.2, 0.35), "accent", Vector3(20.0, 0.0, 0.0))
+		_marker(mount, "Muzzle_Primary" if s3 == "R" else "Muzzle_PrimaryB", Vector3(0.0, -2.2, -0.1))
+
+## M-9 · Jeep de guerra: chasis bajo con 4 ruedas todoterreno de suspensión
+## reforzada, capó angular, barra antivuelco con miniguns gemelas y rotor plegado.
+func _build_jeep(jet: Node3D) -> void:
+	var f := _pivot(jet, "Airframe", Vector3(0.0, 1.35, 0.0))
+	for z: float in [-2.9, 2.6]:
+		for side: int in [-1, 1]:
+			var sn: String = ("F" if z < 0.0 else "B") + ("L" if side < 0 else "R")
+			_wheel(f, sn, Vector3(2.15 * side, 0.0, z), 1.25, 0.95)
+			_box(f, "Fender_" + sn, Vector3(1.1, 0.25, 2.6), Vector3(2.15 * side, 1.35, z), "dark")
+			_box(f, "Spring_" + sn, Vector3(0.22, 1.0, 0.22), Vector3(1.6 * side, 0.6, z), "accent")
+	_box(f, "Chassis", Vector3(3.6, 0.8, 8.4), Vector3(0.0, 0.8, -0.1), "dark")
+	_box(f, "Hood", Vector3(3.4, 0.9, 3.0), Vector3(0.0, 1.55, -2.7), "primary", Vector3(-8.0, 0.0, 0.0))
+	_box(f, "Grille", Vector3(2.6, 0.7, 0.15), Vector3(0.0, 1.3, -4.25), "joint")
+	_box(f, "Bumper", Vector3(3.9, 0.45, 0.45), Vector3(0.0, 0.85, -4.45), "accent")
+	_box(f, "Windshield", Vector3(3.0, 0.9, 0.1), Vector3(0.0, 2.35, -1.2), "glass", Vector3(-20.0, 0.0, 0.0))
+	_box(f, "Tub", Vector3(3.5, 1.1, 4.4), Vector3(0.0, 1.7, 1.3), "secondary")
+	_box(f, "HazardBand", Vector3(3.55, 0.25, 0.4), Vector3(0.0, 2.0, -0.7), "accent")
+	for side: int in [-1, 1]:
+		var sn2: String = "L" if side < 0 else "R"
+		_box(f, "RollBar_" + sn2, Vector3(0.2, 1.8, 0.2), Vector3(1.5 * side, 3.1, 0.6), "dark")
+		_box(f, "Headlight_" + sn2, Vector3(0.5, 0.3, 0.1), Vector3(1.1 * side, 1.75, -4.2), "glow")
+		_box(f, "Exhaust_" + sn2, Vector3(0.45, 0.45, 0.5), Vector3(1.3 * side, 0.85, 4.3), "dark")
+		_marker(f, "JetThrusterFX_" + sn2, Vector3(1.3 * side, 0.85, 4.65))
+	_box(f, "RollBarTop", Vector3(3.2, 0.2, 0.2), Vector3(0.0, 4.0, 0.6), "dark")
+	_box(f, "FoldedRotor", Vector3(0.35, 0.1, 6.0), Vector3(0.0, 2.35, 2.0), "dark")
+	var turret := _pivot(f, "Turret", Vector3(0.0, 4.15, 0.6))
+	_box(turret, "TurretBody", Vector3(1.4, 0.55, 1.2), Vector3(0.0, 0.25, 0.0), "dark")
+	for side: int in [-1, 1]:
+		var sn3: String = "L" if side < 0 else "R"
+		var gm := _marker(turret, "JetWeaponMount_" + sn3, Vector3(0.45 * side, 0.3, -0.6))
+		_cyl(gm, "JetGun", 0.16, 1.9, Vector3(0.0, 0.0, -0.9), "joint", Vector3(90.0, 0.0, 0.0))
+		_marker(gm, "JetMuzzle_" + sn3, Vector3(0.0, 0.0, -1.9))
 
 ## IGNIS-01 · Meteoro de impulso: el mecha se pliega en un proyectil blindado con
 ## puño-ariete al frente y alas de llama detrás. Vuela (FlightMode).

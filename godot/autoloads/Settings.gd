@@ -40,6 +40,9 @@ var pad_sensitivity: float = 1.0
 var invert_y: bool = false
 var show_hints: bool = true
 var touch_controls: bool = true
+# --- Táctil pro (Etapa 4.5): distribución, joystick, cámara, gestos, vibración ---
+var touch_layout: TouchLayout = TouchLayout.new()
+var touch_file_path: String = TouchLayout.DEFAULT_PATH
 
 func _ready() -> void:
 	process_mode = Node.PROCESS_MODE_ALWAYS
@@ -49,6 +52,7 @@ func _ready() -> void:
 		quality = Quality.MEDIUM
 		render_scale = 0.8
 	load_settings()
+	touch_layout.load_from(touch_file_path)
 	apply()
 
 # =====================================================================
@@ -70,7 +74,11 @@ func save_settings() -> Error:
 	cf.set_value("controls", "invert_y", invert_y)
 	cf.set_value("controls", "show_hints", show_hints)
 	cf.set_value("controls", "touch_controls", touch_controls)
+	save_touch_layout()
 	return cf.save(file_path)
+
+func save_touch_layout() -> Error:
+	return touch_layout.save(touch_file_path)
 
 func load_settings() -> bool:
 	var cf := ConfigFile.new()
@@ -96,6 +104,7 @@ func load_settings() -> bool:
 # Aplicar
 # =====================================================================
 func apply() -> void:
+	Haptics.enabled = touch_layout.vibration
 	_apply_display()
 	_apply_graphics()
 	_apply_audio()

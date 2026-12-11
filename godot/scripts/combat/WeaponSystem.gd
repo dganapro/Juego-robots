@@ -130,6 +130,8 @@ const RECOIL: Dictionary = {
 	"secondary": {"dist": 0.95, "rot": 16.0, "k": 260.0, "c": 18.0, "barrel": 0.55},
 	"vehicle":   {"dist": 0.45, "rot": 2.5,  "k": 700.0, "c": 30.0, "barrel": 0.25},
 	"salvo":     {"dist": 0.25, "rot": -6.0, "k": 320.0, "c": 20.0, "barrel": 0.0},
+	# M-9: artillería de hombro. Patada larga, cabeceo fuerte y retorno lento amortiguado.
+	"artillery": {"dist": 1.6, "rot": 24.0, "k": 140.0, "c": 13.0, "barrel": 0.9},
 }
 
 ## Re-búsqueda del blanco suave a 10 Hz (antes: recorrer el grupo en cada tick).
@@ -145,20 +147,42 @@ func _ready() -> void:
 
 ## Vuelve a buscar las bocas de las armas (al cambiar de chasis cambia el Visual).
 func _bind_muzzles() -> void:
+	_salvo_pod = null
 	_muzzles.clear()
 	_reset_recoil()
 	_recoil.clear()
-	for n: StringName in [&"Muzzle_Primary", &"Muzzle_Secondary", &"JetMuzzle_L", &"JetMuzzle_R"]:
+	_spinners.clear()
+	for n: StringName in [&"Muzzle_Primary", &"Muzzle_PrimaryB", &"Muzzle_Secondary", &"JetMuzzle_L", &"JetMuzzle_R"]:
 		var m := _mecha.get_node("Visual").find_child(String(n), true, false) as Node3D
 		if m != null:
 			_muzzles[n] = m
 			_register_recoil(n, m)
+	for sn: String in ["MinigunBarrels_R", "MinigunBarrels_L"]:
+		var sp := _mecha.get_node("Visual").find_child(sn, true, false) as Node3D
+		if sp != null:
+			_spinners.append(sp)
 	var pack := _mecha.get_node("Visual").find_child("Backpack", true, false) as Node3D
 	if pack != null:
 		_recoil[&"Backpack"] = _recoil_entry(pack, Vector3.DOWN, null)
 
 func _process(delta: float) -> void:
 	_update_recoil(delta)
+	# Miniguns (M-9): los cañones giran al disparar y frenan poco a poco.
+	if not _spinners.is_empty():
+		_spin_rate = move_toward(_spin_rate, 0.0, delta * 18.0)
+		for sp: Node3D in _spinners:
+			if is_instance_valid(sp):
+				sp.rotate_y(_spin_rate * delta)
+
+var _spinners: Array[Node3D] = []
+var _spin_rate: float = 0.0
+var _primary_b: bool = false
+
+func minigun_spin() -> float:
+	return _spin_rate
+
+func _dual_primary() -> bool:
+	return _mecha.chassis != null and _mecha.chassis.dual_primary and _muzzles.has(&"Muzzle_PrimaryB")
 
 func _physics_process(delta: float) -> void:
 	_primary_cd -= delta
@@ -280,7 +304,14 @@ func _muzzle(primary: bool) -> Node3D:
 	if _mecha.mode == MechaController.Mode.JET:
 		_alternate = not _alternate
 		return _muzzles.get(&"JetMuzzle_L" if _alternate else &"JetMuzzle_R", _mecha) as Node3D
+	if primary and _dual_primary():
+		_primary_b = not _primary_b   # ráfaga alterna brazo derecho / izquierdo
+		return _muzzles.get(&"Muzzle_PrimaryB" if _primary_b else &"Muzzle_Primary", _mecha) as Node3D
 	return _muzzles.get(&"Muzzle_Primary" if primary else &"Muzzle_Secondary", _mecha) as Node3D
+
+## Ranura de retroceso de la última boca primaria usada (robot).
+func _primary_slot() -> StringName:
+	return &"Muzzle_PrimaryB" if _dual_primary() and _primary_b else &"Muzzle_Primary"
 
 func _fire_primary() -> void:
 	var rate: float = primary_rate_jet if _mecha.is_vehicle() else primary_rate_robot
@@ -296,7 +327,9 @@ func _fire_primary() -> void:
 	_mecha.play_sfx(&"SFX_FirePrimary", 0.08, -4.0)
 	if not _mecha.is_vehicle():
 		_mecha.camera_rig.impulse(Vector3(0.0, 0.0, 0.07))  # micro-retroceso de la ráfaga
-		kick_recoil(&"Muzzle_Primary", "primary")
+		kick_recoil(_primary_slot(), "primary")
+	if not _spinners.is_empty():
+		_spin_rate = minf(_spin_rate + 12.0, 46.0)
 	else:
 		kick_recoil(&"JetMuzzle_L" if _alternate else &"JetMuzzle_R", "vehicle")
 	_mecha.notify_fire(false)
@@ -315,7 +348,7 @@ func _fire_secondary() -> void:
 	if _mecha.is_vehicle():
 		kick_recoil(&"JetMuzzle_L" if _alternate else &"JetMuzzle_R", "secondary")
 	else:
-		kick_recoil(&"Muzzle_Secondary", "secondary")
+		kick_recoil(&"Muzzle_Secondary", "artillery" if _mecha.chassis != null and _mecha.chassis.heavy_artillery else "secondary")
 	_fire_missiles()
 	_mecha.play_sfx(&"SFX_FireHeavy", 0.05)
 	_mecha.notify_fire(true)
@@ -377,7 +410,25 @@ func salvo_ready_ratio() -> float:
 
 ## Texto del botón/fila: qué hará la tecla AHORA.
 func salvo_label() -> String:
-	return "PURGA" if can_purge() else "SALVA"
+	return "PURGA" if can_purge() else salvo_name()
+
+## Nombre de la salva del chasis (Kage-Pyro: SHURIKEN).
+func salvo_name() -> String:
+	return "SHURIKEN" if is_shuriken_salvo() else "SALVA"
+
+func is_shuriken_salvo() -> bool:
+	return _mecha != null and _mecha.chassis != null and _mecha.chassis.salvo_kind == ChassisData.SalvoKind.SHURIKENS
+
+## Shurikens: menos proyectiles, más rápidos, rectos y con menos calor.
+const SHURIKEN_COUNT: int = 6
+const SHURIKEN_SPEED: float = 135.0
+const SHURIKEN_DAMAGE: float = 34.0
+const SHURIKEN_HEAT: float = 22.0
+const SHURIKEN_FAN_DEG: float = 50.0
+const SHURIKEN_COLOR: Color = Color(1.0, 0.45, 0.15)
+
+func _salvo_n() -> int:
+	return SHURIKEN_COUNT if is_shuriken_salvo() else salvo_count
 
 # =====================================================================
 # Salva aérea y purga térmica
@@ -393,14 +444,21 @@ func use_salvo() -> String:
 	if overheated or _salvo_cd > 0.0 or _salvo_left > 0:
 		return ""
 	_salvo_cd = salvo_cooldown
-	_salvo_left = salvo_count
+	_salvo_left = _salvo_n()
 	_salvo_t = 0.0
-	_salvo_target = target if is_instance_valid(target) else _make_zone_marker()
-	add_heat(salvo_heat)
-	kick_recoil(&"Backpack", "salvo")
-	_mecha.play_sfx(&"SFX_FireHeavy", 0.06, -3.0, 1.25)
+	if is_shuriken_salvo():
+		# Con blanco: ráfaga dirigida que converge. Sin blanco: abanico recto.
+		_salvo_target = target if is_instance_valid(target) else null
+		add_heat(SHURIKEN_HEAT)
+		kick_recoil(&"Muzzle_Primary", "primary")
+		_mecha.play_sfx(&"SFX_SwordSwing", 0.06, -2.0, 1.6)
+	else:
+		_salvo_target = target if is_instance_valid(target) else _make_zone_marker()
+		add_heat(salvo_heat)
+		kick_recoil(&"Backpack", "salvo")
+		_mecha.play_sfx(&"SFX_FireHeavy", 0.06, -3.0, 1.25)
 	_mecha.camera_rig.add_trauma(0.15)
-	salvo_fired.emit(salvo_count)
+	salvo_fired.emit(_salvo_n())
 	return "salvo"
 
 ## Punto de convergencia sin blanco: sobre el punto de mira, acotado en distancia.
@@ -421,9 +479,13 @@ func _tick_salvo(delta: float) -> void:
 	if _salvo_left <= 0:
 		return
 	_salvo_t -= delta
+	var n: int = _salvo_n()
 	while _salvo_left > 0 and _salvo_t <= 0.0:
-		_salvo_t += salvo_interval
-		_launch_salvo_missile(salvo_count - _salvo_left)
+		_salvo_t += salvo_interval * (0.7 if is_shuriken_salvo() else 1.0)
+		if is_shuriken_salvo():
+			_launch_shuriken(n - _salvo_left, n)
+		else:
+			_launch_salvo_missile(n - _salvo_left)
 		_salvo_left -= 1
 
 ## Un misil: sale hacia arriba y abierto en abanico, cae en parábola y gira hacia el
@@ -434,6 +496,9 @@ func _launch_salvo_missile(i: int) -> void:
 	var right: Vector3 = fwd.cross(Vector3.UP).normalized()
 	var side: float = (float(i % 2) * 2.0 - 1.0) * (0.35 + 0.12 * float(i / 2))
 	var origin: Vector3 = _mecha.global_position + Vector3.UP * h * 0.95 + right * side * 1.2 - fwd * 0.6
+	var pod := _salvo_origin()
+	if pod != null:
+		origin = pod.global_position + right * side * 0.35   # caja de misiles del hombro (M-9)
 	var dir: Vector3 = (Vector3.UP * 1.0 + fwd * 0.45 + right * side * 0.9).normalized()
 	var aim: Node3D = _salvo_target if is_instance_valid(_salvo_target) else _make_zone_marker()
 	Projectile.fire(_mecha, origin, dir, 58.0, {
@@ -441,6 +506,31 @@ func _launch_salvo_missile(i: int) -> void:
 		"heavy": i == salvo_count - 1, "mask": CollisionLayers.PLAYER_PROJECTILE_MASK, "color": Color(1.0, 0.62, 0.25),
 		"size": 0.4, "length": 2.4, "lifetime": 4.0, "gravity": 14.0, "homing": aim, "turn_rate": 3.2 + 0.25 * float(i)})
 	FX.muzzle_flash(origin, dir, Color(1.0, 0.7, 0.35), false)
+
+func _salvo_origin() -> Node3D:
+	if _salvo_pod == null or not is_instance_valid(_salvo_pod):
+		_salvo_pod = _mecha.get_node("Visual").find_child("SalvoOrigin", true, false) as Node3D
+	return _salvo_pod
+
+var _salvo_pod: Node3D
+
+## Un shuriken: sale del antebrazo, gira y vuela recto (abanico) o persigue al
+## blanco con giro fuerte (convergencia). Pool de proyectiles y FX sin luces.
+func _launch_shuriken(i: int, n: int) -> void:
+	var h: float = _mecha.chassis.height if _mecha.chassis else 8.0
+	var m: Node3D = _muzzles.get(&"Muzzle_Primary", null) as Node3D
+	var origin: Vector3 = m.global_position if m != null else _mecha.global_position + Vector3.UP * h * 0.6
+	var fwd: Vector3 = (aim_point - origin).normalized() if aim_point.distance_to(origin) > 2.0 else _mecha.get_camera_forward()
+	var spread: float = 0.0 if n <= 1 else lerpf(-SHURIKEN_FAN_DEG * 0.5, SHURIKEN_FAN_DEG * 0.5, float(i) / float(n - 1))
+	var homing: Node3D = _salvo_target if is_instance_valid(_salvo_target) else null
+	if homing != null:
+		spread *= 0.5   # salen abiertos y se cierran sobre el blanco
+	var dir: Vector3 = fwd.rotated(Vector3.UP, deg_to_rad(spread)).normalized()
+	Projectile.fire(_mecha, origin, dir, SHURIKEN_SPEED, {
+		"damage": SHURIKEN_DAMAGE * secondary_damage_mult * _gun_affinity(), "knockback": 6.0, "poise": 1.8,
+		"mask": CollisionLayers.PLAYER_PROJECTILE_MASK, "color": SHURIKEN_COLOR, "size": 0.9, "length": 0.9,
+		"lifetime": 2.2, "homing": homing, "turn_rate": 9.0 if homing != null else 0.0, "shape": "shuriken", "spin": 28.0})
+	FX.muzzle_flash(origin, dir, SHURIKEN_COLOR, false)
 
 ## Purga térmica: onda de calor alrededor. Daño y ruptura escalan con el calor
 ## liberado; la Temperatura vuelve a 0 y se sale del sobrecalentamiento.

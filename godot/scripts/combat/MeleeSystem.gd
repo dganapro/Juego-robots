@@ -18,6 +18,10 @@ signal charge_changed(ratio: float, level: int)
 ## Inicio de cada golpe ya resuelto ("combo", "heavy", "launcher", "finisher",
 ## "aerial", "plunge", "charged", "special"). Lo usan las métricas de partida.
 signal attack_started(label: String)
+## Kage-Pyro: la fusión ígnea de la hoja se encendió/apagó.
+signal fusion_changed(active: bool)
+## Uso de habilidades de chasis para métricas: "fusion", "infierno", "quemadura" (valor = daño)…
+signal ability_event(kind: StringName, value: float)
 
 ## Multiplicadores (los ajustan las mejoras vía StatBlock).
 @export var melee_damage_mult: float = 1.0
@@ -69,6 +73,36 @@ const TRAIL_INNER: float = 0.45
 ## Último hit-stop aplicado por un golpe (lectura de pruebas y depuración).
 var last_hitstop: float = 0.0
 
+# --- Kage-Pyro: FUSIÓN ÍGNEA (Transformar) e INFIERNO NINJA (especial) ---
+const FUSION_DAMAGE: float = 1.35
+const FUSION_BREAK: float = 1.6
+const FUSION_REACH: float = 1.15
+const FUSION_HEAT_PER_HIT: float = 4.0
+const FUSION_HEAT_PER_SEC: float = 5.0
+const FUSION_COLOR: Color = Color(1.0, 0.42, 0.1)
+const INFERNO_HEAT: float = 18.0
+var fusion_active: bool = false
+var fusion_time: float = 0.0
+var _blade_mesh: MeshInstance3D
+var _blade_mesh_r: MeshInstance3D
+var _inferno_active: bool = false
+
+# --- M-9: MODO BERSERKER (especial) ---
+const BERSERK_TIME: float = 6.0
+const BERSERK_SPEED: float = 1.4        # velocidad de ataque
+const BERSERK_PUSH: float = 1.35        # empuje
+const BERSERK_DAMAGE: float = 1.15
+const BERSERK_HEAT_START: float = 12.0
+const BERSERK_HEAT_PER_SEC: float = 4.0
+const BERSERK_COOL_TIME: float = 2.5    # contrapeso al terminar
+const BERSERK_COOL_HEAT: float = 25.0
+const BERSERK_COOL_SPEED: float = 0.8
+var berserk_time: float = 0.0
+var berserk_cooldown: float = 0.0
+var _vents: Array[Node3D] = []
+var _vent_fx: Array[Node3D] = []
+var _vent_t: float = 0.0
+
 func _ready() -> void:
 	_mecha = get_parent() as MechaController
 	_mecha.chassis_changed.connect(_on_chassis_changed)
@@ -94,6 +128,13 @@ func _ready() -> void:
 			_on_chassis_changed(_mecha.chassis), CONNECT_ONE_SHOT)
 
 func _on_chassis_changed(chassis: ChassisData) -> void:
+	if fusion_active:
+		set_fusion(false)
+	inferno_end()
+	if berserk_time > 0.0 or berserk_cooldown > 0.0:
+		berserk_time = 0.0
+		berserk_cooldown = 0.0
+		_mecha.move_speed_multiplier = 1.0
 	data = chassis.melee if chassis != null and chassis.melee != null else _default_data()
 	_last_index = -1
 	_combo_timer = 0.0
@@ -113,6 +154,30 @@ func _physics_process(delta: float) -> void:
 	if special_cooldown > 0.0:
 		special_cooldown = maxf(special_cooldown - delta, 0.0)
 		special_changed.emit(1.0 - special_cooldown / maxf(data.special_cooldown * special_cooldown_mult, 0.01))
+	if berserk_time > 0.0:
+		berserk_time -= delta
+		var wb := _weapons()
+		if wb != null:
+			wb.add_heat(BERSERK_HEAT_PER_SEC * delta)
+		_vent_t -= delta
+		if _vent_t <= 0.0:
+			_vent_t = 0.15
+			for v: Node3D in _vent_fx:
+				if is_instance_valid(v):
+					FX.impact(v.global_position, -v.global_basis.z, Color(1.0, 0.6, 0.2), false)
+		if berserk_time <= 0.0:
+			_end_berserk()
+	elif berserk_cooldown > 0.0:
+		berserk_cooldown -= delta
+		if berserk_cooldown <= 0.0:
+			_mecha.move_speed_multiplier = 1.0
+	if fusion_active:
+		fusion_time += delta
+		var w := _weapons()
+		if w != null:
+			w.add_heat(FUSION_HEAT_PER_SEC * delta)
+			if w.overheated:
+				set_fusion(false)   # sobrecalentado: la hoja se apaga sola
 	if overheated > 0.0:
 		overheated -= delta
 		if overheated <= 0.0:
@@ -120,7 +185,7 @@ func _physics_process(delta: float) -> void:
 			_mecha.move_speed_multiplier = 1.0
 	if _sheathe_t > 0.0:
 		_sheathe_t -= delta
-		if _sheathe_t <= 0.0 and _blade_root != null:
+		if _sheathe_t <= 0.0 and _blade_root != null and not fusion_active:
 			_blade_root.visible = false
 			if _blade_root_r != null:
 				_blade_root_r.visible = false
@@ -145,7 +210,131 @@ func combo_step(index: int) -> MeleeStep:
 	return data.combo[clampi(index, 0, data.combo.size() - 1)]
 
 func reach(step: MeleeStep) -> float:
-	return step.reach * melee_reach_mult
+	return step.reach * melee_reach_mult * (FUSION_REACH if fusion_active else 1.0)
+
+# =====================================================================
+# Kage-Pyro · Fusión ígnea
+# =====================================================================
+func has_fusion() -> bool:
+	return _mecha.chassis != null and _mecha.chassis.fusion_blade
+
+func _weapons() -> WeaponSystem:
+	return _mecha.get_node_or_null("WeaponSystem") as WeaponSystem
+
+## Alterna la fusión. No se enciende sobrecalentado. Devuelve el estado final.
+func toggle_fusion() -> bool:
+	set_fusion(not fusion_active)
+	return fusion_active
+
+func set_fusion(on: bool) -> void:
+	if on and (not has_fusion() or not _mecha.alive):
+		return
+	var w := _weapons()
+	if on and w != null and w.overheated:
+		return
+	if on == fusion_active:
+		return
+	fusion_active = on
+	_apply_blade_look()
+	if on:
+		if _blade_root != null:
+			_blade_root.visible = true
+			_sheathe_t = sheathe_delay * 2.0
+		FX.charge_flash(_blade_tip.global_position if _blade_tip != null else _mecha.global_position, FUSION_COLOR, 1)
+		_mecha.play_sfx(&"SFX_Special", 0.05, -4.0, 1.3)
+		ability_event.emit(&"fusion", 1.0)
+	fusion_changed.emit(on)
+
+## Hoja de acero ↔ hoja incandescente (materiales compartidos, sin luces).
+func _apply_blade_look() -> void:
+	if data == null:
+		return
+	var mat: StandardMaterial3D = _blade_material(true, FUSION_COLOR, 6.5) if (fusion_active or berserk_time > 0.0) \
+		else _blade_material(data.energy_blade, data.blade_color, data.blade_energy)
+	for b: MeshInstance3D in [_blade_mesh, _blade_mesh_r]:
+		if b != null and is_instance_valid(b):
+			b.material_override = mat
+	_trail_color = FUSION_COLOR.lerp(Color(1.0, 0.9, 0.5), 0.2) if fusion_active else data.blade_color
+
+# =====================================================================
+# Kage-Pyro · Infierno ninja (rastro de fuego)
+# =====================================================================
+func inferno_begin() -> void:
+	_inferno_active = true
+	var w := _weapons()
+	if w != null:
+		w.add_heat(INFERNO_HEAT)
+	var trail := FireTrail.for_mecha(_mecha)
+	trail.set_color(_mecha.chassis.color_flame if _mecha.chassis else FUSION_COLOR)
+	trail.burn_damage = 10.0 * melee_damage_mult * (FUSION_DAMAGE if fusion_active else 1.0)
+	if not trail.burned.is_connected(_on_burned):
+		trail.burned.connect(_on_burned)
+	ability_event.emit(&"infierno", 1.0)
+
+func inferno_tick() -> void:
+	if not _inferno_active:
+		return
+	var p: Vector3 = _mecha.global_position
+	FireTrail.for_mecha(_mecha).drop(p)
+	FX.ribbon_feed(self, 0, p + Vector3.UP * 0.15, 3.2, _mecha.chassis.color_flame if _mecha.chassis else FUSION_COLOR, true)
+
+func inferno_end() -> void:
+	if not _inferno_active:
+		return
+	_inferno_active = false
+	FX.ribbon_release(self)
+
+# =====================================================================
+# M-9 · Modo Berserker
+# =====================================================================
+func is_berserk() -> bool:
+	return berserk_time > 0.0
+
+## Multiplicador de velocidad de los golpes (lo aplica MeleeAttack).
+func attack_speed() -> float:
+	return BERSERK_SPEED if berserk_time > 0.0 else 1.0
+
+func berserk_begin() -> void:
+	if berserk_time > 0.0:
+		return
+	berserk_time = BERSERK_TIME
+	berserk_cooldown = 0.0
+	_mecha.move_speed_multiplier = 1.0
+	var w := _weapons()
+	if w != null:
+		w.add_heat(BERSERK_HEAT_START)
+	_find_vents()
+	for v: Node3D in _vents:
+		v.visible = true
+	_apply_blade_look()
+	_mecha.camera_rig.add_trauma(0.3)
+	_mecha.play_sfx(&"SFX_Special", 0.04, -2.0, 0.8)
+	ability_event.emit(&"berserker", 1.0)
+
+## Fin de la furia: golpe de calor y unos segundos más lento (contrapeso).
+func _end_berserk() -> void:
+	berserk_time = 0.0
+	berserk_cooldown = BERSERK_COOL_TIME
+	_mecha.move_speed_multiplier = BERSERK_COOL_SPEED
+	var w := _weapons()
+	if w != null:
+		w.add_heat(BERSERK_COOL_HEAT)
+	for v: Node3D in _vents:
+		if is_instance_valid(v):
+			v.visible = false
+	_apply_blade_look()
+	FX.dust(_mecha.global_position, 1.2)
+
+func _find_vents() -> void:
+	_vents.clear()
+	_vent_fx.clear()
+	for n: Node in _mecha.visual.find_children("BerserkVent_*", "Node3D", true, false):
+		_vents.append(n as Node3D)
+	for n: Node in _mecha.visual.find_children("VentFX_*", "Node3D", true, false):
+		_vent_fx.append(n as Node3D)
+
+func _on_burned(_t: Node3D, dmg: float) -> void:
+	ability_event.emit(&"quemadura", dmg)
 
 ## true si el golpe actual ya conectó (permite cancelar antes: GB4 premia acertar).
 func had_contact() -> bool:
@@ -304,28 +493,38 @@ func _sweep(step: MeleeStep, special: bool) -> void:
 
 func _apply_hit(body: Node3D, step: MeleeStep, dir: Vector3) -> void:
 	var affinity: float = _mecha.chassis.melee_affinity if _mecha.chassis else 1.0
-	var dmg: float = step.damage * melee_damage_mult * affinity * _charge_mult
+	var fuse: float = (FUSION_DAMAGE if fusion_active else 1.0) * (BERSERK_DAMAGE if berserk_time > 0.0 else 1.0)
+	var berserk_push: float = BERSERK_PUSH if berserk_time > 0.0 else 1.0
+	var dmg: float = step.damage * melee_damage_mult * affinity * _charge_mult * fuse
 	var hit_pos: Vector3 = body.global_position + Vector3.UP * minf(4.0, _mecha.chassis.height * 0.5 if _mecha.chassis else 4.0)
 	if body.has_method(&"get_aim_point"):
 		hit_pos = body.call(&"get_aim_point")
-	var push: Vector3 = (dir + Vector3.UP * 0.25).normalized() * step.knockback
+	var push: Vector3 = (dir + Vector3.UP * 0.25).normalized() * step.knockback * berserk_push
 	if step.launch != 0.0:
-		push = dir * step.knockback * 0.25
+		push = dir * step.knockback * 0.25 * berserk_push
 		push.y = step.launch
 	var broke: bool = false
 	if body is Zombie:
 		var z := body as Zombie
 		var was_broken: bool = z.is_broken()
 		z.take_damage(dmg, hit_pos, push, step.heavy, _mecha.global_position, step.poise_multiplier,
-			step.break_value() * break_mult * _charge_mult)
+			step.break_value() * break_mult * _charge_mult * (FUSION_BREAK if fusion_active else 1.0))
 		broke = not was_broken and z.is_broken()
 		FX.gore(hit_pos, dir, step.heavy)
 		_mecha.add_residue(0.035 if step.heavy else 0.015)
 	else:
 		body.call(&"take_damage", dmg, hit_pos, push, step.heavy, _mecha.global_position, step.poise_multiplier)
-	FX.slash_impact(hit_pos, dir, data.blade_color, step.heavy)
+	FX.slash_impact(hit_pos, dir, FUSION_COLOR if fusion_active else data.blade_color, step.heavy)
+	if fusion_active:
+		# Filo fundido: chispas extra y calor por golpe.
+		FX.impact(hit_pos, -dir, FUSION_COLOR, step.heavy)
+		var w := _weapons()
+		if w != null:
+			w.add_heat(FUSION_HEAT_PER_HIT)
 	swing_hit.emit(body, dmg)
 	hit_landed.emit(body, dmg, broke)
+	if berserk_time > 0.0:
+		ability_event.emit(&"golpe_berserker", 1.0)
 	_mecha.add_burst(step.burst_gain * (1.5 if broke else 1.0))
 	_chain_hits += 1
 	_chain_t = 2.5
@@ -457,6 +656,8 @@ func eruption(step: MeleeStep) -> void:
 const ERUPTION_RADIUS: float = 13.0
 
 func _build_blade() -> void:
+	_blade_mesh = null
+	_blade_mesh_r = null
 	for old: Node3D in [_blade_root, _blade_root_r]:
 		if old != null and is_instance_valid(old):
 			old.queue_free()
@@ -471,6 +672,7 @@ func _build_blade() -> void:
 		if elbow_r != null:
 			_blade_root_r = _make_blade(elbow_r, false)
 	_trail_color = data.blade_color
+	_apply_blade_look()
 
 func _make_blade(elbow: Node3D, main: bool) -> Node3D:
 	var k: float = _mecha.chassis.height / 8.0 if _mecha.chassis else 1.0
@@ -494,6 +696,10 @@ func _make_blade(elbow: Node3D, main: bool) -> Node3D:
 	blade.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	blade.material_override = _blade_material(data.energy_blade, data.blade_color, data.blade_energy)
 	root.add_child(blade)
+	if main:
+		_blade_mesh = blade
+	else:
+		_blade_mesh_r = blade
 	if data.axe_head:
 		var head := MeshInstance3D.new()
 		head.mesh = BevelMesh.box(Vector3(1.6, 1.4, 0.18), 0.06)
