@@ -14,6 +14,8 @@ func _ready() -> void:
 	_run.call_deferred()
 
 func _run() -> void:
+	# Semilla fija: el botín y los eventos aleatorios salen igual en local y en CI.
+	seed(20261211)
 	main = (load("res://scenes/Main.tscn") as PackedScene).instantiate()
 	add_child(main)
 	await _frames(10)
@@ -1603,6 +1605,10 @@ func _test_weapon_recoil() -> void:
 
 func _test_salvo() -> void:
 	await _reset_gv3(Vector3(-80.0, 0.0, 95.0))
+	# Armado limpio: el botín aleatorio de pruebas anteriores (p. ej. Cañón refrigerado,
+	# −35 % de calor) cambiaba el calor esperado según la semilla → prueba frágil en CI.
+	_clear_build(gv3.get_node("Build") as BuildManager)
+	await _frames(2)
 	var w := _weapons()
 	w.heat = 0.0
 	w.overheated = false
@@ -1634,18 +1640,20 @@ func _test_salvo() -> void:
 	w.heat = 0.0
 	w.overheated = false
 	_check("Salva aérea: 8 misiles en parábola convergen en el blanco (daño), suben la Temperatura, respetan la recarga y sin blanco convergen frente al mecha",
-		fired.size() == 2 and fired[0] == w.salvo_count and dmg >= w.salvo_damage * 4.0 and heat_after >= w.salvo_heat * 0.9 \
+		fired.size() == 2 and fired[0] == w.salvo_count and dmg >= w.salvo_damage * 4.0 and heat_after >= w.salvo_heat * w.heat_mult * 0.9 \
 			and res == "salvo" and zd >= w.salvo_zone_min - 0.5 and zd <= w.salvo_zone_max + 0.5,
 		"salvas %s · daño %.0f · temperatura %.0f · sin blanco: %s a %.0f m" % [fired, dmg, heat_after, res, zd])
 
 func _test_heat_purge() -> void:
 	await _reset_gv3(Vector3(-80.0, 0.0, 95.0))
+	_clear_build(gv3.get_node("Build") as BuildManager)
+	await _frames(2)
 	var w := _weapons()
 	w.heat = 0.0
 	w.overheated = false
 	await _tap(IN.QUICK_BOOST)
 	await _frames(2)
-	var boost_heat_ok: bool = w.heat >= w.boost_heat * 0.8
+	var boost_heat_ok: bool = w.heat >= w.boost_heat * w.heat_mult * 0.8
 	await _seconds(0.6)
 	# Sobrecalentar: armas y salva bloqueadas, boost más caro
 	w.heat = 98.0
@@ -1687,6 +1695,7 @@ func _test_heat_purge() -> void:
 			z.queue_free()
 	# Con calor medio la tecla lanza la salva, no la purga
 	await _seconds(1.1)
+	w._purge_cd = 0.0   # la recarga de 1 s se estira con el hit-stop: no depender del reloj
 	w.heat = 50.0
 	var label_mid: String = w.salvo_label()
 	w.heat = 80.0
