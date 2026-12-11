@@ -57,6 +57,8 @@ var overload_salvaged: int = 0      # piezas recicladas por superar el 110 %
 var load_state: Dictionary = {}     # último estado recibido (load_changed)
 ## Habilidades propias de chasis (Kage-Pyro, M-9…): usos, tiempo y daño.
 var abilities: Dictionary = {}
+## Uso de modos por chasis: id → {robot, vehiculo, guardian} en s (M-9: jeep/helicóptero).
+var form_by_chassis: Dictionary = {}
 
 var _wave_open: Dictionary = {}
 var _last_state: StringName = &""
@@ -138,6 +140,7 @@ func reset() -> void:
 	en_overload_time = 0.0
 	overload_salvaged = 0
 	abilities.clear()
+	form_by_chassis.clear()
 	_wave_open.clear()
 
 func _process(delta: float) -> void:
@@ -149,6 +152,9 @@ func _process(delta: float) -> void:
 		time_by_chassis[cid] = float(time_by_chassis.get(cid, 0.0)) + delta
 		var form: String = "vehiculo" if mecha.mode == MechaController.Mode.JET else ("guardian" if mecha.mode == MechaController.Mode.GUARDIAN else "robot")
 		time_by_form[form] = float(time_by_form[form]) + delta
+		if not form_by_chassis.has(cid):
+			form_by_chassis[cid] = {"robot": 0.0, "vehiculo": 0.0, "guardian": 0.0}
+		form_by_chassis[cid][form] = float(form_by_chassis[cid][form]) + delta
 		var ms := mecha.get_node_or_null("MeleeSystem") as MeleeSystem
 		if ms != null and ms.fusion_active:
 			_add_ability("fusion_s", delta)
@@ -167,7 +173,8 @@ func average_mass() -> float:
 # Señales
 # =====================================================================
 ## Eventos de habilidades de chasis → claves legibles de "habilidades_chasis".
-const ABILITY_KEYS: Dictionary = {&"fusion": "fusion_usos", &"infierno": "infierno_usos", &"quemadura": "quemadura_dano"}
+const ABILITY_KEYS: Dictionary = {&"fusion": "fusion_usos", &"infierno": "infierno_usos", &"quemadura": "quemadura_dano",
+	&"berserker": "berserker_usos", &"golpe_berserker": "golpes_berserker"}
 func _on_ability(kind: StringName, v: float) -> void:
 	_add_ability(ABILITY_KEYS.get(kind, String(kind)), v)
 
@@ -272,7 +279,14 @@ func to_dict() -> Dictionary:
 		"tiempo_sobrecarga_en_s": snappedf(en_overload_time, 0.1),
 		"recicladas_por_peso": overload_salvaged,
 		"habilidades_chasis": _rounded(abilities),
+		"forma_por_chasis_s": _form_by_chassis_rounded(),
 	}
+
+func _form_by_chassis_rounded() -> Dictionary:
+	var out: Dictionary = {}
+	for k: Variant in form_by_chassis:
+		out[k] = _rounded(form_by_chassis[k])
+	return out
 
 func _rounded(d: Dictionary) -> Dictionary:
 	var out: Dictionary = {}

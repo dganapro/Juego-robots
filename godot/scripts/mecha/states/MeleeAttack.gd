@@ -94,6 +94,8 @@ func _start_swing(resolved: Array) -> void:
 		match _melee.data.special:
 			MeleeData.Special.DRILL_DASH, MeleeData.Special.ERUPTION:
 				mecha.invulnerable_time = maxf(mecha.invulnerable_time, _total)
+			MeleeData.Special.BERSERKER:
+				_melee.berserk_begin()
 			MeleeData.Special.INFERNO_DASH:
 				# Invulnerable solo durante el asalto (no en la recuperación).
 				mecha.invulnerable_time = maxf(mecha.invulnerable_time, _step.startup + _step.active)
@@ -109,7 +111,8 @@ func physics_update(delta: float) -> void:
 	if _charging:
 		_update_charge(delta)
 		return
-	var t: float = time_in_state - _t0
+	# Berserker (M-9): los golpes corren más rápido (1 = normal).
+	var t: float = (time_in_state - _t0) * _melee.attack_speed()
 	var p: float = clampf(t / _total, 0.0, 1.0)
 	var spin: float = 0.0
 	var in_active: bool = t >= _step.startup and t < _step.startup + _step.active
@@ -269,7 +272,7 @@ func _plunge_physics(t: float, delta: float) -> bool:
 		_melee.update_active(_step, false, false)
 		if mecha.is_on_floor() or t > _step.startup + 2.0:
 			_plunge_landed = true
-			_t0 = time_in_state - (_step.startup + _step.active)  # salta a la recuperación
+			_t0 = time_in_state - (_step.startup + _step.active) / _melee.attack_speed()  # salta a la recuperación
 			_melee.plunge_impact(_step)
 		return false
 	mecha.apply_gravity(delta)

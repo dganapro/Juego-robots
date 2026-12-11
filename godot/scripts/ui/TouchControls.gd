@@ -192,7 +192,7 @@ func layout_for(s: Vector2) -> void:
 			"when": func() -> bool: return mecha != null and (mecha.can_transform or _has_fusion())},
 		{"id": &"descend", "action": &"descend", "label": "BAJAR", "hold": true,
 			"when": func() -> bool: return mecha != null and mecha.is_flying_form()},
-		{"id": &"guardian", "action": &"guardian", "label": "GUARDIÁN",
+		{"id": &"guardian", "action": &"guardian", "label": _guardian_label(),
 			"when": func() -> bool: return mecha != null and mecha.has_guardian() and mecha.mode != MechaController.Mode.GUARDIAN},
 		# Etapa 3: salva aérea (con Temperatura ≥ 75 % el mismo botón purga).
 		{"id": &"salvo", "action": &"salvo", "label": "SALVA"},
@@ -217,6 +217,13 @@ func _special_short() -> String:
 		var m := mecha.get_node_or_null("MeleeSystem") as MeleeSystem
 		n = m.data.special_name if m != null and m.data != null else "ESPECIAL"
 	return n.get_slice(" ", n.get_slice_count(" ") - 1).to_upper().left(10)
+
+## Tercer modo con su nombre (M-9: HELI).
+func _guardian_label() -> String:
+	if mecha == null or mecha.chassis == null:
+		return "GUARDIÁN"
+	var n: String = mecha.chassis.guardian_name
+	return "HELI" if n == "HELICÓPTERO" else n.left(9)
 
 func _has_fusion() -> bool:
 	return mecha != null and mecha.chassis != null and mecha.chassis.fusion_blade

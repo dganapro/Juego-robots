@@ -557,7 +557,13 @@ func _refresh_special() -> void:
 	var enough: bool = mecha.energy >= cost
 	var txt: String
 	var col: Color
-	if sname == "":
+	if melee != null and mecha.mode != MechaController.Mode.JET and melee.is_berserk():
+		txt = "BERSERKER · ACTIVO %ds" % ceili(melee.berserk_time)
+		col = Color(1.0, 0.55, 0.15)
+	elif melee != null and mecha.mode != MechaController.Mode.JET and melee.berserk_cooldown > 0.0:
+		txt = "BERSERKER · ENFRIANDO"
+		col = C_WARN
+	elif sname == "":
 		txt = "—"
 		col = C_HUD_DIM
 	elif ratio >= 1.0:
@@ -1029,9 +1035,15 @@ func _hint_text(pad: bool) -> String:
 			return ("B turbo · A salto · LB freno · RB habilidad · L3 robot" if pad
 				else "Shift turbo · Espacio salto · Ctrl freno · R habilidad · Q robot · atropella zombis")
 		MechaController.Mode.GUARDIAN:
-			return "Vuelo bajo · F/G espada · R especial · Q robot" if not pad else "Vuelo bajo · X/Y espada · L3 robot"
+			var gname: String = mecha.chassis.guardian_name.capitalize() if mecha.chassis != null and mecha.chassis.guardian_name != "GUARDIÁN" else "Vuelo bajo"
+			return ("%s · F/G espada · R especial · Q robot" % gname) if not pad else ("%s · X/Y espada · L3 robot" % gname)
+	if mecha.chassis != null and mecha.chassis.fusion_blade:
+		vname = "fusión"   # Kage-Pyro: transformar = fusión ígnea
+	var extra: String = ""
+	if mecha.has_guardian() and mecha.chassis.guardian_name != "GUARDIÁN":
+		extra = (" · LB+L3 " if pad else " · C ") + mecha.chassis.guardian_name.to_lower()
 	return ("X ligero · Y pesado (mantener) · RB especial · L3 %s · Back burst · RT/LT disparo" % vname if pad
-		else "F ligero · G pesado (mantener) · R especial · Q %s · V burst · F1 controles" % vname)
+		else "F ligero · G pesado (mantener) · R especial · Q %s · V burst · F1 controles" % vname) + extra
 
 func _update_hint(dt: float) -> void:
 	var pad: bool = uses_pad()

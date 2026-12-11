@@ -99,6 +99,11 @@ func _run() -> void:
 	await _test_kage_shurikens()
 	await _test_kage_fusion()
 	await _test_kage_inferno()
+	# --- Chasis M-9 Valkyr ---
+	await _test_m9_identity()
+	await _test_m9_forms()
+	await _test_m9_weapons()
+	await _test_m9_berserker()
 
 	_finish()
 
@@ -122,6 +127,11 @@ func _run_only(group: String) -> void:
 			await _test_kage_shurikens()
 			await _test_kage_fusion()
 			await _test_kage_inferno()
+		"m9":
+			await _test_m9_identity()
+			await _test_m9_forms()
+			await _test_m9_weapons()
+			await _test_m9_berserker()
 
 # ---------------------------------------------------------------------
 func _gfm() -> Node:
@@ -2410,3 +2420,213 @@ func _test_kage_inferno() -> void:
 	_check("Kage-Pyro: Infierno ninja deja un rastro de fuego (1 llamada de dibujo, cinta) que quema, cuesta energía/Temperatura y caduca",
 		st_ok and ribbon_ok and segs >= 4 and cost_ok and one_dc and burned and burn_stat and expired,
 		"asalto %s · cinta %s · segmentos %d · coste %s · 1 MultiMesh %s · quema %s · métricas %s · caduca %s" % [st_ok, ribbon_ok, segs, cost_ok, one_dc, burned, burn_stat, expired])
+
+
+# =====================================================================
+# Chasis M-9 Valkyr
+# =====================================================================
+func _m9() -> void:
+	gv3.apply_chassis(_chassis("m9_valkyr"))
+	gv3.max_health = 99999.0
+	gv3.health = 99999.0
+	_clear_build(gv3.get_node("Build") as BuildManager)
+	await _frames(5)
+
+## Pesado-táctico: carga coherente, rig y armas en su sitio, marca de unidad,
+## sin luces y dentro del presupuesto de mallas; el hangar con 7 cartas cabe.
+func _test_m9_identity() -> void:
+	await _reset_gv3()
+	var budget: int = 0
+	for id: String in ["gv3", "sr5", "titan_v", "titan01", "ignis01"]:
+		budget = maxi(budget, _mesh_count(ChassisBuilder.build_visual(_chassis(id))))
+	var mc := _chassis("m9_valkyr")
+	await _m9()
+	var st: Dictionary = (gv3.get_node("Build") as BuildManager).load_state()
+	var w := gv3.get_node("WeaponSystem") as WeaponSystem
+	var load_ok: bool = is_equal_approx(float(st.mass), 58.0) and is_equal_approx(float(st.mass_limit), 100.0) \
+		and is_equal_approx(float(st.en_capacity), 85.0) and mc.base_mass > _chassis("gv3").base_mass and mc.base_mass < _chassis("titan_v").base_mass
+	var rig_ok: bool = w._muzzles.has(&"Muzzle_Primary") and w._muzzles.has(&"Muzzle_PrimaryB") and w._muzzles.has(&"Muzzle_Secondary") \
+		and w._spinners.size() == 2 and gv3.visual.find_child("MissilePod", true, false) != null \
+		and gv3.visual.find_child("HeliRotor", true, false) != null and gv3.visual.find_child("Wheel_FL", true, false) != null
+	var mark := gv3.visual.find_child("UnitMark_R", true, false) as Label3D
+	var mark_ok: bool = mark != null and mark.text.contains("VALKYR")
+	var meshes: int = _mesh_count(gv3.visual)
+	var lights: int = _light_count(gv3.visual)
+	var blades_ok: bool = _melee().data.dual_wield and _melee().data.special == MeleeData.Special.BERSERKER
+	var hud := main.get_node("HUD") as HUD
+	hud._open_hangar()
+	await _frames(3)
+	var n: int = hud._picker_cards.get_child_count()
+	var cw: float = (hud._picker_cards.get_child(0) as Control).custom_minimum_size.x
+	var fits: bool = n == 7 and cw * n + 16.0 * (n - 1) <= 1860.0
+	hud._close_picker()
+	gv3.apply_chassis(_chassis("gv3"))
+	await _frames(3)
+	_check("M-9 Valkyr: pesado-táctico (58 t / 100 / EN 85), miniguns dobles, artillería, misiles, rotor y ruedas, marca M-9, sin luces, hangar de 7 cartas",
+		load_ok and rig_ok and mark_ok and blades_ok and meshes <= budget and lights == 0 and fits,
+		"carga %s · rig %s · marca %s · cuchillas %s · mallas %d (máx. %d) · luces %d · hangar %d cartas de %.0f px %s" % [load_ok, rig_ok, mark_ok, blades_ok, meshes, budget, lights, n, cw, fits])
+
+## Robot → jeep (terrestre, ruedas) → robot → helicóptero (rotor desplegado que
+## gira y vuela) → robot; métricas de uso de modos por chasis.
+func _test_m9_forms() -> void:
+	await _reset_gv3(Vector3(20.0, 0.0, 100.0))
+	await _m9()
+	await _tap(IN.TRANSFORM)
+	await _seconds(gv3.transform_duration + 0.15)
+	var jeep_ok: bool = gv3.mode == MechaController.Mode.JET and gv3.state_machine.current_name() == &"VehicleMode" \
+		and not gv3.vehicle_flies() and gv3._wheels.size() == 4
+	Input.action_press(IN.MOVE_FORWARD)
+	await _seconds(1.4)
+	var jeep_speed: float = gv3.horizontal_speed()
+	Input.action_release(IN.MOVE_FORWARD)
+	await _tap(IN.TRANSFORM)
+	await _seconds(gv3.transform_duration + 0.3)
+	var robot_ok: bool = gv3.mode == MechaController.Mode.ROBOT
+	var folded_first: bool = not gv3.is_rotor_deployed()
+	await _tap(IN.GUARDIAN)
+	await _seconds(gv3.transform_duration + 0.15)
+	var heli_ok: bool = gv3.mode == MechaController.Mode.GUARDIAN and gv3.state_machine.current_name() == &"FlightMode" and gv3.is_rotor_deployed()
+	var rotor := gv3.visual.find_child("HeliRotor", true, false) as Node3D
+	var r0: float = rotor.rotation.y
+	Input.action_press(IN.JUMP_ASCEND)
+	await _seconds(0.8)
+	Input.action_release(IN.JUMP_ASCEND)
+	var spinning: bool = absf(angle_difference(r0, rotor.rotation.y)) > 0.05 or gv3._rotor_spin > 10.0
+	var alt: float = gv3.global_position.y
+	var tc := _tc()
+	tc._layout()
+	var label_ok: bool = false
+	for b: Dictionary in tc._buttons:
+		if b.id == &"guardian":
+			label_ok = String(b.label) == "HELI"
+	await _tap(IN.TRANSFORM)
+	await _seconds(gv3.transform_duration + 0.3)
+	var back_ok: bool = gv3.mode == MechaController.Mode.ROBOT
+	await _seconds(1.5)
+	var folded_again: bool = not gv3.is_rotor_deployed()
+	var stats := main.find_child("MatchStats", true, false) as MatchStats
+	var forms: Dictionary = stats.form_by_chassis.get("m9_valkyr", {}) if stats != null else {}
+	var stats_ok: bool = float(forms.get("vehiculo", 0.0)) > 0.5 and float(forms.get("guardian", 0.0)) > 0.5 \
+		and stats.to_dict().has("forma_por_chasis_s")
+	gv3.apply_chassis(_chassis("gv3"))
+	await _frames(3)
+	_check("M-9 Valkyr: robot ↔ jeep (4 ruedas, más rápido) ↔ helicóptero (rotor desplegado que gira, vuela) y métricas por modo",
+		jeep_ok and jeep_speed > float(_chassis("m9_valkyr").stats.walk_speed) and robot_ok and folded_first and heli_ok and spinning and alt > 4.0 and label_ok and back_ok and folded_again and stats_ok,
+		"jeep %s (%.1f m/s) · robot %s · rotor plegado %s · heli %s · gira %s · altura %.1f · botón %s · vuelve %s/%s · métricas %s" % [jeep_ok, jeep_speed, robot_ok, folded_first, heli_ok, spinning, alt, label_ok, back_ok, folded_again, stats_ok])
+
+## Miniguns alternas (ambos brazos, giran, poco calor por disparo), artillería con
+## retroceso largo que vuelve amortiguado y salva de 10 misiles desde la caja.
+func _test_m9_weapons() -> void:
+	await _reset_gv3(Vector3(20.0, 0.0, 100.0))
+	await _m9()
+	var w := gv3.get_node("WeaponSystem") as WeaponSystem
+	w.heat = 0.0
+	w.overheated = false
+	var fired_b: Array[bool] = [false, false]
+	var max_spin: float = 0.0
+	Input.action_press(IN.FIRE_PRIMARY)
+	for i: int in 20:
+		await _frames(1)
+		fired_b[1 if w._primary_b else 0] = true
+		max_spin = maxf(max_spin, w.minigun_spin())
+	Input.action_release(IN.FIRE_PRIMARY)
+	var both_arms: bool = fired_b[0] and fired_b[1] and absf(w.recoil_offset(&"Muzzle_PrimaryB")) > 0.0 or (fired_b[0] and fired_b[1])
+	var heat_per: float = w.primary_heat_per_shot
+	var mini_ok: bool = both_arms and max_spin > 10.0 and heat_per < 3.0 and is_equal_approx(w.primary_rate_robot, 16.0)
+	await _seconds(1.0)
+	# Artillería
+	w.heat = 0.0
+	w._secondary_cd = 0.0
+	var peak: float = 0.0
+	await _tap(IN.FIRE_SECONDARY)
+	for i: int in 30:
+		await _frames(1)
+		peak = maxf(peak, w.recoil_offset(&"Muzzle_Secondary"))
+	await _seconds(2.0)
+	var settled: bool = absf(w.recoil_offset(&"Muzzle_Secondary")) < 0.1
+	var art_ok: bool = peak > float(WeaponSystem.RECOIL.secondary.dist) and settled
+	# Salva desde la caja del hombro
+	await _seconds(0.5)
+	w.heat = 0.0
+	w._salvo_cd = 0.0
+	var pod := gv3.visual.find_child("SalvoOrigin", true, false) as Node3D
+	var spawned: Array = []
+	var grab := func(n: Node) -> void:
+		if n is Projectile:
+			spawned.append(n)
+	FX._root().child_entered_tree.connect(grab)
+	var count: Array[int] = [0]
+	var cb := func(c: int) -> void: count[0] = c
+	w.salvo_fired.connect(cb)
+	await _tap(IN.SALVO)
+	await _seconds(0.8)
+	FX._root().child_entered_tree.disconnect(grab)
+	w.salvo_fired.disconnect(cb)
+	var origins: Array[float] = []
+	for pr: Variant in spawned:
+		if is_instance_valid(pr) and (pr as Projectile).homing_target != null:
+			origins.append((pr as Projectile).origin.distance_to(pod.global_position))
+	var from_pod: bool = origins.size() >= 5 and origins.all(func(d: float) -> bool: return d < 3.0)
+	var salvo_ok: bool = count[0] == 10 and from_pod
+	await _seconds(3.0)
+	gv3.apply_chassis(_chassis("gv3"))
+	w.heat = 0.0
+	await _frames(3)
+	_check("M-9 Valkyr: miniguns alternas en ambos brazos (giran, poco calor), artillería con retroceso largo amortiguado y 10 misiles desde la caja",
+		mini_ok and art_ok and salvo_ok,
+		"miniguns %s (giro %.0f, calor/disparo %.1f) · artillería pico %.2f m vuelve %s · salva %d desde la caja %s" % [mini_ok, max_spin, heat_per, peak, settled, count[0], from_pod])
+
+## Berserker: más velocidad de ataque, empuje y daño, escapes visibles y calor;
+## al terminar, contrapeso (calor extra y más lento unos segundos).
+func _test_m9_berserker() -> void:
+	await _reset_gv3(Vector3(-80.0, 0.0, 95.0))
+	await _m9()
+	var w := gv3.get_node("WeaponSystem") as WeaponSystem
+	var m := _melee()
+	var e := _activate("Enemy_Static", Vector3(-80.0, 0.0, 87.0))
+	e.max_health = 20000.0
+	e.health = 20000.0
+	await _frames(3)
+	await _tap(IN.MELEE)
+	await _seconds(0.6)
+	var d_off: float = 20000.0 - e.health
+	await _seconds(0.6)
+	w.heat = 0.0
+	gv3.energy = gv3.max_energy
+	await _tap(IN.SPECIAL)
+	await _frames(4)
+	var vents: Array = gv3.visual.find_children("BerserkVent_*", "Node3D", true, false)
+	var on_ok: bool = m.is_berserk() and is_equal_approx(m.attack_speed(), MeleeSystem.BERSERK_SPEED) \
+		and not vents.is_empty() and vents.all(func(v: Node3D) -> bool: return v.visible) and w.heat >= MeleeSystem.BERSERK_HEAT_START * 0.8
+	await _seconds(0.8)
+	e.global_position = Vector3(-80.0, 0.0, 87.0)   # el giro térmico lo empuja: se recoloca
+	e.velocity = Vector3.ZERO
+	gv3.global_position = Vector3(-80.0, 0.0, 95.0)
+	gv3.velocity = Vector3.ZERO
+	await _frames(2)
+	e.health = 20000.0
+	await _tap(IN.MELEE)
+	await _seconds(0.5)
+	var d_on: float = 20000.0 - e.health
+	var dmg_ok: bool = d_off > 0.0 and d_on >= d_off * 1.1
+	var hud := main.get_node("HUD") as HUD
+	hud._refresh_special()
+	var hud_ok: bool = hud._special_label.text.begins_with("BERSERKER · ACTIVO")
+	# Forzar el final: contrapeso.
+	var heat_before: float = w.heat
+	m.berserk_time = 0.02
+	await _frames(3)
+	var cool_ok: bool = not m.is_berserk() and m.berserk_cooldown > 0.0 and is_equal_approx(gv3.move_speed_multiplier, MeleeSystem.BERSERK_COOL_SPEED) \
+		and w.heat >= minf(heat_before + MeleeSystem.BERSERK_COOL_HEAT * 0.8, 100.0) and vents.all(func(v: Node3D) -> bool: return not v.visible)
+	await _seconds(MeleeSystem.BERSERK_COOL_TIME + 0.2)
+	var recovered: bool = is_equal_approx(gv3.move_speed_multiplier, 1.0)
+	var stats := main.find_child("MatchStats", true, false) as MatchStats
+	var stats_ok: bool = stats != null and float(stats.abilities.get("berserker_usos", 0.0)) >= 1.0 and float(stats.abilities.get("golpes_berserker", 0.0)) >= 1.0
+	_park(e)
+	w.heat = 0.0
+	w.overheated = false
+	gv3.apply_chassis(_chassis("gv3"))
+	await _frames(3)
+	_check("M-9 Valkyr: Modo Berserker (×velocidad y daño, escapes y calor), contrapeso al terminar (calor y lentitud) y métricas",
+		on_ok and dmg_ok and hud_ok and cool_ok and recovered and stats_ok,
+		"activo %s · daño %d → %d · HUD %s · contrapeso %s · recupera %s · métricas %s" % [on_ok, int(d_off), int(d_on), hud_ok, cool_ok, recovered, stats_ok])

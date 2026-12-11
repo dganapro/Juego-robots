@@ -11,7 +11,9 @@ extends Resource
 ##   mantener pesado     → charged   (nivel 1 a 0,45 s, nivel 2 a 1,0 s; ×daño y onda)
 
 ## INFERNO_DASH (Kage-Pyro): asalto que deja un rastro de fuego que quema.
-enum Special { DRILL_DASH, STATIC_BURST, SLASH_WAVE, OVERLOAD_SPIN, ERUPTION, INFERNO_DASH }
+## BERSERKER (M-9): furia térmica temporal (más velocidad de ataque y empuje, más calor)
+## con enfriamiento penalizado al terminar.
+enum Special { DRILL_DASH, STATIC_BURST, SLASH_WAVE, OVERLOAD_SPIN, ERUPTION, INFERNO_DASH, BERSERKER }
 ## FISTS: artes marciales (puños y patadas envueltos en llamas de energía, IGNIS-01).
 enum Archetype { BEAM_SABER, TWIN_BLADES, GREATSWORD, HALBERD, FISTS }
 

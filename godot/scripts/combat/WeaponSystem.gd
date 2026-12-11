@@ -130,6 +130,8 @@ const RECOIL: Dictionary = {
 	"secondary": {"dist": 0.95, "rot": 16.0, "k": 260.0, "c": 18.0, "barrel": 0.55},
 	"vehicle":   {"dist": 0.45, "rot": 2.5,  "k": 700.0, "c": 30.0, "barrel": 0.25},
 	"salvo":     {"dist": 0.25, "rot": -6.0, "k": 320.0, "c": 20.0, "barrel": 0.0},
+	# M-9: artillería de hombro. Patada larga, cabeceo fuerte y retorno lento amortiguado.
+	"artillery": {"dist": 1.6, "rot": 24.0, "k": 140.0, "c": 13.0, "barrel": 0.9},
 }
 
 ## Re-búsqueda del blanco suave a 10 Hz (antes: recorrer el grupo en cada tick).
@@ -145,20 +147,42 @@ func _ready() -> void:
 
 ## Vuelve a buscar las bocas de las armas (al cambiar de chasis cambia el Visual).
 func _bind_muzzles() -> void:
+	_salvo_pod = null
 	_muzzles.clear()
 	_reset_recoil()
 	_recoil.clear()
-	for n: StringName in [&"Muzzle_Primary", &"Muzzle_Secondary", &"JetMuzzle_L", &"JetMuzzle_R"]:
+	_spinners.clear()
+	for n: StringName in [&"Muzzle_Primary", &"Muzzle_PrimaryB", &"Muzzle_Secondary", &"JetMuzzle_L", &"JetMuzzle_R"]:
 		var m := _mecha.get_node("Visual").find_child(String(n), true, false) as Node3D
 		if m != null:
 			_muzzles[n] = m
 			_register_recoil(n, m)
+	for sn: String in ["MinigunBarrels_R", "MinigunBarrels_L"]:
+		var sp := _mecha.get_node("Visual").find_child(sn, true, false) as Node3D
+		if sp != null:
+			_spinners.append(sp)
 	var pack := _mecha.get_node("Visual").find_child("Backpack", true, false) as Node3D
 	if pack != null:
 		_recoil[&"Backpack"] = _recoil_entry(pack, Vector3.DOWN, null)
 
 func _process(delta: float) -> void:
 	_update_recoil(delta)
+	# Miniguns (M-9): los cañones giran al disparar y frenan poco a poco.
+	if not _spinners.is_empty():
+		_spin_rate = move_toward(_spin_rate, 0.0, delta * 18.0)
+		for sp: Node3D in _spinners:
+			if is_instance_valid(sp):
+				sp.rotate_y(_spin_rate * delta)
+
+var _spinners: Array[Node3D] = []
+var _spin_rate: float = 0.0
+var _primary_b: bool = false
+
+func minigun_spin() -> float:
+	return _spin_rate
+
+func _dual_primary() -> bool:
+	return _mecha.chassis != null and _mecha.chassis.dual_primary and _muzzles.has(&"Muzzle_PrimaryB")
 
 func _physics_process(delta: float) -> void:
 	_primary_cd -= delta
@@ -280,7 +304,14 @@ func _muzzle(primary: bool) -> Node3D:
 	if _mecha.mode == MechaController.Mode.JET:
 		_alternate = not _alternate
 		return _muzzles.get(&"JetMuzzle_L" if _alternate else &"JetMuzzle_R", _mecha) as Node3D
+	if primary and _dual_primary():
+		_primary_b = not _primary_b   # ráfaga alterna brazo derecho / izquierdo
+		return _muzzles.get(&"Muzzle_PrimaryB" if _primary_b else &"Muzzle_Primary", _mecha) as Node3D
 	return _muzzles.get(&"Muzzle_Primary" if primary else &"Muzzle_Secondary", _mecha) as Node3D
+
+## Ranura de retroceso de la última boca primaria usada (robot).
+func _primary_slot() -> StringName:
+	return &"Muzzle_PrimaryB" if _dual_primary() and _primary_b else &"Muzzle_Primary"
 
 func _fire_primary() -> void:
 	var rate: float = primary_rate_jet if _mecha.is_vehicle() else primary_rate_robot
@@ -296,7 +327,9 @@ func _fire_primary() -> void:
 	_mecha.play_sfx(&"SFX_FirePrimary", 0.08, -4.0)
 	if not _mecha.is_vehicle():
 		_mecha.camera_rig.impulse(Vector3(0.0, 0.0, 0.07))  # micro-retroceso de la ráfaga
-		kick_recoil(&"Muzzle_Primary", "primary")
+		kick_recoil(_primary_slot(), "primary")
+	if not _spinners.is_empty():
+		_spin_rate = minf(_spin_rate + 12.0, 46.0)
 	else:
 		kick_recoil(&"JetMuzzle_L" if _alternate else &"JetMuzzle_R", "vehicle")
 	_mecha.notify_fire(false)
@@ -315,7 +348,7 @@ func _fire_secondary() -> void:
 	if _mecha.is_vehicle():
 		kick_recoil(&"JetMuzzle_L" if _alternate else &"JetMuzzle_R", "secondary")
 	else:
-		kick_recoil(&"Muzzle_Secondary", "secondary")
+		kick_recoil(&"Muzzle_Secondary", "artillery" if _mecha.chassis != null and _mecha.chassis.heavy_artillery else "secondary")
 	_fire_missiles()
 	_mecha.play_sfx(&"SFX_FireHeavy", 0.05)
 	_mecha.notify_fire(true)
@@ -463,6 +496,9 @@ func _launch_salvo_missile(i: int) -> void:
 	var right: Vector3 = fwd.cross(Vector3.UP).normalized()
 	var side: float = (float(i % 2) * 2.0 - 1.0) * (0.35 + 0.12 * float(i / 2))
 	var origin: Vector3 = _mecha.global_position + Vector3.UP * h * 0.95 + right * side * 1.2 - fwd * 0.6
+	var pod := _salvo_origin()
+	if pod != null:
+		origin = pod.global_position + right * side * 0.35   # caja de misiles del hombro (M-9)
 	var dir: Vector3 = (Vector3.UP * 1.0 + fwd * 0.45 + right * side * 0.9).normalized()
 	var aim: Node3D = _salvo_target if is_instance_valid(_salvo_target) else _make_zone_marker()
 	Projectile.fire(_mecha, origin, dir, 58.0, {
@@ -470,6 +506,13 @@ func _launch_salvo_missile(i: int) -> void:
 		"heavy": i == salvo_count - 1, "mask": CollisionLayers.PLAYER_PROJECTILE_MASK, "color": Color(1.0, 0.62, 0.25),
 		"size": 0.4, "length": 2.4, "lifetime": 4.0, "gravity": 14.0, "homing": aim, "turn_rate": 3.2 + 0.25 * float(i)})
 	FX.muzzle_flash(origin, dir, Color(1.0, 0.7, 0.35), false)
+
+func _salvo_origin() -> Node3D:
+	if _salvo_pod == null or not is_instance_valid(_salvo_pod):
+		_salvo_pod = _mecha.get_node("Visual").find_child("SalvoOrigin", true, false) as Node3D
+	return _salvo_pod
+
+var _salvo_pod: Node3D
 
 ## Un shuriken: sale del antebrazo, gira y vuela recto (abanico) o persigue al
 ## blanco con giro fuerte (convergencia). Pool de proyectiles y FX sin luces.

@@ -1,0 +1,71 @@
+[gd_resource type="Resource" script_class="ChassisData" format=3]
+
+[ext_resource type="Resource" path="res://data/melee/m9_heat_blades.tres" id="1_s6gjx"]
+[ext_resource type="Script" path="res://scripts/data/ChassisData.gd" id="2_u2am1"]
+
+[resource]
+script = ExtResource("2_u2am1")
+id = &"m9_valkyr"
+display_name = "M-9 Valkyr"
+role = "Militar pesado-táctico"
+description = "Robot · jeep de guerra · helicóptero (C). Miniguns en ambos brazos, artillería de hombro, misiles en caja y dos cuchillas térmicas. Especial: Modo Berserker."
+style = 6
+height = 8.6
+radius = 2.2
+mass = 1.25
+base_mass = 58.0
+mass_limit = 100.0
+en_capacity = 85.0
+stats = {
+"boost_distance": 12.0,
+"boost_energy_cost": 18.0,
+"energy_regen": 30.0,
+"flight_acceleration": 44.0,
+"flight_speed": 52.0,
+"ground_acceleration": 58.0,
+"hover_energy_per_sec": 30.0,
+"jump_velocity": 15.5,
+"max_energy": 105.0,
+"max_health": 1450.0,
+"primary_damage": 10.0,
+"primary_heat_per_shot": 1.9,
+"primary_rate_jet": 14.0,
+"primary_rate_robot": 16.0,
+"primary_spread_deg": 1.3,
+"salvo_count": 10,
+"secondary_cooldown": 1.9,
+"secondary_damage": 210.0,
+"secondary_heat": 18.0,
+"secondary_recoil": 11.0,
+"secondary_splash": 9.0,
+"stagger_threshold": 200.0,
+"turn_speed": 9.5,
+"vehicle_acceleration": 46.0,
+"vehicle_grip": 62.0,
+"vehicle_speed": 54.0,
+"vehicle_turn_speed": 2.9,
+"walk_speed": 16.0
+}
+armor = 0.14
+can_transform = true
+model_set = &"m9_valkyr"
+vehicle = 6
+vehicle_name = "JEEP"
+guardian_mode = true
+guardian_name = "HELICÓPTERO"
+vehicle_special = 3
+vehicle_special_name = "Derrape artillado"
+vehicle_special_energy = 22.0
+melee = ExtResource("1_s6gjx")
+melee_affinity = 1.1
+gun_affinity = 1.15
+dual_primary = true
+heavy_artillery = true
+color_primary = Color(0.3529412, 0.4, 0.2509804, 1)
+color_secondary = Color(0.43529412, 0.44705883, 0.4, 1)
+color_dark = Color(0.16470589, 0.18039216, 0.14509805, 1)
+color_accent = Color(0.7882353, 0.63529414, 0.15294118, 1)
+color_glow = Color(1, 0.6039216, 0.16470589, 1)
+color_flame = Color(1, 0.6901961, 0.2901961, 1)
+wear = 0.6
+grime = 0.55

@@ -25,6 +25,8 @@ var turn_rate: float = 0.0
 ## Forma especial ("shuriken": estrella plana que gira) y giro (rad/s).
 var shape: String = ""
 var spin: float = 0.0
+## Punto de salida (lectura de pruebas y depuración).
+var origin: Vector3 = Vector3.ZERO
 var _spinner: Node3D
 var _exclude: Array[RID] = []
 var _query: PhysicsRayQueryParameters3D
@@ -58,6 +60,7 @@ static func fire(shooter: CollisionObject3D, origin: Vector3, direction: Vector3
 	p._build_visual(float(params.get("size", 0.35)), float(params.get("length", 4.0)))
 	FX._root().add_child(p)
 	p.global_position = origin
+	p.origin = origin
 	p.look_at(origin + p.velocity, Vector3.UP if absf(direction.normalized().y) < 0.99 else Vector3.RIGHT)
 	return p
 

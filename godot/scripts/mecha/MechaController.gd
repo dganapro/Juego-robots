@@ -178,6 +178,11 @@ var _prev_facing_yaw: float = 0.0
 ## Fracción de la velocidad punta desde la que el vehículo deja estela.
 @export_range(0.0, 1.0) var trail_speed_ratio: float = 0.45
 var _wheel_spin: float = 0.0
+## M-9: rotor del helicóptero (se despliega y gira en la forma guardián).
+var _heli_rotor: Node3D
+var _rotor_folded: Node3D
+var _tail_rotor: Node3D
+var _rotor_spin: float = 0.0
 var _arm_kick: float = 0.0
 var _stagger_pose: float = 0.0
 var _anim_time: float = 0.0
@@ -501,6 +506,9 @@ func _bind_visual() -> void:
 		for f: Node in robot_form.find_children("Flame*", "Node3D", true, false):
 			_flames_robot.append(f as Node3D)
 	_wheels.clear()
+	_heli_rotor = visual.find_child("HeliRotor", true, false) as Node3D
+	_rotor_folded = visual.find_child("RotorFolded", true, false) as Node3D
+	_tail_rotor = visual.find_child("TailRotor", true, false) as Node3D
 	if jet_form != null:
 		for f: Node in jet_form.find_children("Flame*", "Node3D", true, false):
 			_flames_jet.append(f as Node3D)
@@ -770,6 +778,23 @@ func _animate(delta: float) -> void:
 		_animate_robot(delta)
 	if mode == Mode.JET or _transforming:
 		_animate_jet(delta)
+	if _heli_rotor != null:
+		_animate_rotor(delta)
+
+## Forma helicóptero (guardián del M-9): rotor desplegado que acelera al despegar.
+func _animate_rotor(delta: float) -> void:
+	var heli: bool = mode == Mode.GUARDIAN or (_transforming and _transform_to == Mode.GUARDIAN)
+	_heli_rotor.visible = heli
+	if _rotor_folded != null:
+		_rotor_folded.visible = not heli
+	var target: float = 24.0 if heli else 0.0
+	_rotor_spin = move_toward(_rotor_spin, target, delta * (30.0 if heli else 40.0))
+	_heli_rotor.rotate_y(_rotor_spin * delta)
+	if _tail_rotor != null:
+		_tail_rotor.rotate_x(_rotor_spin * 1.6 * delta)
+
+func is_rotor_deployed() -> bool:
+	return _heli_rotor != null and _heli_rotor.visible
 
 func _animate_transform() -> void:
 	if robot_form == null or jet_form == null:
