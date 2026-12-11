@@ -496,3 +496,19 @@ Rama `etapa-m9-valkyr`, encima de Kage-Pyro. Militar pesado-táctico: masa 58 t,
   - M-9: Q = jeep, C = helicóptero, R = Berserker.
 - **`TestRunner.tscn` (F6)**: debe terminar con «Fallos: 0 de 63». Para correr un solo grupo: `GODOT_TEST_ONLY=tactil|kage|m9`.
 - **Celular**: https://dganapro.github.io/Juego-robots/horda-beta/ (build de esta rama).
+
+## Etapa 4.6 — Hangar estilo Gundam Breaker 4
+Rama `etapa-4.6-hangar-gb4`, encima de `etapa-m9-valkyr`.
+- **`HangarScreen`** (nuevo, lo crea el HUD): a la izquierda la lista de mechas; en el centro el modelo 3D real girando sobre una plataforma; a la derecha la ficha.
+  - El modelo se gira arrastrando y tiene botones ROBOT / vehículo / tercera forma (jeep y HELICÓPTERO del M-9, con rotor desplegado).
+  - La ficha muestra barras de rendimiento, peso y EN con TUS piezas (LoadModel), armas y habilidades.
+- **Al elegir**: pantalla «CARGANDO · NOMBRE» de 0,75 s. El chasis se aplica a mitad de la carga y se conservan las mejoras y las piezas.
+- **Cuándo aparece**:
+  - Al inicio: sin pausa y hay que elegir un mecha.
+  - Con HANGAR entre oleadas: pausa el árbol (temporizador de `WaveDirector`, `MatchStats` y pools congelados), se puede VOLVER sin elegir y se reanuda al salir.
+- **Visor**: `SubViewport` con mundo propio, iluminado solo con ambiente y glow (sin luces). Se crea al abrir y se destruye al cerrar, sin `hide()`. En el perfil móvil va a media resolución (`stretch_shrink = 2`) sin glow; el texto mantiene su tamaño.
+- **Entrada**: toques (convertidos en clics), ratón, teclado y mando (`ui_*`), y las teclas 1–9.
+  - La pausa no se abre encima del hangar.
+  - Las cartas antiguas (`_open_hangar`) quedan solo como selección rápida para las pruebas antiguas y para las mejoras.
+- **Archivos**: `scripts/ui/HangarScreen.gd` (nuevo), `HUD.gd` (`open_hangar_screen`, `is_hangar_screen_open`, `touch_layout_active`), `PauseMenu.gd`, `TouchControls.gd`, `tools/snap_hangar.tscn` (captura).
+- **Pruebas**: 63 → 66 (sin solapes, flujo de inicio y flujo entre oleadas).

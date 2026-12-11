@@ -299,6 +299,9 @@ func _input(event: InputEvent) -> void:
 			_button_touches.erase((event as InputEventScreenTouch).index)   # p. ej. el dedo que pulsó II
 		_forward_to_gui(event)
 		return
+	if hud != null and hud.is_hangar_screen_open():
+		_forward_to_gui(event)   # hangar GB4 (al inicio no hay pausa): toques = clics
+		return
 	if not Settings.touch_controls and not (hud != null and hud.is_picker_open()):
 		return
 	if event is InputEventScreenTouch:

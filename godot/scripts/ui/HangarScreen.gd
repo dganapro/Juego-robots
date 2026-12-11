@@ -1,0 +1,721 @@
+class_name HangarScreen
+extends CanvasLayer
+## Hangar estilo Gundam Breaker 4: lista de mechas a la izquierda, modelo 3D
+## real girando en el centro (con sus formas) y ficha a la derecha con barras,
+## peso/carga con TUS piezas, armas y habilidades. Al elegir: pantalla de carga.
+##  · Al inicio y al pulsar HANGAR entre oleadas. Entre oleadas el árbol se pausa
+##    (WaveDirector, MatchStats y pools quedan congelados tal cual) y se reanuda al salir.
+##  · Visor: SubViewport con mundo propio, solo ambiente + brillo (sin luces). Se
+##    CREA al abrir y se DESTRUYE al cerrar (no queda renderizando oculto). En
+##    celular el visor va a media resolución; el texto y el HUD no cambian.
+##  · Entrada: toque/ratón (arrastrar para girar), teclado y mando (ui_*).
+
+signal chassis_chosen(chassis: ChassisData)
+signal closed
+
+const C_HUD := Color(0.50, 0.91, 1.0)
+const C_DIM := Color(0.50, 0.91, 1.0, 0.45)
+const C_TEXT := Color(0.88, 0.94, 0.97)
+const C_WARN := Color(1.0, 0.62, 0.24)
+const C_DANGER := Color(1.0, 0.30, 0.24)
+const C_OK := Color(0.45, 1.0, 0.6)
+const LOAD_TIME: float = 0.75
+
+enum Form { ROBOT, VEHICLE, THIRD }
+
+var hud: HUD
+var chassis_list: Array[ChassisData] = []
+var selected: int = 0
+var form: Form = Form.ROBOT
+## true si se puede salir sin elegir (ya hay un mecha en juego).
+var can_cancel: bool = false
+var _paused_by_me: bool = false
+var _open: bool = false
+var _loading_t: float = -1.0
+var _loading_applied: bool = false
+var _pending: ChassisData
+
+# --- Nodos ---
+var _root: Control
+var _bg: ColorRect
+var _title: Label
+var _list_box: VBoxContainer
+var _rows: Array[Button] = []
+var _view_frame: Panel
+var _view_container: SubViewportContainer
+var _viewport: SubViewport
+var _model_pivot: Node3D
+var _model: Node3D
+var _camera: Camera3D
+var _form_bar: HBoxContainer
+var _form_buttons: Array[Button] = []
+var _info: Panel
+var _info_box: VBoxContainer
+var _choose_btn: Button
+var _back_btn: Button
+var _hint: Label
+var _loading: Control
+var _loading_label: Label
+var _loading_bar: ProgressBar
+# --- Giro del modelo ---
+var _yaw: float = 0.4
+var _dragging: bool = false
+var _idle_t: float = 0.0
+var _font: Font
+
+func _ready() -> void:
+	layer = 25
+	process_mode = Node.PROCESS_MODE_ALWAYS
+	add_to_group(&"hangar_screen")
+	_font = ThemeDB.fallback_font
+	_build()
+	visible = false
+
+func is_open() -> bool:
+	return _open
+
+func is_loading() -> bool:
+	return _loading_t >= 0.0
+
+# =====================================================================
+# Abrir / cerrar
+# =====================================================================
+## Abre el hangar. pause_game: congela el árbol (entre oleadas).
+func open(list: Array[ChassisData], current: ChassisData, pause_game: bool, cancelable: bool) -> void:
+	chassis_list = list
+	can_cancel = cancelable
+	selected = maxi(list.find(current), 0) if current != null else 0
+	form = Form.ROBOT
+	_open = true
+	visible = true
+	_loading_t = -1.0
+	_loading.visible = false
+	_back_btn.visible = cancelable
+	_title.text = "HANGAR · CAMBIAR DE MECHA" if cancelable else "HANGAR · ELIGE TU MECHA"
+	if pause_game and not get_tree().paused:
+		get_tree().paused = true
+		_paused_by_me = true
+	_fill_list()
+	_make_viewer()
+	_layout()
+	_select(selected)
+	if DisplayServer.get_name() != "headless" and not DisplayServer.is_touchscreen_available():
+		Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+
+## Cierra sin elegir (solo si can_cancel o al forzar).
+func close(force: bool = false) -> void:
+	if not _open or (not can_cancel and not force):
+		return
+	_finish_close()
+
+func _finish_close() -> void:
+	_open = false
+	visible = false
+	_loading_t = -1.0
+	_destroy_viewer()
+	if _paused_by_me:
+		get_tree().paused = false
+		_paused_by_me = false
+	if DisplayServer.get_name() != "headless" and not DisplayServer.is_touchscreen_available():
+		Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
+	closed.emit()
+
+## ¿Hay un SubViewport vivo? (pruebas: se libera al cerrar).
+func viewer_alive() -> bool:
+	return is_instance_valid(_viewport)
+
+# =====================================================================
+# Construcción de la interfaz
+# =====================================================================
+func _build() -> void:
+	_root = Control.new()
+	_root.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_root.mouse_filter = Control.MOUSE_FILTER_STOP
+	add_child(_root)
+	_bg = ColorRect.new()
+	_bg.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_bg.color = Color(0.015, 0.035, 0.05, 0.985)
+	_bg.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_root.add_child(_bg)
+	# Rejilla diagonal sutil de fondo (líneas: un solo Control dibujado)
+	var grid := Control.new()
+	grid.set_anchors_preset(Control.PRESET_FULL_RECT)
+	grid.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	grid.draw.connect(func() -> void:
+		var s: Vector2 = grid.size
+		for x: int in range(-int(s.y), int(s.x), 64):
+			grid.draw_line(Vector2(x, s.y), Vector2(x + s.y, 0), Color(0.5, 0.9, 1.0, 0.035), 1.0))
+	_root.add_child(grid)
+	_title = _label(_root, "HANGAR", 34, C_HUD)
+	_title.add_theme_constant_override(&"outline_size", 6)
+	# Lista
+	_list_box = VBoxContainer.new()
+	_list_box.add_theme_constant_override(&"separation", 8)
+	_root.add_child(_list_box)
+	# Visor
+	_view_frame = _panel(_root, Color(0.03, 0.08, 0.11, 0.6))
+	_form_bar = HBoxContainer.new()
+	_form_bar.alignment = BoxContainer.ALIGNMENT_CENTER
+	_form_bar.add_theme_constant_override(&"separation", 10)
+	_root.add_child(_form_bar)
+	for i: int in 3:
+		var b := _button(_form_bar, "ROBOT", 20, Vector2(200, 56))
+		b.pressed.connect(_set_form.bind(i))
+		_form_buttons.append(b)
+	# Ficha
+	_info = _panel(_root, Color(0.03, 0.08, 0.11, 0.85))
+	var scroll := ScrollContainer.new()
+	scroll.set_anchors_preset(Control.PRESET_FULL_RECT)
+	scroll.offset_left = 22
+	scroll.offset_top = 18
+	scroll.offset_right = -18
+	scroll.offset_bottom = -96
+	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	_info.add_child(scroll)
+	_info_box = VBoxContainer.new()
+	_info_box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_info_box.add_theme_constant_override(&"separation", 6)
+	scroll.add_child(_info_box)
+	_choose_btn = _button(_info, "ELEGIR", 28, Vector2(0, 68))
+	_choose_btn.anchor_left = 0.0
+	_choose_btn.anchor_right = 1.0
+	_choose_btn.anchor_top = 1.0
+	_choose_btn.anchor_bottom = 1.0
+	_choose_btn.offset_left = 22
+	_choose_btn.offset_right = -22
+	_choose_btn.offset_top = -84
+	_choose_btn.offset_bottom = -16
+	_choose_btn.pressed.connect(confirm)
+	_style_button(_choose_btn, Color(1.0, 0.62, 0.24))
+	_back_btn = _button(_root, "VOLVER", 20, Vector2(170, 52))
+	_back_btn.pressed.connect(func() -> void: close())
+	_hint = _label(_root, "", 17, C_DIM)
+	# Pantalla de carga
+	_loading = ColorRect.new()
+	(_loading as ColorRect).color = Color(0.01, 0.02, 0.03, 0.97)
+	_loading.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_loading.mouse_filter = Control.MOUSE_FILTER_STOP
+	_loading.visible = false
+	_root.add_child(_loading)
+	_loading_label = _label(_loading, "CARGANDO", 40, C_HUD)
+	_loading_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_loading_label.add_theme_constant_override(&"outline_size", 8)
+	_loading_bar = ProgressBar.new()
+	_loading_bar.show_percentage = false
+	_loading_bar.max_value = 1.0
+	var fill := StyleBoxFlat.new()
+	fill.bg_color = C_WARN
+	var back := StyleBoxFlat.new()
+	back.bg_color = Color(0.1, 0.16, 0.2)
+	_loading_bar.add_theme_stylebox_override(&"fill", fill)
+	_loading_bar.add_theme_stylebox_override(&"background", back)
+	_loading.add_child(_loading_bar)
+
+func _label(parent: Node, text: String, size: int, col: Color) -> Label:
+	var l := Label.new()
+	l.text = text
+	l.add_theme_font_size_override(&"font_size", size)
+	l.add_theme_color_override(&"font_color", col)
+	l.add_theme_color_override(&"font_outline_color", Color(0, 0, 0, 0.8))
+	l.add_theme_constant_override(&"outline_size", 3)
+	l.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	parent.add_child(l)
+	return l
+
+func _panel(parent: Node, bg: Color) -> Panel:
+	var p := Panel.new()
+	var sb := StyleBoxFlat.new()
+	sb.bg_color = bg
+	sb.border_color = C_DIM
+	sb.set_border_width_all(1)
+	sb.border_width_top = 3
+	sb.corner_radius_top_right = 14
+	sb.corner_radius_bottom_left = 14
+	p.add_theme_stylebox_override(&"panel", sb)
+	p.mouse_filter = Control.MOUSE_FILTER_PASS
+	parent.add_child(p)
+	return p
+
+func _button(parent: Node, text: String, size: int, min_size: Vector2) -> Button:
+	var b := Button.new()
+	b.text = text
+	b.focus_mode = Control.FOCUS_NONE
+	b.custom_minimum_size = min_size
+	b.add_theme_font_size_override(&"font_size", size)
+	_style_button(b, C_HUD)
+	parent.add_child(b)
+	return b
+
+func _style_button(b: Button, accent: Color) -> void:
+	for st: String in ["normal", "hover", "pressed", "disabled"]:
+		var sb := StyleBoxFlat.new()
+		sb.bg_color = Color(0.04, 0.1, 0.14, 0.92) if st == "normal" else (Color(0.08, 0.18, 0.24, 0.96) if st != "disabled" else Color(0.05, 0.06, 0.07, 0.8))
+		sb.border_color = accent if st != "disabled" else Color(0.3, 0.3, 0.3)
+		sb.set_border_width_all(2)
+		sb.corner_radius_top_right = 10
+		sb.corner_radius_bottom_left = 10
+		sb.set_content_margin_all(8)
+		b.add_theme_stylebox_override(StringName(st), sb)
+	b.add_theme_color_override(&"font_color", C_TEXT)
+	b.add_theme_color_override(&"font_hover_color", Color.WHITE)
+
+# =====================================================================
+# Diseño (posiciones calculadas: se prueba en 19,5:9, 20:9 y tablet)
+# =====================================================================
+func _layout() -> void:
+	layout_for(get_viewport().get_visible_rect().size)
+
+## Rectángulos de cada zona para un tamaño de pantalla (y los aplica).
+func layout_for(s: Vector2) -> Dictionary:
+	var m: float = 32.0
+	var top: float = 104.0
+	var list_w: float = clampf(s.x * 0.2, 330.0, 420.0)
+	var info_w: float = clampf(s.x * 0.27, 470.0, 580.0)
+	var rects: Dictionary = {
+		"title": Rect2(m, 28.0, s.x * 0.5, 50.0),
+		"back": Rect2(s.x - m - 170.0, 30.0, 170.0, 52.0),
+		"list": Rect2(m, top, list_w, s.y - top - 80.0),
+		"info": Rect2(s.x - m - info_w, top, info_w, s.y - top - m),
+	}
+	var vx: float = m + list_w + 24.0
+	var vw: float = (s.x - m - info_w - 24.0) - vx
+	rects["view"] = Rect2(vx, top, vw, s.y - top - 170.0)
+	rects["forms"] = Rect2(vx, s.y - 150.0, vw, 60.0)
+	rects["hint"] = Rect2(m, s.y - 60.0, vx + vw - m, 30.0)
+	_place(_title, rects.title)
+	_place(_back_btn, rects.back)
+	_place(_list_box, rects.list)
+	_place(_info, rects.info)
+	_place(_view_frame, rects.view)
+	_place(_form_bar, rects.forms)
+	_place(_hint, rects.hint)
+	if _view_container != null:
+		_place(_view_container, rects.view.grow(-6.0))
+	var row_h: float = clampf((rects.list.size.y - 8.0 * maxf(chassis_list.size() - 1, 0)) / maxf(chassis_list.size(), 1), 64.0, 116.0)
+	for r: Button in _rows:
+		r.custom_minimum_size = Vector2(rects.list.size.x, row_h)
+	var fw: float = minf(200.0, (vw - 20.0) / 3.0)
+	for b: Button in _form_buttons:
+		b.custom_minimum_size = Vector2(fw, 56.0)
+	_loading_label.position = Vector2(0.0, s.y * 0.42)
+	_loading_label.size = Vector2(s.x, 60.0)
+	_loading_bar.position = Vector2(s.x * 0.3, s.y * 0.42 + 80.0)
+	_loading_bar.size = Vector2(s.x * 0.4, 14.0)
+	return rects
+
+func _place(c: Control, r: Rect2) -> void:
+	c.set_anchors_preset(Control.PRESET_TOP_LEFT)
+	c.position = r.position
+	c.size = r.size
+
+## Zonas que se solapan o salen de pantalla (pruebas de diseño).
+func layout_problems(s: Vector2) -> Array:
+	var r: Dictionary = layout_for(s)
+	var out: Array = []
+	var screen := Rect2(Vector2.ZERO, s)
+	var keys: Array = ["title", "back", "list", "info", "view", "forms", "hint"]
+	for k: String in keys:
+		if not screen.encloses(r[k]):
+			out.append([k, "fuera"])
+		if (r[k] as Rect2).size.x < 120.0 or (r[k] as Rect2).size.y < 24.0:
+			out.append([k, "pequeño"])
+	for i: int in keys.size():
+		for j: int in range(i + 1, keys.size()):
+			var a: Rect2 = r[keys[i]]
+			var b: Rect2 = r[keys[j]]
+			if a.grow(-1.0).intersects(b.grow(-1.0)):
+				out.append([keys[i], keys[j]])
+	return out
+
+# =====================================================================
+# Lista y selección
+# =====================================================================
+func _fill_list() -> void:
+	for r: Button in _rows:
+		r.queue_free()
+	_rows.clear()
+	for i: int in chassis_list.size():
+		var c: ChassisData = chassis_list[i]
+		var b := Button.new()
+		b.focus_mode = Control.FOCUS_NONE
+		b.alignment = HORIZONTAL_ALIGNMENT_LEFT
+		b.text = "  %d  %s\n       %s" % [i + 1, c.display_name.to_upper(), c.role]
+		b.add_theme_font_size_override(&"font_size", 19)
+		b.clip_text = true
+		_style_button(b, c.color_accent)
+		b.pressed.connect(_select.bind(i))
+		_list_box.add_child(b)
+		_rows.append(b)
+
+func _select(i: int) -> void:
+	if chassis_list.is_empty():
+		return
+	selected = wrapi(i, 0, chassis_list.size())
+	for k: int in _rows.size():
+		var sb := _rows[k].get_theme_stylebox(&"normal") as StyleBoxFlat
+		if sb != null:
+			sb.bg_color = Color(0.12, 0.24, 0.3, 0.98) if k == selected else Color(0.04, 0.1, 0.14, 0.92)
+			sb.border_width_left = 8 if k == selected else 2
+	var c: ChassisData = chassis_list[selected]
+	if form == Form.VEHICLE and not c.can_transform:
+		form = Form.ROBOT
+	if form == Form.THIRD and not c.guardian_mode:
+		form = Form.ROBOT
+	_refresh_forms(c)
+	_fill_info(c)
+	_show_model(c)
+	_hint.text = "Toca un mecha (o arriba/abajo) · arrastra el modelo para girarlo · izq./der. cambia la forma · ELEGIR para entrar" + (" · Esc volver" if can_cancel else "")
+
+func selected_chassis() -> ChassisData:
+	return chassis_list[selected] if selected < chassis_list.size() else null
+
+func _refresh_forms(c: ChassisData) -> void:
+	_form_buttons[0].text = "ROBOT"
+	_form_buttons[1].text = c.vehicle_name if c.can_transform and c.vehicle_name != "" else "—"
+	_form_buttons[1].disabled = not c.can_transform
+	_form_buttons[2].text = c.guardian_name if c.guardian_mode else "—"
+	_form_buttons[2].disabled = not c.guardian_mode
+	for i: int in 3:
+		_style_button(_form_buttons[i], C_WARN if i == int(form) else C_HUD)
+
+func _set_form(f: int) -> void:
+	var c := selected_chassis()
+	if c == null or (f == Form.VEHICLE and not c.can_transform) or (f == Form.THIRD and not c.guardian_mode):
+		return
+	form = f as Form
+	_refresh_forms(c)
+	_apply_form()
+
+func current_form() -> Form:
+	return form
+
+# =====================================================================
+# Ficha: barras, peso con tus piezas, armas y habilidades
+# =====================================================================
+func _fill_info(c: ChassisData) -> void:
+	for n: Node in _info_box.get_children():
+		n.queue_free()
+	var name_l := _label(_info_box, c.display_name.to_upper(), 30, c.color_accent)
+	name_l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	var role := _label(_info_box, c.role, 18, C_HUD)
+	role.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	var desc := _label(_info_box, c.description, 15, C_TEXT)
+	desc.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_section("RENDIMIENTO")
+	for row: Array in stat_rows(c):
+		_stat_bar(row[0], row[1])
+	_section("PESO Y CARGA")
+	var st: Dictionary = load_state_for(c)
+	var mass_col: Color = C_DANGER if float(st.mass_ratio) > 1.3 else (C_WARN if bool(st.overloaded) else C_OK)
+	var parts_n: int = hud.build.equipped.size() if hud != null and hud.build != null else 0
+	_kv("Armazón", "%.0f t · límite %.0f t · EN %.0f" % [c.base_mass, c.mass_limit, c.en_capacity], C_TEXT)
+	_kv("Con tus piezas (%d)" % parts_n, "%.0f / %.0f t (%d %%) · EN %.0f / %.0f" % [st.mass, st.mass_limit, int(float(st.mass_ratio) * 100.0), st.en_load, st.en_capacity], mass_col)
+	if bool(st.overloaded):
+		_kv("", "Sobrecarga: más lento y menos boost", mass_col)
+	_section("ARMAS")
+	for row: Array in weapon_rows(c):
+		_kv(row[0], row[1], C_TEXT)
+	_section("HABILIDADES")
+	for row: Array in ability_rows(c):
+		var t := _label(_info_box, row[0], 17, C_WARN)
+		t.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		var d := _label(_info_box, row[1], 14, C_TEXT)
+		d.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+
+func _section(t: String) -> void:
+	var sp := Control.new()
+	sp.custom_minimum_size = Vector2(0, 6)
+	_info_box.add_child(sp)
+	_label(_info_box, t, 15, C_DIM)
+
+func _kv(k: String, v: String, col: Color) -> void:
+	var l := _label(_info_box, (k + ": " if k != "" else "") + v, 15, col)
+	l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+
+func _stat_bar(text: String, value: float) -> void:
+	var row := HBoxContainer.new()
+	row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_info_box.add_child(row)
+	var l := _label(row, text, 15, C_TEXT)
+	l.custom_minimum_size = Vector2(110, 0)
+	var bar := ProgressBar.new()
+	bar.show_percentage = false
+	bar.max_value = 1.0
+	bar.value = clampf(value, 0.05, 1.0)
+	bar.custom_minimum_size = Vector2(0, 12)
+	bar.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	bar.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	var fill := StyleBoxFlat.new()
+	fill.bg_color = C_HUD
+	var back := StyleBoxFlat.new()
+	back.bg_color = Color(0.1, 0.16, 0.2)
+	bar.add_theme_stylebox_override(&"fill", fill)
+	bar.add_theme_stylebox_override(&"background", back)
+	row.add_child(bar)
+
+## [texto, valor 0..1] (mismas fórmulas que las cartas antiguas).
+static func stat_rows(c: ChassisData) -> Array:
+	return [
+		["Velocidad", float(c.stats.get("walk_speed", 17.0)) / 21.0],
+		["Blindaje", (float(c.stats.get("max_health", 1200.0)) / 2000.0) * 0.6 + c.armor * 1.6],
+		["Energía", float(c.stats.get("max_energy", 100.0)) / 120.0],
+		["Espada", c.melee_affinity / 1.3],
+		["Armas", c.gun_affinity / 1.15],
+	]
+
+## Peso y EN de ESTE chasis con las piezas que llevas ahora (LoadModel, Etapa 4).
+func load_state_for(c: ChassisData) -> Dictionary:
+	var parts: Array = hud.build.equipped.values() if hud != null and hud.build != null else []
+	return LoadModel.compute(c, parts)
+
+static func weapon_rows(c: ChassisData) -> Array:
+	var rate: float = float(c.stats.get("primary_rate_robot", 11.0))
+	var out: Array = []
+	out.append(["Ráfaga", ("Miniguns en ambos brazos" if c.dual_primary else "Rifle") + " · %d disparos/s" % int(rate)])
+	out.append(["Cañón", ("Artillería de hombro (retroceso largo)" if c.heavy_artillery else "Cañón pesado con daño en área")])
+	if c.salvo_kind == ChassisData.SalvoKind.SHURIKENS:
+		out.append(["Salva", "6 shurikens: abanico o ráfaga al blanco"])
+	else:
+		out.append(["Salva", "%d misiles en parábola · con Temperatura ≥ 75 %% hace PURGA" % int(c.stats.get("salvo_count", 8))])
+	if c.melee != null:
+		out.append(["Cuerpo a cuerpo", "%s · combo de %d golpes%s" % [c.melee.weapon_name, c.melee.combo.size(), " · doble hoja" if c.melee.dual_wield else ""]])
+	return out
+
+const SPECIAL_DESC: Dictionary = {
+	MeleeData.Special.DRILL_DASH: "Embestida giratoria invulnerable que atraviesa la horda.",
+	MeleeData.Special.STATIC_BURST: "Onda de 360° que aturde y borra proyectiles.",
+	MeleeData.Special.SLASH_WAVE: "Corte de energía que viaja lejos.",
+	MeleeData.Special.OVERLOAD_SPIN: "Carga con frente invulnerable y tajo de 360°; luego se sobrecalienta.",
+	MeleeData.Special.ERUPTION: "Embestida y explosión ígnea que eleva a la horda.",
+	MeleeData.Special.INFERNO_DASH: "Asalto que deja un rastro de fuego que quema a quien lo pisa.",
+	MeleeData.Special.BERSERKER: "Furia térmica: más velocidad de ataque, empuje y daño; al terminar se calienta y va más lento.",
+}
+const VEHICLE_DESC: Dictionary = {
+	ChassisData.VehicleSpecial.RAIL_CANNON: "Cañón de riel que atraviesa la horda.",
+	ChassisData.VehicleSpecial.LIGHTNING_DASH: "Esquiva relámpago que electrocuta al pasar.",
+	ChassisData.VehicleSpecial.DRIFT_SPIN: "Derrape en círculo que barre a los zombis.",
+	ChassisData.VehicleSpecial.STORM_CANNON: "Andanada de artillería en área.",
+	ChassisData.VehicleSpecial.METEOR_STRIKE: "Embestida ígnea invulnerable hacia la mira.",
+}
+
+## [título, descripción] de todas las habilidades del chasis.
+static func ability_rows(c: ChassisData) -> Array:
+	var out: Array = []
+	if c.melee != null:
+		out.append(["ESPECIAL · " + c.melee.special_name.to_upper(), String(SPECIAL_DESC.get(c.melee.special, ""))])
+	if c.can_transform and c.vehicle != ChassisData.Vehicle.NONE:
+		var v: String = String(VEHICLE_DESC.get(c.vehicle_special, ""))
+		out.append(["%s · %s" % [c.vehicle_name, c.vehicle_special_name.to_upper()], "Forma vehículo (transformar). " + v])
+	if c.guardian_mode:
+		out.append([c.guardian_name, "Tercera forma: vuela bajo y conserva espada y armas."])
+	if c.fusion_blade:
+		out.append(["FUSIÓN ÍGNEA", "Transformar enciende la hoja: más daño, ruptura y alcance, pero sube la Temperatura."])
+	if c.dual_primary:
+		out.append(["MINIGUNS DOBLES", "La ráfaga alterna ambos brazos con poco calor por disparo."])
+	return out
+
+# =====================================================================
+# Visor 3D (SubViewport propio, sin luces)
+# =====================================================================
+func _make_viewer() -> void:
+	_destroy_viewer()
+	_view_container = SubViewportContainer.new()
+	_view_container.stretch = true
+	# Celular: el visor a media resolución (solo el visor; HUD y textos intactos).
+	_view_container.stretch_shrink = 2 if _mobile_profile() else 1
+	_view_container.mouse_filter = Control.MOUSE_FILTER_STOP
+	_view_container.gui_input.connect(_on_view_input)
+	_root.add_child(_view_container)
+	_root.move_child(_view_container, _view_frame.get_index() + 1)
+	_viewport = SubViewport.new()
+	_viewport.own_world_3d = true
+	_viewport.transparent_bg = false
+	_viewport.msaa_3d = Viewport.MSAA_DISABLED if _mobile_profile() else Viewport.MSAA_2X
+	_viewport.render_target_update_mode = SubViewport.UPDATE_WHEN_VISIBLE
+	_view_container.add_child(_viewport)
+	var env := WorldEnvironment.new()
+	var e := Environment.new()
+	e.background_mode = Environment.BG_COLOR
+	e.background_color = Color(0.03, 0.07, 0.1)
+	e.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
+	e.ambient_light_color = Color(0.78, 0.82, 0.9)
+	e.ambient_light_energy = 1.25
+	e.tonemap_mode = Environment.TONE_MAPPER_FILMIC
+	e.glow_enabled = not _mobile_profile()
+	e.glow_intensity = 0.6
+	env.environment = e
+	_viewport.add_child(env)
+	# Plataforma con anillo emisivo (sin luz)
+	var plat := MeshInstance3D.new()
+	var cyl := CylinderMesh.new()
+	cyl.top_radius = 6.5
+	cyl.bottom_radius = 7.0
+	cyl.height = 0.5
+	plat.mesh = cyl
+	var pm := StandardMaterial3D.new()
+	pm.albedo_color = Color(0.12, 0.15, 0.18)
+	pm.roughness = 0.8
+	plat.material_override = pm
+	plat.position = Vector3(0, -0.25, 0)
+	_viewport.add_child(plat)
+	var ring := MeshInstance3D.new()
+	var tor := TorusMesh.new()
+	tor.inner_radius = 6.3
+	tor.outer_radius = 6.6
+	ring.mesh = tor
+	var rm := StandardMaterial3D.new()
+	rm.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	rm.albedo_color = Color(0.4, 0.85, 1.0)
+	ring.material_override = rm
+	ring.position = Vector3(0, 0.02, 0)
+	_viewport.add_child(ring)
+	_model_pivot = Node3D.new()
+	_viewport.add_child(_model_pivot)
+	_camera = Camera3D.new()
+	_camera.fov = 40.0
+	_viewport.add_child(_camera)
+
+func _destroy_viewer() -> void:
+	if is_instance_valid(_viewport):
+		_viewport.render_target_update_mode = SubViewport.UPDATE_DISABLED
+	if is_instance_valid(_view_container):
+		_view_container.get_parent().remove_child(_view_container)
+		_view_container.free()
+	_view_container = null
+	_viewport = null
+	_model_pivot = null
+	_model = null
+	_camera = null
+
+func _mobile_profile() -> bool:
+	return OS.has_feature("web_android") or OS.has_feature("web_ios") or OS.has_feature("mobile") \
+		or (hud != null and hud.touch_layout_active())
+
+func _show_model(c: ChassisData) -> void:
+	if _model_pivot == null:
+		return
+	if is_instance_valid(_model):
+		_model.free()
+	_model = ChassisBuilder.build_visual(c)
+	_model_pivot.add_child(_model)
+	_apply_form()
+
+func preview_model() -> Node3D:
+	return _model
+
+func _apply_form() -> void:
+	if not is_instance_valid(_model):
+		return
+	var c := selected_chassis()
+	var rf := _model.get_node_or_null("RobotForm") as Node3D
+	var jf := _model.get_node_or_null("JetForm") as Node3D
+	var veh: bool = form == Form.VEHICLE and jf != null
+	if rf != null:
+		rf.visible = not veh
+	if jf != null:
+		jf.visible = veh
+	var third: bool = form == Form.THIRD
+	# Tercera forma: piernas recogidas y, si tiene rotor (M-9), desplegado.
+	for pn: String in ["Hip_L", "Hip_R"]:
+		var p := _model.find_child(pn, true, false) as Node3D
+		if p != null:
+			p.rotation.x = deg_to_rad(55.0) if third else 0.0
+	for pn: String in ["Knee_L", "Knee_R"]:
+		var p := _model.find_child(pn, true, false) as Node3D
+		if p != null:
+			p.rotation.x = deg_to_rad(-90.0) if third else 0.0
+	var rotor := _model.find_child("HeliRotor", true, false) as Node3D
+	var folded := _model.find_child("RotorFolded", true, false) as Node3D
+	if rotor != null:
+		rotor.visible = third
+	if folded != null:
+		folded.visible = not third
+	_model_pivot.position.y = 3.0 if third else 0.0
+	var h: float = c.height if c != null else 8.0
+	var dist: float = h * (2.1 if veh else (2.05 if third else 1.75))
+	var look_y: float = h * (0.25 if veh else 0.55) + _model_pivot.position.y * 0.6
+	_camera.look_at_from_position(Vector3(0.0, look_y + h * 0.18, dist), Vector3(0.0, look_y, 0.0))
+
+func _on_view_input(event: InputEvent) -> void:
+	if event is InputEventMouseButton and (event as InputEventMouseButton).button_index == MOUSE_BUTTON_LEFT:
+		_dragging = (event as InputEventMouseButton).pressed
+		_idle_t = 0.0
+	elif event is InputEventMouseMotion and (_dragging or ((event as InputEventMouseMotion).button_mask & MOUSE_BUTTON_MASK_LEFT) != 0):
+		rotate_preview((event as InputEventMouseMotion).relative.x * 0.01)
+
+func rotate_preview(d: float) -> void:
+	_yaw += d
+	_idle_t = 0.0
+
+func preview_yaw() -> float:
+	return _yaw
+
+# =====================================================================
+# Elegir → pantalla de carga
+# =====================================================================
+func confirm() -> void:
+	if not _open or is_loading():
+		return
+	_pending = selected_chassis()
+	if _pending == null:
+		return
+	_loading_t = 0.0
+	_loading_applied = false
+	_loading.visible = true
+	_loading_label.text = "CARGANDO · %s" % _pending.display_name.to_upper()
+	_loading_bar.value = 0.0
+
+func _process(delta: float) -> void:
+	if not _open:
+		return
+	var dt: float = minf(delta / maxf(Engine.time_scale, 0.001), 0.1)
+	if is_loading():
+		_loading_t += dt
+		_loading_bar.value = clampf(_loading_t / LOAD_TIME, 0.0, 1.0)
+		if not _loading_applied and _loading_t >= LOAD_TIME * 0.35:
+			_loading_applied = true
+			chassis_chosen.emit(_pending)   # el HUD aplica el chasis (con el árbol aún congelado)
+		if _loading_t >= LOAD_TIME:
+			_finish_close()
+		return
+	_idle_t += dt
+	if not _dragging and _idle_t > 1.5:
+		_yaw += dt * 0.45
+	if _model_pivot != null:
+		_model_pivot.rotation.y = _yaw
+		var rotor := _model.find_child("HeliRotor", true, false) as Node3D if is_instance_valid(_model) else null
+		if rotor != null and rotor.visible:
+			rotor.rotate_y(dt * 18.0)
+	_poll_keys()
+
+func _poll_keys() -> void:
+	if Input.is_action_just_pressed(&"ui_down"):
+		_select(selected + 1)
+	elif Input.is_action_just_pressed(&"ui_up"):
+		_select(selected - 1)
+	elif Input.is_action_just_pressed(&"ui_right"):
+		_cycle_form(1)
+	elif Input.is_action_just_pressed(&"ui_left"):
+		_cycle_form(-1)
+	elif Input.is_action_just_pressed(&"ui_accept"):
+		confirm()
+	elif Input.is_action_just_pressed(&"ui_cancel"):
+		close()
+
+func _cycle_form(step: int) -> void:
+	for k: int in 3:
+		var f: int = wrapi(int(form) + step * (k + 1), 0, 3)
+		var c := selected_chassis()
+		if f == Form.ROBOT or (f == Form.VEHICLE and c.can_transform) or (f == Form.THIRD and c.guardian_mode):
+			_set_form(f)
+			return
+
+func _unhandled_key_input(event: InputEvent) -> void:
+	if not _open or is_loading() or not event.is_pressed():
+		return
+	var k := event as InputEventKey
+	if k != null and k.physical_keycode >= KEY_1 and k.physical_keycode <= KEY_9:
+		var i: int = int(k.physical_keycode - KEY_1)
+		if i < chassis_list.size():
+			_select(i)
+			get_viewport().set_input_as_handled()

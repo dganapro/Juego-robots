@@ -104,6 +104,10 @@ func _run() -> void:
 	await _test_m9_forms()
 	await _test_m9_weapons()
 	await _test_m9_berserker()
+	# --- Etapa 4.6: hangar estilo GB4 ---
+	await _test_hangar_layout()
+	await _test_hangar_start_flow()
+	await _test_hangar_between_waves()
 
 	_finish()
 
@@ -132,6 +136,10 @@ func _run_only(group: String) -> void:
 			await _test_m9_forms()
 			await _test_m9_weapons()
 			await _test_m9_berserker()
+		"hangar":
+			await _test_hangar_layout()
+			await _test_hangar_start_flow()
+			await _test_hangar_between_waves()
 
 # ---------------------------------------------------------------------
 func _gfm() -> Node:
@@ -2630,3 +2638,161 @@ func _test_m9_berserker() -> void:
 	_check("M-9 Valkyr: Modo Berserker (×velocidad y daño, escapes y calor), contrapeso al terminar (calor y lentitud) y métricas",
 		on_ok and dmg_ok and hud_ok and cool_ok and recovered and stats_ok,
 		"activo %s · daño %d → %d · HUD %s · contrapeso %s · recupera %s · métricas %s" % [on_ok, int(d_off), int(d_on), hud_ok, cool_ok, recovered, stats_ok])
+
+
+# =====================================================================
+# Etapa 4.6 · Hangar estilo Gundam Breaker 4
+# =====================================================================
+func _hs() -> HangarScreen:
+	return (main.get_node("HUD") as HUD).hangar_screen
+
+## Lista, visor, formas, ficha y botón ELEGIR sin solapes ni fuera de pantalla.
+func _test_hangar_layout() -> void:
+	var hs := _hs()
+	var problems: Array = []
+	for sz: Vector2 in [Vector2(2340, 1080), Vector2(2400, 1080), Vector2(1920, 1440), Vector2(1920, 1080)]:
+		for pr: Array in hs.layout_problems(sz):
+			problems.append([sz, pr])
+	hs._layout()
+	_check("Hangar GB4: lista, visor 3D, formas y ficha sin solapes en 19,5:9, 20:9, tablet y 16:9",
+		problems.is_empty(), "problemas %s" % [problems])
+
+## Al inicio: se abre sin pausar, muestra el modelo 3D de cada mecha y sus formas,
+## la ficha con peso/EN con tus piezas y habilidades; ELEGIR → carga → chasis
+## aplicado, visor destruido y la horda empieza.
+func _test_hangar_start_flow() -> void:
+	await _reset_gv3()
+	var hud := main.get_node("HUD") as HUD
+	var d := main.get_node("WaveDirector") as WaveDirector
+	var hs := _hs()
+	if hud.is_picker_open():
+		hud._close_picker()
+	d.phase = WaveDirector.Phase.IDLE
+	var first_done: bool = hud._first_hangar_done
+	hud._first_hangar_done = false
+	hud.open_hangar_screen()
+	await _frames(3)
+	var open_ok: bool = hs.is_open() and hs.viewer_alive() and not get_tree().paused and hs._rows.size() == hud._chassis_list.size() \
+		and hud.is_picker_open() and not hs.can_cancel
+	# Teclado / mando: ui_down cambia de mecha.
+	var sel0: int = hs.selected
+	Input.action_press(&"ui_down")
+	await _frames(2)
+	Input.action_release(&"ui_down")
+	await _frames(1)
+	var nav_ok: bool = hs.selected == wrapi(sel0 + 1, 0, hs.chassis_list.size())
+	# Modelo y formas.
+	var ki: int = hs.chassis_list.find(_chassis_in(hs, &"kage_pyro"))
+	hs._select(ki)
+	await _frames(2)
+	var kage_model: bool = is_instance_valid(hs.preview_model()) and hs.preview_model().find_child("Saya", true, false) != null
+	hs._set_form(HangarScreen.Form.VEHICLE)   # el Kage no tiene vehículo → sigue en robot
+	var no_vehicle_ok: bool = hs.current_form() == HangarScreen.Form.ROBOT
+	var mi: int = hs.chassis_list.find(_chassis_in(hs, &"m9_valkyr"))
+	hs._select(mi)
+	hs._set_form(HangarScreen.Form.THIRD)
+	await _frames(2)
+	var rotor := hs.preview_model().find_child("HeliRotor", true, false) as Node3D
+	var heli_ok: bool = hs.current_form() == HangarScreen.Form.THIRD and rotor != null and rotor.visible
+	hs._set_form(HangarScreen.Form.VEHICLE)
+	await _frames(1)
+	var jf := hs.preview_model().get_node_or_null("JetForm") as Node3D
+	var jeep_ok: bool = jf != null and jf.visible
+	# Girar arrastrando.
+	var y0: float = hs.preview_yaw()
+	hs._on_view_input(_mouse_button(true))
+	hs._on_view_input(_mouse_motion(Vector2(120, 0)))
+	hs._on_view_input(_mouse_button(false))
+	var rot_ok: bool = absf(hs.preview_yaw() - y0) > 1.0
+	# Ficha: peso con TUS piezas (LoadModel) y habilidades.
+	var c: ChassisData = hs.selected_chassis()
+	var st: Dictionary = hs.load_state_for(c)
+	var expect: Dictionary = LoadModel.compute(c, (gv3.get_node("Build") as BuildManager).equipped.values())
+	var text: String = ""
+	for n: Node in hs._info_box.get_children():
+		if n is Label:
+			text += (n as Label).text + "\n"
+	var info_ok: bool = is_equal_approx(float(st.mass), float(expect.mass)) and text.contains("Con tus piezas") \
+		and text.contains("MODO BERSERKER") and text.contains("HELICÓPTERO") and text.contains("Miniguns")
+	# PAUSA no se abre encima del hangar.
+	var pm := main.get_node("PauseMenu") as PauseMenu
+	await _tap(IN.PAUSE)
+	await _frames(2)
+	var no_pause: bool = not pm.is_open()
+	# ELEGIR → pantalla de carga → chasis aplicado, visor liberado, horda en marcha.
+	hs.confirm()
+	await _frames(2)
+	var loading_ok: bool = hs.is_loading() and hs._loading.visible and hs._loading_label.text.contains("M-9 VALKYR")
+	await _seconds(HangarScreen.LOAD_TIME + 0.3)
+	var applied: bool = gv3.chassis.id == &"m9_valkyr" and not hs.is_open() and not hs.viewer_alive() \
+		and hs.find_children("*", "SubViewport", true, false).is_empty() and d.is_running()
+	d.phase = WaveDirector.Phase.IDLE
+	hud._first_hangar_done = first_done or true
+	gv3.apply_chassis(_chassis("gv3"))
+	await _frames(3)
+	_check("Hangar GB4 (inicio): modelo 3D y formas (jeep/helicóptero), giro, ficha con peso de tus piezas y habilidades, carga y visor liberado",
+		open_ok and nav_ok and kage_model and no_vehicle_ok and heli_ok and jeep_ok and rot_ok and info_ok and no_pause and loading_ok and applied,
+		"abre %s · mando %s · modelo %s · sin vehículo %s · heli %s · jeep %s · giro %s · ficha %s · sin pausa encima %s · carga %s · aplicado/liberado %s" % [open_ok, nav_ok, kage_model, no_vehicle_ok, heli_ok, jeep_ok, rot_ok, info_ok, no_pause, loading_ok, applied])
+
+func _chassis_in(hs: HangarScreen, id: StringName) -> ChassisData:
+	for c: ChassisData in hs.chassis_list:
+		if c.id == id:
+			return c
+	return null
+
+func _mouse_button(pressed: bool) -> InputEventMouseButton:
+	var e := InputEventMouseButton.new()
+	e.button_index = MOUSE_BUTTON_LEFT
+	e.pressed = pressed
+	return e
+
+func _mouse_motion(rel: Vector2) -> InputEventMouseMotion:
+	var e := InputEventMouseMotion.new()
+	e.relative = rel
+	e.button_mask = MOUSE_BUTTON_MASK_LEFT
+	return e
+
+## Entre oleadas: pausa el árbol (temporizador de la oleada y métricas congelados),
+## se puede volver sin elegir, y al elegir se conservan las piezas y se reanuda.
+func _test_hangar_between_waves() -> void:
+	await _reset_gv3()
+	var hud := main.get_node("HUD") as HUD
+	var d := main.get_node("WaveDirector") as WaveDirector
+	var hs := _hs()
+	var stats := main.find_child("MatchStats", true, false) as MatchStats
+	if hud.is_picker_open():
+		hud._close_picker()
+	hud._first_hangar_done = true
+	d.start()
+	await _frames(5)
+	var t0: float = d.time_left()
+	var play0: float = stats.play_time
+	var build := gv3.get_node("Build") as BuildManager
+	_clear_build(build)
+	build.equip(load("res://data/parts/head_commander.tres") as PartData)
+	var parts0: int = build.equipped.size()
+	hud.open_hangar_screen()
+	await _frames(30)
+	var paused_ok: bool = hs.is_open() and get_tree().paused and hs.can_cancel and is_equal_approx(d.time_left(), t0) \
+		and is_equal_approx(stats.play_time, play0)
+	# Volver sin elegir.
+	hs.close()
+	await _frames(3)
+	var back_ok: bool = not hs.is_open() and not get_tree().paused and not hs.viewer_alive() and gv3.chassis.id == &"gv3" and d.is_running()
+	# Elegir otro: se aplica, se conservan piezas y se reanuda.
+	hud.open_hangar_screen()
+	await _frames(3)
+	hs._select(hs.chassis_list.find(_chassis_in(hs, &"kage_pyro")))
+	hs.confirm()
+	for i: int in 600:
+		await get_tree().process_frame
+		if not hs.is_open():
+			break
+	var chosen_ok: bool = gv3.chassis.id == &"kage_pyro" and not get_tree().paused and build.equipped.size() == parts0 and d.is_running()
+	d.phase = WaveDirector.Phase.IDLE
+	_clear_build(build)
+	gv3.apply_chassis(_chassis("gv3"))
+	await _frames(3)
+	_check("Hangar GB4 (entre oleadas): pausa con temporizador y métricas congelados, volver sin elegir, elegir conserva piezas y reanuda",
+		paused_ok and back_ok and chosen_ok,
+		"pausa/congelado %s (temporizador %.2f s) · volver %s · elegir %s (chasis %s, piezas %d→%d, pausa %s)" % [paused_ok, t0, back_ok, chosen_ok, gv3.chassis.id, parts0, build.equipped.size(), get_tree().paused])

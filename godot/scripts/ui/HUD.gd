@@ -112,6 +112,9 @@ var _picker_mode: String = ""      # "", "hangar", "upgrade"
 var _picker_items: Array = []
 var _chassis_list: Array[ChassisData] = []
 var _first_hangar_done: bool = false
+## Etapa 4.6: hangar estilo GB4 (modelo 3D, ficha y carga).
+var hangar_screen: HangarScreen
+var _touch_layout_on: bool = false
 
 func _ready() -> void:
 	layer = 10
@@ -125,6 +128,12 @@ func _ready() -> void:
 				_chassis_list.append(c)
 	_chassis_list.sort_custom(func(a: ChassisData, b: ChassisData) -> bool: return int(a.style) < int(b.style))
 	_build()
+	hangar_screen = HangarScreen.new()
+	hangar_screen.name = "HangarScreen"
+	hangar_screen.hud = self
+	add_child(hangar_screen)
+	hangar_screen.chassis_chosen.connect(_on_hangar_chosen)
+	hangar_screen.closed.connect(_on_hangar_closed)
 	Input.joy_connection_changed.connect(_on_joy_connection)
 	_bind.call_deferred()
 
@@ -505,11 +514,13 @@ func _bind() -> void:
 		director.wave_started.connect(func(w: int) -> void:
 			_show_banner("OLEADA %d" % w, C_DANGER)
 			if _picker_mode == "upgrade":
-				_close_picker())
+				_close_picker()
+			if hangar_screen.is_open() and not get_tree().paused:
+				hangar_screen.close(true))
 		director.wave_cleared.connect(func(w: int) -> void: _show_banner("OLEADA %d SUPERADA" % w, C_OK))
 		director.upgrade_offered.connect(_on_upgrade_offered)
 		if not director.is_running():
-			_open_hangar()
+			open_hangar_screen()
 	_on_health_changed(mecha.health, mecha.max_health)
 	_refresh_mode()
 
@@ -846,12 +857,44 @@ func _clear_cards() -> void:
 		_picker_cards.remove_child(c)
 		c.queue_free()
 
+# =====================================================================
+# Hangar estilo GB4 (Etapa 4.6)
+# =====================================================================
+## Al inicio (sin pausa, hay que elegir) y entre oleadas (pausa el árbol: el
+## temporizador de la oleada, las métricas y los pools quedan congelados).
+func open_hangar_screen() -> void:
+	if hangar_screen == null or hangar_screen.is_open() or mecha == null:
+		return
+	if _picker.visible:
+		_close_picker()
+	var between_waves: bool = director != null and director.is_running()
+	hangar_screen.open(_chassis_list, mecha.chassis, between_waves, _first_hangar_done)
+
+func is_hangar_screen_open() -> bool:
+	return hangar_screen != null and hangar_screen.is_open()
+
+func touch_layout_active() -> bool:
+	return _touch_layout_on
+
+func _on_hangar_chosen(c: ChassisData) -> void:
+	mecha.apply_chassis(c)   # conserva mejoras y piezas (BuildManager recalcula la carga)
+	_first_hangar_done = true
+
+func _on_hangar_closed() -> void:
+	if director != null and not director.is_running() and _first_hangar_done:
+		director.start()
+		_show_banner("PREPARADO · LA HORDA SE ACERCA", C_WARN)
+	elif _first_hangar_done and mecha.chassis != null:
+		_show_banner(mecha.chassis.display_name.to_upper(), C_OK)
+
 func _show_picker() -> void:
 	_picker.visible = true
 	if DisplayServer.get_name() != "headless" and not DisplayServer.is_touchscreen_available():
 		Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 
 func _close_picker() -> void:
+	if is_hangar_screen_open():
+		hangar_screen.close(true)
 	_picker.visible = false
 	_picker_mode = ""
 	if DisplayServer.get_name() != "headless" and not DisplayServer.is_touchscreen_available():
@@ -877,6 +920,7 @@ func _pick(i: int) -> void:
 ## En celular: el panel de armas sube bajo el panel de horda (abajo a la derecha
 ## están los botones táctiles) y se oculta la ayuda de teclado.
 func set_touch_layout(on: bool) -> void:
+	_touch_layout_on = on
 	if _arms_panel == null:
 		return
 	_arms_panel.anchor_top = 0.0 if on else 1.0
@@ -904,7 +948,7 @@ func pick(i: int) -> void:
 	_pick(i)
 
 func is_picker_open() -> bool:
-	return _picker.visible
+	return _picker.visible or is_hangar_screen_open()
 
 func picker_mode() -> String:
 	return _picker_mode
@@ -1084,9 +1128,9 @@ func _poll_picker_input() -> void:
 				return
 		if _picker_mode == "upgrade" and director != null:
 			_picker_timer.text = "1-3 o clic · la siguiente oleada empieza en %d s" % int(ceil(director.time_left()))
-	elif mecha.input.just_pressed(InputSetup.HANGAR) and director != null \
+	elif mecha.input.just_pressed(InputSetup.HANGAR) and director != null and not is_hangar_screen_open() \
 			and (director.phase == WaveDirector.Phase.INTERMISSION or not director.is_running()):
-		_open_hangar()
+		open_hangar_screen()
 
 func _update_horde() -> void:
 	if director == null:
