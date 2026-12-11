@@ -12,3 +12,5 @@ rarity = 1
 stats = {
 "secondary_damage_mult%": 0.35
 }
+mass = 6.0
+en_load = 16.0

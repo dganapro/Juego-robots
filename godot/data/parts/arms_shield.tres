@@ -15,6 +15,8 @@ stats = {
 }
 attachment = 1
 tint = Color(0.85, 0.88, 0.92, 1)
+mass = 9.0
+en_load = 4.0
 model_path = "res://art/models/parts/shield_kite.glb"
 socket = &"Elbow_R"
 model_offset = Vector3(0.75, -0.9, 0)

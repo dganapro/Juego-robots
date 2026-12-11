@@ -231,6 +231,10 @@ static func _build_chassis() -> void:
 	gv.color_accent = Color("ff8a3d")
 	gv.color_glow = Color("7fe3ff")
 	gv.color_flame = Color("ff9a50")
+	# Peso y carga (Etapa 4): armazón, límite total sin penalización y capacidad EN.
+	gv.base_mass = 40.0
+	gv.mass_limit = 78.0
+	gv.en_capacity = 70.0
 	_save(gv, DIR + "chassis/gv3.tres")
 
 	var sr := ChassisData.new()
@@ -265,6 +269,10 @@ static func _build_chassis() -> void:
 	sr.color_glow = Color("5fe8ff")
 	sr.color_flame = Color("5fe8ff")
 	sr.wear = 0.25
+	# Peso y carga (Etapa 4): armazón, límite total sin penalización y capacidad EN.
+	sr.base_mass = 30.0
+	sr.mass_limit = 64.0
+	sr.en_capacity = 80.0
 	_save(sr, DIR + "chassis/sr5.tres")
 
 	var tv := ChassisData.new()
@@ -300,6 +308,10 @@ static func _build_chassis() -> void:
 	tv.color_flame = Color("ffa94a")
 	tv.wear = 0.5
 	tv.grime = 0.45
+	# Peso y carga (Etapa 4): armazón, límite total sin penalización y capacidad EN.
+	tv.base_mass = 62.0
+	tv.mass_limit = 104.0
+	tv.en_capacity = 70.0
 	_save(tv, DIR + "chassis/titan_v.tres")
 
 	# TITÁN-01: TITAN01_CONFIG.stats (maxHp 1200, armor 0.25, mass 40, turnRate 10)
@@ -337,6 +349,10 @@ static func _build_chassis() -> void:
 	t1.color_flame = Color("7ff4ff")
 	t1.wear = 0.6
 	t1.grime = 0.55
+	# Peso y carga (Etapa 4): armazón, límite total sin penalización y capacidad EN.
+	t1.base_mass = 85.0
+	t1.mass_limit = 132.0
+	t1.en_capacity = 75.0
 	_save(t1, DIR + "chassis/titan01.tres")
 
 	var ic := ChassisData.new()
@@ -373,6 +389,10 @@ static func _build_chassis() -> void:
 	ic.color_flame = Color("ffb04a")
 	ic.wear = 0.35
 	ic.grime = 0.2
+	# Peso y carga (Etapa 4): armazón, límite total sin penalización y capacidad EN.
+	ic.base_mass = 38.0
+	ic.mass_limit = 74.0
+	ic.en_capacity = 65.0
 	_save(ic, DIR + "chassis/ignis01.tres")
 
 # =====================================================================
@@ -535,6 +555,17 @@ static func _part(id: StringName, n: String, desc: String, slot: PartData.Slot, 
 	p.weight = weight
 	_save(p, DIR + "parts/%s.tres" % id)
 
+## Asigna peso, carga EN y capacidad extra a una pieza ya guardada (Etapa 4).
+static func _part_load(id: StringName, mass: float, en_load: float, cap_bonus: float = 0.0) -> void:
+	var file: String = DIR + "parts/%s.tres" % id
+	var p := load(file) as PartData
+	p.mass = mass
+	p.en_load = en_load
+	p.en_capacity_bonus = cap_bonus
+	if cap_bonus > 0.0 and not p.description.contains("EN"):
+		p.description += ", +%d capacidad EN" % int(cap_bonus)
+	_save(p, file)
+
 ## Asigna un modelo .glb a una pieza ya guardada (si falta el .glb, queda procedural).
 static func _part_model(id: StringName, path: String, socket: StringName, offset: Vector3, mirror: bool = false) -> void:
 	var file: String = DIR + "parts/%s.tres" % id
@@ -583,3 +614,17 @@ static func _build_parts() -> void:
 	_part(&"ranged_cooler", "Cañón refrigerado", "−35 % calor de la ráfaga, +10 % cadencia", S.RANGED, R.COMMON,
 		{"heat_mult%": -0.35, "primary_rate_mult%": 0.1})
 	_part(&"ranged_rail", "Cañón de riel", "+35 % daño del cañón", S.RANGED, R.RARE, {"secondary_damage_mult%": 0.35})
+	# Peso (t), carga EN y capacidad extra. Lo común es ligero; raro y épico rinden
+	# más pero pesan/consumen más: un armado lleno de épicas roza el 110 % (decisión).
+	var loads: Dictionary = {
+		&"head_scout": [3.0, 6.0], &"head_commander": [6.0, 14.0],
+		&"torso_reinforced": [8.0, 4.0], &"torso_reactor": [7.0, 4.0, 22.0],
+		&"arms_power": [5.0, 6.0], &"arms_shield": [9.0, 4.0],
+		&"legs_sprint": [4.0, 8.0], &"legs_glide": [5.0, 10.0],
+		&"pack_thruster": [5.0, 12.0], &"pack_missiles": [8.0, 14.0], &"pack_wings": [7.0, 18.0],
+		&"melee_vibro": [3.0, 10.0], &"melee_long": [4.0, 3.0],
+		&"ranged_cooler": [4.0, 6.0], &"ranged_rail": [6.0, 16.0],
+	}
+	for id: StringName in loads:
+		var v: Array = loads[id]
+		_part_load(id, v[0], v[1], v[2] if v.size() > 2 else 0.0)

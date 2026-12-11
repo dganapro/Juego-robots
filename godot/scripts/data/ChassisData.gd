@@ -21,6 +21,14 @@ enum VehicleSpecial { NONE, RAIL_CANNON, LIGHTNING_DASH, DRIFT_SPIN, STORM_CANNO
 @export var radius: float = 2.0
 ## Masa relativa (1 = GV-3). Reduce aceleración, giro y empuje recibido.
 @export var mass: float = 1.0
+@export_group("Peso y carga (Etapa 4)")
+## Masa del armazón sin piezas (t).
+@export var base_mass: float = 40.0
+## Peso total (armazón + piezas) sin penalización (t).
+@export var mass_limit: float = 78.0
+## Capacidad EN: carga de piezas que el generador soporta sin recargar más lento.
+@export var en_capacity: float = 70.0
+@export_group("")
 
 @export_group("Estadísticas")
 ## Claves = nombres de propiedades de MechaController / WeaponSystem / MeleeSystem

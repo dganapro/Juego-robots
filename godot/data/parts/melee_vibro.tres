@@ -12,3 +12,5 @@ rarity = 1
 stats = {
 "break_mult%": 0.4
 }
+mass = 3.0
+en_load = 10.0

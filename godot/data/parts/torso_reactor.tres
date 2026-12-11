@@ -6,7 +6,7 @@
 script = ExtResource("1_dsyug")
 id = &"torso_reactor"
 display_name = "Reactor de alto rendimiento"
-description = "+20 % energía y recarga, +5 % reducción de daño"
+description = "+20 % energía y recarga, +5 % reducción de daño, +22 capacidad EN"
 slot = 1
 rarity = 1
 stats = {
@@ -16,3 +16,6 @@ stats = {
 }
 attachment = 6
 tint = Color(0.3, 0.45, 0.8, 1)
+mass = 7.0
+en_load = 4.0
+en_capacity_bonus = 22.0

@@ -97,138 +97,138 @@ billboard_keep_scale = true
 [sub_resource type="QuadMesh" id="QuadMesh_4mfen"]
 size = Vector2(4, 0.12)
 
-[node name="DummyEnemy" type="CharacterBody3D" unique_id=1745357557]
+[node name="DummyEnemy" type="CharacterBody3D" unique_id=1641210870]
 collision_layer = 4
 collision_mask = 7
 script = ExtResource("1_0r6gd")
 
-[node name="CollisionShape3D" type="CollisionShape3D" parent="." unique_id=1578919989]
+[node name="CollisionShape3D" type="CollisionShape3D" parent="." unique_id=1655752677]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 3.8, 0)
 shape = SubResource("CapsuleShape3D_hcvs8")
 
-[node name="Visual" type="Node3D" parent="." unique_id=1733438086]
+[node name="Visual" type="Node3D" parent="." unique_id=676214700]
 
-[node name="Armor_Leg_L" type="MeshInstance3D" parent="Visual" unique_id=1968705071]
+[node name="Armor_Leg_L" type="MeshInstance3D" parent="Visual" unique_id=888004029]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -0.95, 1.7, 0)
 material_override = ExtResource("2_e040u")
 mesh = SubResource("BoxMesh_xifui")
 
-[node name="Foot_L" type="MeshInstance3D" parent="Visual" unique_id=1349478911]
+[node name="Foot_L" type="MeshInstance3D" parent="Visual" unique_id=1761270418]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -0.95, 0.2, -0.3)
 material_override = ExtResource("3_uqxbp")
 mesh = SubResource("BoxMesh_xfnd1")
 
-[node name="Armor_Leg_R" type="MeshInstance3D" parent="Visual" unique_id=1311243328]
+[node name="Armor_Leg_R" type="MeshInstance3D" parent="Visual" unique_id=1101242408]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0.95, 1.7, 0)
 material_override = ExtResource("2_e040u")
 mesh = SubResource("BoxMesh_ftg8x")
 
-[node name="Foot_R" type="MeshInstance3D" parent="Visual" unique_id=443051310]
+[node name="Foot_R" type="MeshInstance3D" parent="Visual" unique_id=1736381099]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0.95, 0.2, -0.3)
 material_override = ExtResource("3_uqxbp")
 mesh = SubResource("BoxMesh_xy23v")
 
-[node name="Hips" type="MeshInstance3D" parent="Visual" unique_id=130265388]
+[node name="Hips" type="MeshInstance3D" parent="Visual" unique_id=1749603513]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 3.6, 0)
 material_override = ExtResource("3_uqxbp")
 mesh = SubResource("BoxMesh_7ragx")
 
-[node name="Torso" type="Node3D" parent="Visual" unique_id=935614943]
+[node name="Torso" type="Node3D" parent="Visual" unique_id=1717170430]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 4.2, 0)
 
-[node name="Armor_Chest" type="MeshInstance3D" parent="Visual/Torso" unique_id=643602818]
+[node name="Armor_Chest" type="MeshInstance3D" parent="Visual/Torso" unique_id=208051238]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 1, 0)
 material_override = ExtResource("2_e040u")
 mesh = SubResource("BoxMesh_rfdr5")
 
-[node name="Core" type="MeshInstance3D" parent="Visual/Torso" unique_id=1685061048]
+[node name="Core" type="MeshInstance3D" parent="Visual/Torso" unique_id=1283850418]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 1, -1.15)
 material_override = ExtResource("3_uqxbp")
 mesh = SubResource("BoxMesh_45wnx")
 
-[node name="Armor_Shoulder_L" type="MeshInstance3D" parent="Visual/Torso" unique_id=792404032]
+[node name="Armor_Shoulder_L" type="MeshInstance3D" parent="Visual/Torso" unique_id=1301979866]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -2.1, 1.7, 0)
 material_override = ExtResource("2_e040u")
 mesh = SubResource("BoxMesh_enaeh")
 
-[node name="Armor_Shoulder_R" type="MeshInstance3D" parent="Visual/Torso" unique_id=213683142]
+[node name="Armor_Shoulder_R" type="MeshInstance3D" parent="Visual/Torso" unique_id=1514329374]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 2.1, 1.7, 0)
 material_override = ExtResource("2_e040u")
 mesh = SubResource("BoxMesh_a4no5")
 
-[node name="Arm_L" type="MeshInstance3D" parent="Visual/Torso" unique_id=1085764745]
+[node name="Arm_L" type="MeshInstance3D" parent="Visual/Torso" unique_id=1040333331]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -2.1, 0.2, 0)
 material_override = ExtResource("3_uqxbp")
 mesh = SubResource("BoxMesh_f5mwt")
 
-[node name="Arm_R" type="MeshInstance3D" parent="Visual/Torso" unique_id=1547304407]
+[node name="Arm_R" type="MeshInstance3D" parent="Visual/Torso" unique_id=1542114856]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 2.1, 0.2, 0)
 material_override = ExtResource("3_uqxbp")
 mesh = SubResource("BoxMesh_jmoxx")
 
-[node name="Head" type="MeshInstance3D" parent="Visual/Torso" unique_id=1978361634]
+[node name="Head" type="MeshInstance3D" parent="Visual/Torso" unique_id=1448320230]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 2.7, 0)
 material_override = ExtResource("3_uqxbp")
 mesh = SubResource("BoxMesh_hlxwe")
 
-[node name="Eye" type="MeshInstance3D" parent="Visual/Torso" unique_id=2087294309]
+[node name="Eye" type="MeshInstance3D" parent="Visual/Torso" unique_id=231234064]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 2.75, -0.62)
 material_override = ExtResource("4_j080c")
 mesh = SubResource("BoxMesh_ow1b0")
 
-[node name="Cannon" type="Node3D" parent="Visual/Torso" unique_id=929768590]
+[node name="Cannon" type="Node3D" parent="Visual/Torso" unique_id=923137397]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 1.6, 2.6, 0)
 
-[node name="Armor_CannonBody" type="MeshInstance3D" parent="Visual/Torso/Cannon" unique_id=2007434587]
+[node name="Armor_CannonBody" type="MeshInstance3D" parent="Visual/Torso/Cannon" unique_id=1559357615]
 transform = Transform3D(1, 0, 0, 0, -4.371139e-08, -1, 0, 1, -4.371139e-08, 0, 0, 0.2)
 material_override = ExtResource("2_e040u")
 mesh = SubResource("CylinderMesh_ac2ox")
 
-[node name="Barrel" type="MeshInstance3D" parent="Visual/Torso/Cannon" unique_id=1043231387]
+[node name="Barrel" type="MeshInstance3D" parent="Visual/Torso/Cannon" unique_id=823861079]
 transform = Transform3D(1, 0, 0, 0, -4.371139e-08, -1, 0, 1, -4.371139e-08, 0, 0, -1.2)
 material_override = ExtResource("3_uqxbp")
 mesh = SubResource("CylinderMesh_ijgg2")
 
-[node name="Muzzle" type="Marker3D" parent="Visual/Torso/Cannon" unique_id=1368080880]
+[node name="Muzzle" type="Marker3D" parent="Visual/Torso/Cannon" unique_id=982355923]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, -2.6)
 gizmo_extents = 1.0
 
-[node name="HealthBar" type="Node3D" parent="." unique_id=1918756507]
+[node name="HealthBar" type="Node3D" parent="." unique_id=2099508022]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 9.4, 0)
 
-[node name="Back" type="MeshInstance3D" parent="HealthBar" unique_id=1408152865]
+[node name="Back" type="MeshInstance3D" parent="HealthBar" unique_id=642242408]
 material_override = SubResource("StandardMaterial3D_5nh8u")
 cast_shadow = 0
 mesh = SubResource("QuadMesh_lje2f")
 
-[node name="Fill" type="MeshInstance3D" parent="HealthBar" unique_id=179920856]
+[node name="Fill" type="MeshInstance3D" parent="HealthBar" unique_id=638149637]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.08, 0)
 material_override = SubResource("StandardMaterial3D_hd4wg")
 cast_shadow = 0
 mesh = SubResource("QuadMesh_3q2lu")
 
-[node name="PoiseFill" type="MeshInstance3D" parent="HealthBar" unique_id=296871180]
+[node name="PoiseFill" type="MeshInstance3D" parent="HealthBar" unique_id=948784893]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, -0.18, 0)
 material_override = SubResource("StandardMaterial3D_okaxs")
 cast_shadow = 0
 mesh = SubResource("QuadMesh_4mfen")
 
-[node name="Audio" type="Node3D" parent="." unique_id=145610383]
+[node name="Audio" type="Node3D" parent="." unique_id=2022287120]
 
-[node name="SFX_Hit" type="AudioStreamPlayer3D" parent="Audio" unique_id=1593645504]
+[node name="SFX_Hit" type="AudioStreamPlayer3D" parent="Audio" unique_id=1235717528]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 4, 0)
 stream = ExtResource("5_qlnin")
 unit_size = 14.0
 max_distance = 260.0
 max_polyphony = 4
 
-[node name="SFX_Shot" type="AudioStreamPlayer3D" parent="Audio" unique_id=1840204824]
+[node name="SFX_Shot" type="AudioStreamPlayer3D" parent="Audio" unique_id=1261143032]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 6.5, -1)
 stream = ExtResource("6_5iu6a")
 unit_size = 14.0
 max_distance = 260.0
 
-[node name="SFX_Explosion" type="AudioStreamPlayer3D" parent="Audio" unique_id=369509749]
+[node name="SFX_Explosion" type="AudioStreamPlayer3D" parent="Audio" unique_id=213075762]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 4, 0)
 stream = ExtResource("7_scnva")
 unit_size = 14.0

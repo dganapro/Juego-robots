@@ -12,3 +12,4 @@ stats = {
 "melee_damage_mult%": 0.08,
 "melee_reach_mult%": 0.15
 }
+en_load = 3.0

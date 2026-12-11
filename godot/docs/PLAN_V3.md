@@ -364,3 +364,56 @@ Sin cambios en firmas, capas, `EnemyRegistry`, pools existentes ni en el límite
 4. Calienta el mecha con boost, ráfaga, cañón y salva. Al llegar al 75 % aparece «PURGA X» sobre la mira; pulsa X junto a zombis para purgar. A 100 queda «SOBRECALENTADO» y las armas no disparan.
 5. En caza o moto a toda velocidad: el vehículo se inclina en las curvas y deja estela. Shift a alta velocidad hace la embestida, que lanza zombis.
 6. Pruebas: `res://tests/TestRunner.tscn` (F6) debe terminar con «Fallos: 0 de 47».
+
+## Etapa 4 — Peso y carga del armado
+
+Inspirado en AC6, con nombres propios. Sin cambios en firmas, capas, señales existentes ni pools. Solo se agregan campos, señales y un script.
+
+### Fórmula (`scripts/build/LoadModel.gd`, sin estado)
+| Concepto | Cálculo |
+|---|---|
+| Masa | `chasis.base_mass + Σ pieza.mass` |
+| Penalización de peso `pen` | `clamp((masa / chasis.mass_limit − 1) / 0,5, 0, 1)`: 0 bajo el límite, 1 al 150 % |
+| Penalización EN `pen_en` | `clamp((Σ pieza.en_load / (chasis.en_capacity + Σ en_capacity_bonus) − 1) / 0,5, 0, 1)` |
+| Velocidad (marcha, vuelo, vehículo) | −35 % · pen. Suelo garantizado: 60 % de la base aunque se combinen otros malus |
+| Quick Boost | distancia −30 % · pen; coste +60 % · pen |
+| Giro (robot y vehículo) | −40 % · pen. Aceleración en tierra −30 % · pen (más inercia) |
+| Recarga de energía | −50 % · pen_en |
+| Botín automático | Si la pieza dejaría el armado por encima del **110 %** de peso o EN, se recicla en Burst con el aviso «RECICLADA POR PESO/CARGA EN». Se equipa igual si alivia la carga actual |
+
+### Valores
+| Chasis | Armazón | Límite | Capacidad EN |
+|---|---|---|---|
+| GV-3 | 40 t | 78 t | 70 |
+| SR-5 | 30 t | 64 t | 80 |
+| TITÁN-V | 62 t | 104 t | 70 |
+| TITÁN-01 | 85 t | 132 t | 75 |
+| IGNIS-01 | 38 t | 74 t | 65 |
+
+- Piezas: de 3 a 9 t y de 3 a 18 de EN. Las comunes son ligeras; las raras y épicas rinden más pero pesan y consumen más.
+- El torso reactor aporta +22 de capacidad EN.
+- En GV-3, un armado lleno de raras y épicas queda cerca del 110 %.
+- `PartData.weight` sigue siendo la **probabilidad de botín**; la masa es `PartData.mass`.
+
+### Archivos
+| Archivo | Cambio |
+|---|---|
+| `scripts/build/LoadModel.gd` (nuevo) | Fórmula, `modifiers()`, `preview()`, regla `auto_equip_allowed()` y `delta_text()` |
+| `scripts/data/PartData.gd`, `scripts/data/ChassisData.gd` | Campos `mass`, `en_load` y `en_capacity_bonus` / `base_mass`, `mass_limit` y `en_capacity` |
+| `tools/DataBuilder.gd` | Valores de las 15 piezas y los 5 chasis (`_part_load`) |
+| `scripts/build/BuildManager.gd` | `load_state()`, `load_preview()`; señales `load_changed` y `part_overload_salvaged`. La penalización entra por `contribute()` con el suelo de velocidad. Cambiar de chasis recalcula modificadores y vuelve a emitir |
+| `scripts/ui/HUD.gd` | Barras PESO y CARGA EN en el panel de vitales, con marca en el 100 %, ámbar sobre 100 % y rojo sobre 130 %, más el aviso «SOBRECARGA». El feed de piezas muestra el Δ («+6 t · EN +16») y el motivo del reciclaje, junto con un rótulo «SOBREPESO» |
+| `scripts/progression/MatchStats.gd` | `peso_medio_t` ponderado por tiempo, `tiempo_sobrecarga_s`, `tiempo_sobrecarga_en_s` y `recicladas_por_peso`; también en el resumen |
+
+**Pruebas:** 47 → 51.
+- «Peso: fórmula exacta…»
+- «Peso aplicado…»
+- «Botín con peso…»
+- «Peso: tope de velocidad…»
+
+### Cómo probar en `Main.tscn` (F6)
+1. Recoge piezas: el panel de vitales muestra PESO y CARGA EN, y cada pieza nueva muestra su «+X t · EN +Y».
+2. Con un armado pesado, compara la velocidad y el boost frente a un armado vacío. Pausa → Estadísticas muestra el peso medio y el tiempo en sobrecarga.
+3. Cambia a SR-5 con las mismas piezas: el límite baja a 64 t y la penalización sube al instante.
+4. Una pieza que te pasaría del 110 % aparece como «RECICLADA POR PESO» y suma Burst.
+5. Pruebas: `res://tests/TestRunner.tscn` (F6) debe terminar con «Fallos: 0 de 51».

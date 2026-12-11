@@ -21,7 +21,7 @@ const DIR: String = "user://stats/"
 const LAST_FILE: String = "ultima_partida.json"
 const HISTORY_FILE: String = "historial.json"
 const HISTORY_MAX: int = 30
-const VERSION: String = "3.4-etapa1"
+const VERSION: String = "3.4-etapa4"
 
 ## Carpeta de salida (las pruebas usan otra).
 var out_dir: String = DIR
@@ -49,6 +49,12 @@ var parts_salvaged: int = 0
 var time_by_chassis: Dictionary = {}  # id → s
 var time_by_form: Dictionary = {"robot": 0.0, "vehiculo": 0.0, "guardian": 0.0}
 var finished_reason: String = ""
+# Etapa 4 · peso y carga
+var mass_time: float = 0.0          # Σ masa·dt (para la media ponderada)
+var overload_time: float = 0.0      # s con peso > 100 %
+var en_overload_time: float = 0.0   # s con carga EN > 100 %
+var overload_salvaged: int = 0      # piezas recicladas por superar el 110 %
+var load_state: Dictionary = {}     # último estado recibido (load_changed)
 
 var _wave_open: Dictionary = {}
 var _last_state: StringName = &""
@@ -83,6 +89,9 @@ func _bind() -> void:
 					parts_salvaged += 1
 				else:
 					parts_equipped += 1)
+			build.load_changed.connect(func(st: Dictionary) -> void: load_state = st)
+			build.part_overload_salvaged.connect(func(_p: PartData, _a: Dictionary) -> void: overload_salvaged += 1)
+			load_state = build.load_state()
 	if director != null:
 		director.wave_started.connect(_on_wave_started)
 		director.wave_cleared.connect(_on_wave_cleared)
@@ -114,6 +123,10 @@ func reset() -> void:
 	time_by_chassis.clear()
 	time_by_form = {"robot": 0.0, "vehiculo": 0.0, "guardian": 0.0}
 	finished_reason = ""
+	mass_time = 0.0
+	overload_time = 0.0
+	en_overload_time = 0.0
+	overload_salvaged = 0
 	_wave_open.clear()
 
 func _process(delta: float) -> void:
@@ -125,6 +138,16 @@ func _process(delta: float) -> void:
 		time_by_chassis[cid] = float(time_by_chassis.get(cid, 0.0)) + delta
 		var form: String = "vehiculo" if mecha.mode == MechaController.Mode.JET else ("guardian" if mecha.mode == MechaController.Mode.GUARDIAN else "robot")
 		time_by_form[form] = float(time_by_form[form]) + delta
+	if not load_state.is_empty():
+		mass_time += float(load_state.mass) * delta
+		if bool(load_state.overloaded):
+			overload_time += delta
+		if bool(load_state.en_overloaded):
+			en_overload_time += delta
+
+## Masa media del armado ponderada por tiempo (t).
+func average_mass() -> float:
+	return mass_time / play_time if play_time > 0.0 else float(load_state.get("mass", 0.0))
 
 # =====================================================================
 # Señales
@@ -222,6 +245,10 @@ func to_dict() -> Dictionary:
 		"piezas_recicladas": parts_salvaged,
 		"tiempo_por_chasis_s": _rounded(time_by_chassis),
 		"tiempo_por_forma_s": _rounded(time_by_form),
+		"peso_medio_t": snappedf(average_mass(), 0.1),
+		"tiempo_sobrecarga_s": snappedf(overload_time, 0.1),
+		"tiempo_sobrecarga_en_s": snappedf(en_overload_time, 0.1),
+		"recicladas_por_peso": overload_salvaged,
 	}
 
 func _rounded(d: Dictionary) -> Dictionary:
@@ -248,6 +275,8 @@ func summary_text() -> String:
 	L.append("Disparos: ráfaga %d · cañón %d · Quick Boost %d · transformaciones %d · Full Burst %d" % [
 		int(shots.rafaga), int(shots.canon), quick_boosts, transforms, full_bursts])
 	L.append("Rupturas %d · mejor cadena ×%d · piezas %d equipadas / %d recicladas" % [breaks, best_chain, parts_equipped, parts_salvaged])
+	L.append("Peso medio %.0f t · sobrecarga %s (EN %s) · recicladas por peso %d" % [
+		average_mass(), _clock(overload_time), _clock(en_overload_time), overload_salvaged])
 	for w: Dictionary in waves:
 		L.append("  Oleada %d: %s · bajas %d · muertes %d · daño recibido %d%s" % [
 			int(w.wave), _clock(float(w.time)), int(w.kills), int(w.deaths), int(w.damage_taken), "" if w.cleared else " (reiniciada)"])

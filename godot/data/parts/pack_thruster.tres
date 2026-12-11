@@ -14,3 +14,5 @@ stats = {
 }
 attachment = 4
 tint = Color(0.35, 0.38, 0.42, 1)
+mass = 5.0
+en_load = 12.0

@@ -75,6 +75,11 @@ func _run() -> void:
 	await _test_heat_purge()
 	await _test_vehicle_trails()
 	await _test_ram_dash()
+	# --- Etapa 4: peso y carga del armado ---
+	await _test_load_formula()
+	await _test_load_applied()
+	await _test_load_auto_salvage()
+	await _test_load_floor_and_stats()
 	await _test_stress()
 	await _test_touch_controls()
 
@@ -1770,3 +1775,157 @@ func _test_ram_dash() -> void:
 	_check("Embestida con estela: Quick Boost en vehículo a alta velocidad barre y daña al frente (lento = boost normal); R intacta",
 		slow_ram == 0 and ready_fast and fast_ram == 1 and hits >= 1 and dmg > 0.0 and ab.kind != ChassisData.VehicleSpecial.NONE,
 		"lento %d · listo %s · embestidas %d · impactos %d · daño %.0f" % [slow_ram, ready_fast, fast_ram, hits, dmg])
+
+# =====================================================================
+# Etapa 4 · Peso y carga del armado
+# =====================================================================
+func _part(id: String) -> PartData:
+	return load("res://data/parts/%s.tres" % id) as PartData
+
+func _clear_build(build: BuildManager) -> void:
+	for p: Node in get_tree().get_nodes_in_group(&"pickups"):
+		p.queue_free()
+	for slot: int in PartData.Slot.size():
+		build.unequip(slot as PartData.Slot)
+
+func _test_load_formula() -> void:
+	var c := ChassisData.new()
+	c.base_mass = 40.0
+	c.mass_limit = 78.0
+	c.en_capacity = 70.0
+	var light := PartData.new()
+	light.mass = 10.0
+	light.en_load = 20.0
+	var under: Dictionary = LoadModel.compute(c, [light])
+	var under_mods: Dictionary = LoadModel.modifiers(under)
+	# 40 + 57,5 = 97,5 t → 125 % → pen 0,5 · EN 105/70 = 150 % → pen_en 1
+	var heavy := PartData.new()
+	heavy.mass = 57.5
+	heavy.en_load = 105.0
+	var over: Dictionary = LoadModel.compute(c, [heavy])
+	var m: Dictionary = LoadModel.modifiers(over)
+	var exact: bool = is_equal_approx(float(over.pen), 0.5) and is_equal_approx(float(m[&"walk_speed"]), -0.175) \
+		and is_equal_approx(float(m[&"boost_energy_cost"]), 0.30) and is_equal_approx(float(m[&"boost_distance"]), -0.15) \
+		and is_equal_approx(float(m[&"turn_speed"]), -0.20) and is_equal_approx(float(m[&"energy_regen"]), -0.5)
+	# Reactor: la capacidad extra absorbe la carga
+	var reactor := PartData.new()
+	reactor.mass = 0.0
+	reactor.en_load = 0.0
+	reactor.en_capacity_bonus = 40.0
+	var with_reactor: Dictionary = LoadModel.compute(c, [heavy, reactor])
+	var extreme := PartData.new()
+	extreme.mass = 500.0
+	var cap_m: Dictionary = LoadModel.modifiers(LoadModel.compute(c, [extreme]))
+	_check("Peso: fórmula exacta (sin penalización bajo el límite; al 125 % velocidad −17,5 %, boost +30 % coste/−15 % distancia, giro −20 %; EN al 150 % recarga −50 %; tope 65 %)",
+		float(under.pen) == 0.0 and under_mods.is_empty() and exact and float(with_reactor.en_ratio) < float(over.en_ratio) \
+			and is_equal_approx(float(cap_m[&"walk_speed"]), -0.35),
+		"bajo %s · al 125 %% %s · reactor EN %.2f→%.2f · extremo %.2f" % [under_mods, m, float(over.en_ratio), float(with_reactor.en_ratio), float(cap_m[&"walk_speed"])])
+
+func _test_load_applied() -> void:
+	await _reset_gv3(Vector3(-80.0, 0.0, 95.0))
+	var build := gv3.get_node("Build") as BuildManager
+	_clear_build(build)
+	await _frames(2)
+	var hud := main.get_node("HUD") as HUD
+	var w0: float = gv3.walk_speed
+	var c0: float = gv3.boost_energy_cost
+	var d0: float = gv3.boost_distance
+	var r0: float = gv3.energy_regen
+	var t0: float = gv3.turn_speed
+	var calm_hud: bool = not hud.is_overload_warning()
+	var states: Array[Dictionary] = []
+	var cb := func(st: Dictionary) -> void: states.append(st)
+	build.load_changed.connect(cb)
+	for id: String in ["head_commander", "torso_reinforced", "arms_shield", "legs_glide", "pack_missiles", "melee_vibro", "ranged_rail"]:
+		build.equip(_part(id))
+	await _frames(2)
+	var st: Dictionary = build.load_state()
+	var m: Dictionary = LoadModel.modifiers(st)
+	var exp_w: float = w0 * (1.0 + float(m.get(&"walk_speed", 0.0)))
+	var exp_c: float = c0 * (1.0 + float(m.get(&"boost_energy_cost", 0.0)))
+	var exp_r: float = r0 * (1.0 + float(m.get(&"energy_regen", 0.0)))
+	var applied: bool = bool(st.overloaded) and absf(gv3.walk_speed - exp_w) < 0.01 and absf(gv3.boost_energy_cost - exp_c) < 0.01 \
+		and gv3.walk_speed < w0 and gv3.boost_energy_cost > c0 and gv3.boost_distance < d0 and gv3.turn_speed < t0 \
+		and (not bool(st.en_overloaded) or absf(gv3.energy_regen - exp_r) < 0.01)
+	var hud_warn: bool = hud.is_overload_warning() and hud._mass_label.text.contains("%d/%d" % [roundi(float(st.mass)), roundi(float(st.mass_limit))])
+	# Cambiar a un chasis más ligero (menos límite) con las mismas piezas → más penalización
+	gv3.apply_chassis(_chassis("sr5"))
+	await _frames(2)
+	var st_sr: Dictionary = build.load_state()
+	var sr_ok: bool = float(st_sr.mass_limit) == _chassis("sr5").mass_limit and float(st_sr.pen) > float(st.pen) \
+		and float(states[states.size() - 1].mass_limit) == float(st_sr.mass_limit) and hud._mass_label.text.contains("/%d" % roundi(float(st_sr.mass_limit)))
+	gv3.apply_chassis(_chassis("gv3"))
+	await _frames(2)
+	_clear_build(build)
+	await _frames(2)
+	build.load_changed.disconnect(cb)
+	var restored: bool = absf(gv3.walk_speed - w0) < 0.001 and absf(gv3.boost_energy_cost - c0) < 0.001 and absf(gv3.boost_distance - d0) < 0.001 \
+		and absf(gv3.energy_regen - r0) < 0.001 and absf(gv3.turn_speed - t0) < 0.001 and not hud.is_overload_warning()
+	_check("Peso aplicado: sobrecarga real baja velocidad/giro/distancia y sube el coste del boost según la fórmula; HUD avisa; cambiar de chasis recalcula; al quitar piezas se restaura todo",
+		calm_hud and applied and hud_warn and sr_ok and restored,
+		"peso %.0f/%.0f t (%.0f %%) · EN %.0f/%.0f · marcha %.1f→%.1f · coste boost %.1f→%.1f · HUD %s · SR-5 pen %.2f→%.2f %s · restaurado %s" % [
+			float(st.mass), float(st.mass_limit), float(st.mass_ratio) * 100.0, float(st.en_load), float(st.en_capacity),
+			w0, gv3.walk_speed if false else exp_w, c0, exp_c, hud_warn, float(st.pen), float(st_sr.pen), sr_ok, restored])
+
+func _test_load_auto_salvage() -> void:
+	await _reset_gv3(Vector3(-80.0, 0.0, 95.0))
+	var build := gv3.get_node("Build") as BuildManager
+	_clear_build(build)
+	gv3.apply_chassis(_chassis("sr5"))
+	await _frames(2)
+	for id: String in ["head_commander", "torso_reinforced", "arms_shield", "pack_missiles", "ranged_rail"]:
+		build.equip(_part(id))
+	var before: Dictionary = build.load_state()
+	var glide := _part("legs_glide")
+	var preview: Dictionary = build.load_preview(glide)
+	var rejected: Array = []
+	var cb := func(p: PartData, after: Dictionary) -> void: rejected.append([p.id, after.mass_ratio])
+	build.part_overload_salvaged.connect(cb)
+	gv3.burst = 0.0
+	var equipped: bool = build.offer(glide)
+	await _frames(2)
+	var hud := main.get_node("HUD") as HUD
+	var feed_title: String = (hud._feed[0].title as Label).text
+	var burst_gain: bool = gv3.burst > 0.0
+	# Una pieza que ALIVIA la carga sí se equipa aunque siga en sobrecarga
+	# (torso reactor: raro y 1 t más liviano que el reforzado común).
+	var reactor := _part("torso_reactor")
+	var relief: bool = build.offer(reactor) and build.part_in(PartData.Slot.TORSO) == reactor
+	build.part_overload_salvaged.disconnect(cb)
+	_clear_build(build)
+	gv3.apply_chassis(_chassis("gv3"))
+	await _frames(2)
+	_check("Botín con peso: una pieza que dejaría el armado > 110 % se recicla en Burst y el HUD explica el motivo; una que alivia la carga sí se equipa",
+		float(preview.mass_ratio) > LoadModel.AUTO_EQUIP_MAX and not equipped and rejected.size() == 1 and burst_gain \
+			and feed_title.begins_with("RECICLADA POR PESO") and build.part_in(PartData.Slot.LEGS) == null and relief,
+		"antes %.0f %% · con planeadores %.0f %% · equipada %s · aviso «%s» · burst %s · alivio %s" % [
+			float(before.mass_ratio) * 100.0, float(preview.mass_ratio) * 100.0, equipped, feed_title, burst_gain, relief])
+
+func _test_load_floor_and_stats() -> void:
+	await _reset_gv3(Vector3(-80.0, 0.0, 95.0))
+	var build := gv3.get_node("Build") as BuildManager
+	_clear_build(build)
+	var st := main.get_node("MatchStats") as MatchStats
+	var ov0: float = st.overload_time
+	# Suelo: con otro malus de −30 % a la marcha y sobrecarga máxima, nunca < 60 %
+	var limit0: float = gv3.chassis.mass_limit
+	gv3.chassis.mass_limit = 30.0
+	build.equip(_part("arms_shield"))
+	var sb := StatBlock.new()
+	sb.set_base({&"walk_speed": 10.0})
+	sb.add_modifier(&"walk_speed", -0.3, true)
+	build.contribute(sb)
+	var floor_ok: bool = sb.value(&"walk_speed") >= 10.0 * LoadModel.MIN_SPEED_FACTOR - 0.001
+	var walk_over: float = gv3.walk_speed
+	var base_walk: float = float(gv3.stats.base.get(&"walk_speed", 17.0))
+	var moving: bool = absf(walk_over - base_walk * (1.0 - LoadModel.SPEED_PEN)) < 0.05 and walk_over >= base_walk * LoadModel.MIN_SPEED_FACTOR
+	await _seconds(0.6)   # en sobrecarga: MatchStats acumula tiempo
+	var ov1: float = st.overload_time
+	gv3.chassis.mass_limit = limit0
+	_clear_build(build)
+	await _frames(2)
+	var d: Dictionary = st.to_dict()
+	var keys_ok: bool = d.has("peso_medio_t") and d.has("tiempo_sobrecarga_s") and d.has("recicladas_por_peso") and float(d.peso_medio_t) > 0.0
+	_check("Peso: tope de velocidad (nunca < 60 % aunque se combinen malus, nunca inmoviliza) y MatchStats registra peso medio y tiempo en sobrecarga",
+		floor_ok and moving and ov1 > ov0 + 0.3 and keys_ok and st.summary_text().contains("Peso medio"),
+		"marcha con malus %.2f/10 · velocidad real %.1f · sobrecarga %.1f→%.1f s · claves %s" % [sb.value(&"walk_speed"), walk_over, ov0, ov1, keys_ok])

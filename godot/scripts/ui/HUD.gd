@@ -68,6 +68,12 @@ var _help_panel: Panel
 var _heat_bar: HudBar
 var _cannon_bar: HudBar
 var _special_bar: HudBar
+# Etapa 4 · peso y carga
+var _mass_label: Label
+var _mass_bar: HudBar
+var _enl_label: Label
+var _enl_bar: HudBar
+var load_state: Dictionary = {}
 # Etapa 3 · salva aérea / purga
 var _salvo_key: Label
 var _salvo_label: Label
@@ -150,7 +156,7 @@ func _build() -> void:
 	_horde_label = _label(horde, "", 15, C_HUD, Vector2(16, 40))
 	_score_label = _label(horde, "", 14, C_HUD_DIM, Vector2(16, 62))
 
-	var vitals := _panel(_root, Vector2(24, -150), Vector2(420, 126), true)
+	var vitals := _panel(_root, Vector2(24, -186), Vector2(420, VITALS_H), true)
 	_label(vitals, "AP", 16, C_HUD, Vector2(14, 12))
 	_hp_bar = _bar(vitals, Vector2(52, 14), Vector2(270, 18), C_HUD)
 	_hp_label = _label(vitals, "1200", 22, C_HUD, Vector2(334, 6))
@@ -159,6 +165,13 @@ func _build() -> void:
 	_burst_label = _label(vitals, "BURST", 14, Color(1.0, 0.82, 0.35), Vector2(14, 90))
 	_burst_bar = _bar(vitals, Vector2(80, 94), Vector2(322, 10), Color(1.0, 0.82, 0.35))
 	_burst_bar.value = 0.0
+	# Etapa 4 · peso y carga EN (marca blanca = 100 % del límite)
+	_mass_label = _label(vitals, "PESO", 13, C_HUD, Vector2(14, 116))
+	_mass_bar = _bar(vitals, Vector2(14, 140), Vector2(186, 6), C_HUD)
+	_mass_bar.marker = 1.0 / LOAD_BAR_MAX
+	_enl_label = _label(vitals, "CARGA EN", 13, C_HUD, Vector2(216, 116))
+	_enl_bar = _bar(vitals, Vector2(216, 140), Vector2(186, 6), C_HUD)
+	_enl_bar.marker = 1.0 / LOAD_BAR_MAX
 
 	# Contador de combo estilo GB4 (derecha, centro)
 	_combo_label = _label(_root, "", 44, Color(1.0, 0.86, 0.45), Vector2.ZERO)
@@ -387,6 +400,12 @@ func _bar(parent: Control, pos: Vector2, size: Vector2, color: Color) -> HudBar:
 	parent.add_child(b)
 	return b
 
+## Alto del panel de vitales (AP, EN, BURST, PESO/CARGA EN).
+const VITALS_H: float = 162.0
+## La barra de peso/EN llega hasta el 150 % (la marca blanca es el 100 %).
+const LOAD_BAR_MAX: float = 1.5
+const C_LOAD_WARN: Color = Color(1.0, 0.72, 0.25)
+
 ## Alto del panel de arsenal (4 filas: temperatura, cañón, especial, salva).
 const ARMS_H: float = 162.0
 
@@ -454,6 +473,9 @@ func _bind() -> void:
 	build = mecha.get_node_or_null("Build") as BuildManager
 	if build != null:
 		build.part_equipped.connect(_on_part)
+		build.load_changed.connect(_on_load_changed)
+		build.part_overload_salvaged.connect(_on_overload_salvaged)
+		_on_load_changed(build.load_state())
 	GameFeelManager.break_registered.connect(_on_break)
 	GameFeelManager.impact_registered.connect(_on_impact)
 	GameFeelManager.player_damaged.connect(_on_player_damaged)
@@ -627,9 +649,51 @@ func _on_burst_changed(value: float, maximum: float) -> void:
 
 func _on_part(part: PartData, salvaged: bool) -> void:
 	if salvaged:
+		if _overload_flag:
+			_overload_flag = false
+			return  # ya avisado por _on_overload_salvaged (con el motivo)
 		_push_feed("RECICLADA · +BURST", "%s · %s" % [PartData.slot_name(part.slot), part.display_name], C_HUD_DIM)
 	else:
-		_push_feed("PIEZA · %s · %s" % [PartData.slot_name(part.slot), part.display_name], part.description, PartData.rarity_color(part.rarity))
+		# Δ respecto del estado previo (load_state aún no se actualizó: llega después).
+		var after: Dictionary = build.load_state() if build != null else {}
+		var delta: String = LoadModel.delta_text(load_state, after) if not load_state.is_empty() and not after.is_empty() else ""
+		_push_feed("PIEZA · %s · %s" % [PartData.slot_name(part.slot), part.display_name],
+			part.description + ("  ·  " + delta if delta != "" else ""), PartData.rarity_color(part.rarity))
+
+var _overload_flag: bool = false
+
+## Pieza reciclada por superar el 110 %: se explica el motivo en el feed y en pantalla.
+func _on_overload_salvaged(part: PartData, after: Dictionary) -> void:
+	_overload_flag = true
+	var why: String = "PESO %d%%" % roundi(float(after.mass_ratio) * 100.0) if float(after.mass_ratio) > LoadModel.AUTO_EQUIP_MAX \
+		else "CARGA EN %d%%" % roundi(float(after.en_ratio) * 100.0)
+	_push_feed("RECICLADA POR %s · +BURST" % why, "%s · %s · %s" % [PartData.slot_name(part.slot), part.display_name,
+		LoadModel.delta_text(load_state, after) if not load_state.is_empty() else ""], C_LOAD_WARN)
+	if mecha != null:
+		_float_text("SOBREPESO", mecha.global_position + Vector3.UP * 9.0, 22, C_LOAD_WARN, false, 0.7)
+
+## Barras PESO y CARGA EN + aviso SOBRECARGA (ámbar > 100 %, rojo > 130 %).
+func _on_load_changed(st: Dictionary) -> void:
+	load_state = st
+	if _mass_bar == null or st.is_empty():
+		return
+	var mr: float = float(st.mass_ratio)
+	var er: float = float(st.en_ratio)
+	_mass_bar.value = clampf(mr / LOAD_BAR_MAX, 0.0, 1.0)
+	_enl_bar.value = clampf(er / LOAD_BAR_MAX, 0.0, 1.0)
+	_mass_bar.fill_color = _load_color(mr)
+	_enl_bar.fill_color = _load_color(er)
+	_mass_label.text = "PESO %d/%d t%s" % [roundi(float(st.mass)), roundi(float(st.mass_limit)), " · SOBRECARGA" if mr > 1.0 else ""]
+	_enl_label.text = "CARGA EN %d/%d%s" % [roundi(float(st.en_load)), roundi(float(st.en_capacity)), " · SOBRECARGA" if er > 1.0 else ""]
+	_mass_label.add_theme_color_override(&"font_color", _load_color(mr) if mr > 1.0 else C_HUD)
+	_enl_label.add_theme_color_override(&"font_color", _load_color(er) if er > 1.0 else C_HUD)
+
+static func _load_color(ratio: float) -> Color:
+	return C_DANGER if ratio > 1.3 else (C_LOAD_WARN if ratio > 1.0 else C_HUD)
+
+## ¿El HUD está avisando sobrecarga? (pruebas)
+func is_overload_warning() -> bool:
+	return _mass_label != null and (_mass_label.text.contains("SOBRECARGA") or _enl_label.text.contains("SOBRECARGA"))
 
 ## Aviso de botín: el más nuevo arriba; los demás bajan y el más viejo se recicla.
 func _push_feed(title: String, desc: String, color: Color) -> void:

@@ -12,3 +12,4 @@ stats = {
 "boost_distance%": 0.1,
 "walk_speed%": 0.1
 }
+en_load = 8.0

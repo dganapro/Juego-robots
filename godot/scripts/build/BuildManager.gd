@@ -7,9 +7,16 @@ extends Node
 ## Bucle: romper → recoger pieza → la build mejora → arrasar la siguiente oleada.
 ## Regla de equipado automático: se equipa si la ranura está vacía o la pieza es
 ## de rareza igual o mayor; si no, se recicla en barra de Burst (nunca se pierde valor).
+## Etapa 4 · PESO Y CARGA: cada pieza suma masa y carga EN (LoadModel). Si equiparla
+## dejaría el armado por encima del 110 % de peso o EN, se recicla en Burst y se avisa
+## (part_overload_salvaged). La penalización por sobrecarga entra por contribute().
 
 signal part_equipped(part: PartData, salvaged: bool)
 signal build_changed(equipped: Dictionary)
+## Estado de peso/carga recalculado (equipar, quitar, cambiar de chasis).
+signal load_changed(state: Dictionary)
+## Pieza que se habría equipado pero se recicló por peso/EN (> 110 %).
+signal part_overload_salvaged(part: PartData, after: Dictionary)
 
 const PARTS_DIR: String = "res://data/parts/"
 const SALVAGE_BURST: float = 12.0
@@ -49,7 +56,25 @@ static func random_part(rarity_bias: float = 0.0) -> PartData:
 
 func _ready() -> void:
 	_mecha = get_parent() as MechaController
-	_mecha.chassis_changed.connect(func(_d: ChassisData) -> void: _rebuild_attachments())
+	_mecha.chassis_changed.connect(_on_chassis_changed)
+	_emit_load.call_deferred()
+
+## Otro chasis = otro límite de peso y capacidad EN: se recalculan modificadores.
+func _on_chassis_changed(_d: ChassisData) -> void:
+	_rebuild_attachments()
+	_mecha.rebuild_modifiers()
+	_emit_load()
+
+## Peso y carga actuales (LoadModel.compute).
+func load_state() -> Dictionary:
+	return LoadModel.compute(_mecha.chassis, equipped.values())
+
+## Estado si se equipara la pieza (para avisos Δpeso/ΔEN).
+func load_preview(part: PartData) -> Dictionary:
+	return LoadModel.preview(_mecha.chassis, equipped, part)
+
+func _emit_load() -> void:
+	load_changed.emit(load_state())
 
 func part_in(slot: PartData.Slot) -> PartData:
 	return equipped.get(slot) as PartData
@@ -60,6 +85,14 @@ func offer(part: PartData) -> bool:
 		return false
 	var cur: PartData = part_in(part.slot)
 	if cur == null or (part.rarity >= cur.rarity and part.id != cur.id):
+		var now: Dictionary = load_state()
+		var after: Dictionary = load_preview(part)
+		if not LoadModel.auto_equip_allowed(now, after):
+			# Regla (b): no clavar al jugador con un mecha pesado en plena horda.
+			_mecha.add_burst(SALVAGE_BURST * (1.0 + part.rarity))
+			part_overload_salvaged.emit(part, after)
+			part_equipped.emit(part, true)
+			return false
 		equip(part)
 		return true
 	_mecha.add_burst(SALVAGE_BURST * (1.0 + part.rarity))
@@ -72,12 +105,14 @@ func equip(part: PartData) -> void:
 	_rebuild_attachments()
 	part_equipped.emit(part, false)
 	build_changed.emit(equipped)
+	_emit_load()
 
 func unequip(slot: PartData.Slot) -> void:
 	if equipped.erase(slot):
 		_mecha.rebuild_modifiers()
 		_rebuild_attachments()
 		build_changed.emit(equipped)
+		_emit_load()
 
 ## Aporta los modificadores de las piezas (lo llama MechaController.rebuild_modifiers).
 ## Claves con sufijo "%" → MULTIPLY; sin sufijo → ADD.
@@ -88,6 +123,15 @@ func contribute(stats: StatBlock) -> void:
 			var key: String = String(k)
 			var mul: bool = key.ends_with("%")
 			stats.add_modifier(StringName(key.trim_suffix("%")), float(part.stats[k]), mul)
+	# Penalización por peso / carga EN (multiplicadores que suman con los % de piezas).
+	var mods: Dictionary = LoadModel.modifiers(load_state())
+	for k: Variant in mods:
+		var delta: float = float(mods[k])
+		if LoadModel.SPEED_KEYS.has(StringName(k)) and delta < 0.0:
+			# Suelo de velocidad: aunque otras fuentes resten, nunca < 60 % de la base.
+			var existing: float = float(stats._mul.get(StringName(k), 0.0))
+			delta = maxf(delta, -(1.0 - LoadModel.MIN_SPEED_FACTOR) - minf(existing, 0.0))
+		stats.add_modifier(StringName(k), delta, true)
 
 ## Ids equipados (para guardar o sincronizar en red).
 func to_ids() -> Array[StringName]:
@@ -104,6 +148,7 @@ func from_ids(ids: Array) -> void:
 	_mecha.rebuild_modifiers()
 	_rebuild_attachments()
 	build_changed.emit(equipped)
+	_emit_load()
 
 # =====================================================================
 # Accesorios visuales (mallas biseladas compartidas, sin sombras si son pequeñas)

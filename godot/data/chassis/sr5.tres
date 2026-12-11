@@ -13,6 +13,9 @@ style = 1
 height = 8.4
 radius = 1.8
 mass = 0.8
+base_mass = 30.0
+mass_limit = 64.0
+en_capacity = 80.0
 stats = {
 "boost_distance": 14.0,
 "boost_energy_cost": 13.0,

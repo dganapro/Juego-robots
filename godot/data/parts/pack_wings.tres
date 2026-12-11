@@ -17,3 +17,5 @@ stats = {
 attachment = 3
 tint = Color(0.92, 0.94, 0.97, 1)
 weight = 0.6
+mass = 7.0
+en_load = 18.0

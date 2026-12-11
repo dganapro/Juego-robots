@@ -12,3 +12,5 @@ stats = {
 "max_health%": 0.12
 }
 attachment = 6
+mass = 8.0
+en_load = 4.0

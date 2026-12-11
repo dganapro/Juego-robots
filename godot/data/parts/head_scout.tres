@@ -12,3 +12,4 @@ stats = {
 "soft_lock_range%": 0.1
 }
 attachment = 5
+mass = 3.0
