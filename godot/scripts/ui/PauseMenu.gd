@@ -66,6 +66,8 @@ func _bind() -> void:
 func _process(_delta: float) -> void:
 	if _editing_touch or Engine.get_process_frames() == _edit_end_frame:
 		return
+	if hud != null and hud.is_hangar_screen_open():
+		return   # el hangar usa Esc para volver; la pausa no se abre encima
 	if Input.is_action_just_pressed(InputSetup.PAUSE):
 		toggle()
 
@@ -116,7 +118,7 @@ func restart_wave() -> void:
 func open_hangar() -> void:
 	close()
 	if hud != null:
-		hud._open_hangar()
+		hud.open_hangar_screen()
 
 func quit_game() -> void:
 	Settings.save_settings()
