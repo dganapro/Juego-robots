@@ -19,7 +19,7 @@ func physics_update(delta: float) -> void:
 		mecha.apply_horizontal_friction(mecha.ground_friction, delta)
 	else:
 		# Cambiar de sentido usa la fricción además de la aceleración: giros con peso.
-		var target: Vector3 = dir * mecha.walk_speed
+		var target: Vector3 = dir * mecha.walk_speed * mecha.sprint_factor()
 		var h := Vector3(mecha.velocity.x, 0.0, mecha.velocity.z)
 		var reversing: bool = h.length() > 1.0 and h.normalized().dot(dir.normalized()) < 0.0
 		var accel: float = mecha.ground_acceleration + (mecha.ground_friction if reversing else 0.0)

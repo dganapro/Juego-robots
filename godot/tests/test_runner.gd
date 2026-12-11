@@ -22,6 +22,11 @@ func _run() -> void:
 	gv3 = main.get_node("GV3") as MechaController
 	# Despejar el área: GV-3 en una zona abierta, enemigos lejos salvo cuando se prueban
 	_park_enemies()
+	# Solo un grupo (desarrollo): GODOT_TEST_ONLY=tactil ejecuta solo las pruebas nuevas.
+	if OS.get_environment("GODOT_TEST_ONLY") != "":
+		await _run_only(OS.get_environment("GODOT_TEST_ONLY"))
+		_finish()
+		return
 
 	await _test_walk()
 	await _test_quick_boost()
@@ -84,12 +89,29 @@ func _run() -> void:
 	await _test_load_floor_and_stats()
 	await _test_stress()
 	await _test_touch_controls()
+	# --- Etapa 4.5: táctil pro ---
+	await _test_touch_layout_screens()
+	await _test_touch_layout_save_and_editor()
+	await _test_touch_gestures()
+	await _test_touch_pad_and_haptics()
 
+	_finish()
+
+func _finish() -> void:
 	print("\n========== RESULTADOS ==========")
 	for r: String in results:
 		print(r)
 	print("Fallos: %d de %d" % [failures, results.size()])
 	get_tree().quit(1 if failures > 0 else 0)
+
+func _run_only(group: String) -> void:
+	match group:
+		"tactil":
+			await _test_touch_controls()
+			await _test_touch_layout_screens()
+			await _test_touch_layout_save_and_editor()
+			await _test_touch_gestures()
+			await _test_touch_pad_and_haptics()
 
 # ---------------------------------------------------------------------
 func _gfm() -> Node:
@@ -1938,3 +1960,250 @@ func _test_load_floor_and_stats() -> void:
 	_check("Peso: tope de velocidad (nunca < 60 % aunque se combinen malus, nunca inmoviliza) y MatchStats registra peso medio y tiempo en sobrecarga",
 		floor_ok and moving and ov1 > ov0 + 0.3 and keys_ok and st.summary_text().contains("Peso medio"),
 		"marcha con malus %.2f/10 · velocidad real %.1f · sobrecarga %.1f→%.1f s · claves %s" % [sb.value(&"walk_speed"), walk_over, ov0, ov1, keys_ok])
+
+
+# =====================================================================
+# Etapa 4.5 · Táctil pro
+# =====================================================================
+func _tc() -> TouchControls:
+	return main.get_node("TouchControls") as TouchControls
+
+func _tc_on() -> TouchControls:
+	var tc := _tc()
+	tc.force_enabled = true
+	tc.enabled = true
+	tc.visible = true
+	tc.gesture_counts.clear()
+	var hud := main.get_node("HUD") as HUD
+	if hud.is_picker_open():
+		hud._close_picker()
+	return tc
+
+func _tc_off() -> void:
+	var tc := _tc()
+	tc._release_everything()
+	tc.force_enabled = false
+	tc.enabled = false
+	tc.visible = false
+
+func _btn_pos(tc: TouchControls, id: StringName) -> Vector2:
+	tc._layout()
+	for b: Dictionary in tc._buttons:
+		if b.id == id:
+			return b.pos
+	return Vector2(-1, -1)
+
+## Sin solapes ni botones fuera de pantalla o sobre el joystick en 19,5:9, 20:9 y
+## tablet 4:3, para los tres presets; Zurdo es el espejo de Clásico.
+func _test_touch_layout_screens() -> void:
+	var tc := _tc()
+	var tl: TouchLayout = Settings.touch_layout
+	var saved := TouchLayout.new()
+	saved.copy_from(tl)
+	var problems: Array = []
+	var screens: Array[Vector2] = [Vector2(2340, 1080), Vector2(2400, 1080), Vector2(1920, 1440), Vector2(1920, 1080)]
+	for p: int in 3:
+		tl.apply_preset(p as TouchLayout.Preset)
+		for s: Vector2 in screens:
+			for pr: Array in tc.layout_problems(s):
+				problems.append([TouchLayout.PRESET_NAMES[p], s, pr])
+	# Espejo del zurdo: DISPARO a la izquierda, joystick a la derecha.
+	var s0 := Vector2(2340, 1080)
+	tl.apply_preset(TouchLayout.Preset.CLASSIC)
+	var fire_c: Vector2 = tl.resolve(s0)[&"fire"].pos
+	tl.apply_preset(TouchLayout.Preset.LEFTY)
+	var fire_l: Vector2 = tl.resolve(s0)[&"fire"].pos
+	var mirror_ok: bool = is_equal_approx(fire_l.x, s0.x - fire_c.x) and is_equal_approx(fire_l.y, fire_c.y) \
+		and tl.in_joystick_zone(Vector2(s0.x * 0.9, s0.y * 0.7), s0) and not tl.in_joystick_zone(Vector2(s0.x * 0.1, s0.y * 0.7), s0)
+	# Pro (garra): BOOST y SALTO arriba (índice), DISPARO abajo (pulgar).
+	tl.apply_preset(TouchLayout.Preset.PRO)
+	var pro: Dictionary = tl.resolve(s0)
+	var claw_ok: bool = (pro[&"boost"].pos as Vector2).y < s0.y * 0.3 and (pro[&"jump"].pos as Vector2).y < s0.y * 0.3 \
+		and (pro[&"fire"].pos as Vector2).y > s0.y * 0.6
+	tl.copy_from(saved)
+	tc._layout()
+	_check("Táctil pro: presets Clásico/Pro/Zurdo sin solapes en 19,5:9, 20:9 y tablet; zurdo en espejo; garra con boost arriba",
+		problems.is_empty() and mirror_ok and claw_ok,
+		"problemas %s · espejo %s · garra %s" % [problems, mirror_ok, claw_ok])
+
+## Guardar/cargar la distribución y el editor de botones desde la pausa.
+func _test_touch_layout_save_and_editor() -> void:
+	await _reset_gv3()
+	var tc := _tc_on()
+	var tl: TouchLayout = Settings.touch_layout
+	var saved := TouchLayout.new()
+	saved.copy_from(tl)
+	var old_path: String = Settings.touch_file_path
+	Settings.touch_file_path = "user://test_controles.cfg"
+	# 1) Guardar y cargar.
+	tl.apply_preset(TouchLayout.Preset.PRO)
+	tl.opacity = 0.55
+	tl.deadzone = 0.2
+	tl.look_sens_y = 1.7
+	tl.set_button_pos(&"fire", Vector2(1500, 700), Vector2(1920, 1080))
+	tl.set_button_scale(&"fire", 1.3)
+	tl.save(Settings.touch_file_path)
+	var other := TouchLayout.new()
+	var loaded: bool = other.load_from(Settings.touch_file_path)
+	var r1: Dictionary = tl.resolve(Vector2(1920, 1080))
+	var r2: Dictionary = other.resolve(Vector2(1920, 1080))
+	var save_ok: bool = loaded and other.preset == TouchLayout.Preset.PRO and is_equal_approx(other.opacity, 0.55) \
+		and is_equal_approx(other.deadzone, 0.2) and is_equal_approx(other.look_sens_y, 1.7) \
+		and (r2[&"fire"].pos as Vector2).distance_to(Vector2(1500, 700)) < 1.0 \
+		and is_equal_approx(float(r2[&"fire"].r), float(r1[&"fire"].r))
+	# 2) Editor: Pausa → Editar botones; arrastrar ESPADA; Listo guarda y vuelve a Ajustes.
+	tl.apply_preset(TouchLayout.Preset.CLASSIC)
+	var pm := main.get_node("PauseMenu") as PauseMenu
+	pm.open()
+	await _frames(2)
+	pm._show_page("settings")
+	pm.start_touch_edit()
+	await _frames(2)
+	var editing_ok: bool = tc.edit_mode and not pm.visible and get_tree().paused and pm.is_editing_touch()
+	var from: Vector2 = _btn_pos(tc, &"melee")
+	var to := from + Vector2(-200, -120)
+	_touch(0, from, true)
+	_drag(0, to, to - from)
+	_touch(0, to, false)
+	await _frames(2)
+	var moved_ok: bool = _btn_pos(tc, &"melee").distance_to(to) < 2.0 and tc.edit_selected() == &"melee"
+	tc._edit_size.value = 1.4   # deslizador de tamaño del botón elegido
+	var size_ok: bool = is_equal_approx(tl.button_scale(&"melee"), 1.4)
+	tc.end_edit()
+	await _frames(2)
+	var back_ok: bool = not tc.edit_mode and pm.visible and (pm._pages["settings"] as Control).visible
+	var disk := TouchLayout.new()
+	var disk_ok: bool = disk.load_from(Settings.touch_file_path) and disk.custom.has(&"melee")
+	pm.close()
+	await _frames(2)
+	tl.copy_from(saved)
+	Settings.touch_file_path = old_path
+	_tc_off()
+	_check("Táctil pro: guardar/cargar distribución (preset, opacidad, zona muerta, cámara, posición y tamaño) y editor en Pausa",
+		save_ok and editing_ok and moved_ok and size_ok and back_ok and disk_ok and not get_tree().paused,
+		"guardado %s · editor abierto %s · arrastre %s · tamaño %s · vuelve a Ajustes %s · en disco %s" % [save_ok, editing_ok, moved_ok, size_ok, back_ok, disk_ok])
+
+## Gestos: deslizar = Quick Boost (sin girar la cámara), doble toque = fijar,
+## mantener ESPADA = pesado cargado; joystick con zona muerta y sprint al borde.
+func _test_touch_gestures() -> void:
+	await _reset_gv3()
+	var tc := _tc_on()
+	var size: Vector2 = get_viewport().get_visible_rect().size
+	var e := _activate("Enemy_Static", Vector3(-80.0, 0.0, 80.0))
+	e.health = e.max_health
+	# Deslizar rápido en la zona de mirar.
+	var yaw0: float = gv3.camera_rig.yaw
+	var lp := Vector2(size.x * 0.6, size.y * 0.3)
+	_touch(1, lp, true)
+	_drag(1, lp + Vector2(0, -320), Vector2(0, -320))
+	_touch(1, lp + Vector2(0, -320), false)
+	var boosted: bool = false
+	for i: int in 8:
+		await _frames(1)
+		boosted = boosted or gv3.state_machine.current_name() == &"QuickBoost"
+	var swipe_ok: bool = boosted and int(tc.gesture_counts.get(&"swipe_boost", 0)) == 1 \
+		and absf(wrapf(gv3.camera_rig.yaw - yaw0, -PI, PI)) < 0.01
+	await _seconds(0.6)
+	# Doble toque = fijar blanco (desde la posición inicial, con el blanco delante).
+	await _reset_gv3()
+	e.global_position = Vector3(-80.0, 0.0, 80.0)
+	e.velocity = Vector3.ZERO
+	await _frames(2)
+	var lp2 := Vector2(size.x * 0.62, size.y * 0.35)
+	for i: int in 2:
+		_touch(1, lp2, true)
+		await _frames(2)
+		_touch(1, lp2, false)
+		await _frames(3)
+	await _frames(4)
+	var lock_ok: bool = int(tc.gesture_counts.get(&"double_tap_lock", 0)) == 1 and is_instance_valid(gv3.camera_rig.lock_target)
+	if is_instance_valid(gv3.camera_rig.lock_target):
+		await _tap(IN.LOCK_ON)
+	await _seconds(0.3)
+	# Mantener ESPADA = pesado (carga) mientras se mantiene.
+	var mp: Vector2 = _btn_pos(tc, &"melee")
+	_touch(2, mp, true)
+	await _seconds(0.5)
+	var heavy_held: bool = Input.is_action_pressed(&"heavy") and int(tc.gesture_counts.get(&"hold_charge", 0)) == 1
+	_touch(2, mp, false)
+	await _frames(2)
+	var heavy_released: bool = not Input.is_action_pressed(&"heavy")
+	await _seconds(1.5)
+	# Joystick: un toque mínimo no mueve (zona muerta); empujar al borde = sprint.
+	await _reset_gv3()
+	var jo := Vector2(size.x * 0.15, size.y * 0.7)
+	_touch(0, jo, true)
+	_drag(0, jo + Vector2(0, -8), Vector2(0, -8))
+	await _frames(2)
+	var dead_ok: bool = tc.joystick_vector() == Vector2.ZERO
+	_drag(0, jo + Vector2(0, -260), Vector2(0, -252))
+	await _seconds(0.6)
+	var sprint_ok: bool = tc.is_sprinting() and gv3.touch_sprint and is_equal_approx(gv3.sprint_factor(), MechaController.TOUCH_SPRINT_MULT)
+	var speed_sprint: float = Vector2(gv3.velocity.x, gv3.velocity.z).length()
+	_touch(0, jo + Vector2(0, -260), false)
+	await _frames(2)
+	var sprint_off: bool = not gv3.touch_sprint
+	e.process_mode = Node.PROCESS_MODE_DISABLED
+	_tc_off()
+	_check("Táctil pro: deslizar = boost sin girar cámara, doble toque = fijar, mantener ESPADA = carga, zona muerta y sprint al borde",
+		swipe_ok and lock_ok and heavy_held and heavy_released and dead_ok and sprint_ok and sprint_off and speed_sprint > gv3.walk_speed * 1.05,
+		"deslizar %s · fijar %s (toques %d) · carga %s/%s · zona muerta %s · sprint %s (%.1f m/s vs %.1f) · se apaga %s" % [swipe_ok, lock_ok, int(tc.gesture_counts.get(&"double_tap_lock", 0)), heavy_held, heavy_released, dead_ok, sprint_ok, speed_sprint, gv3.walk_speed, sprint_off])
+
+## Mando: se oculta lo táctil al conectarlo o usarlo; con PlayStation el HUD muestra
+## sus símbolos. Vibración en golpe/BREAK/purga/daño. Botones contextuales por forma.
+func _test_touch_pad_and_haptics() -> void:
+	await _reset_gv3()
+	var tc := _tc_on()
+	tc.force_enabled = false
+	var hud := main.get_node("HUD") as HUD
+	# Vibración (cuenta aunque no haya hardware).
+	Haptics.reset()
+	Haptics.enabled = true
+	_gfm().break_registered.emit(gv3.global_position, false)
+	_gfm().player_damaged.emit(10.0, gv3.global_position)
+	(gv3.get_node("WeaponSystem") as WeaponSystem).purged.emit(40.0, 2)
+	_melee().hit_landed.emit(gv3, 10.0, false)
+	var hap_ok: bool = int(Haptics.counts.get(&"break", 0)) == 1 and int(Haptics.counts.get(&"damage", 0)) == 1 \
+		and int(Haptics.counts.get(&"purge", 0)) == 1 and int(Haptics.counts.get(&"hit", 0)) == 1
+	# Contextuales: en vehículo no hay ESPADA/PESADO.
+	tc._layout()
+	var melee_b: Dictionary = {}
+	for b: Dictionary in tc._buttons:
+		if b.id == &"melee":
+			melee_b = b
+	var robot_vis: bool = tc._button_visible(melee_b)
+	gv3.complete_transform(MechaController.Mode.JET)
+	var jet_hidden: bool = not tc._button_visible(melee_b)
+	gv3.complete_transform(MechaController.Mode.ROBOT)
+	# Conectar un mando oculta lo táctil; tocar la pantalla lo devuelve.
+	tc._on_joy_connection(0, true)
+	var hidden_conn: bool = not tc.enabled and not tc.visible
+	_touch(0, Vector2(10, 10), true)
+	_touch(0, Vector2(10, 10), false)
+	var back_touch: bool = tc.enabled and tc.visible
+	# Pulsar un botón del mando también lo oculta.
+	var jb := InputEventJoypadButton.new()
+	jb.button_index = JOY_BUTTON_A
+	jb.pressed = true
+	tc._input(jb)
+	var hidden_btn: bool = not tc.enabled and not tc.visible
+	# Mando PlayStation: ✕ ○ □ △ dibujados en la ayuda y R1/R2/L2 en las fichas.
+	PadGlyphs.force_style = PadGlyphs.Style.PLAYSTATION
+	hud._pad_active = true
+	hud._update_hint(0.0)
+	hud._show_hint()
+	var ps_ok: bool = hud.hint_uses_ps_glyphs() and hud._special_key.text == "R1" and hud._fire_key.text == "R2" \
+		and not hud.hint_plain_text().contains(" X ") and PadGlyphs.texture(&"triangle").get_width() == 48 \
+		and PadGlyphs.is_playstation_name("Wireless Controller (STANDARD GAMEPAD Vendor: 054c Product: 09cc)")
+	PadGlyphs.force_style = PadGlyphs.Style.XBOX
+	hud._update_hint(0.0)
+	hud._show_hint()
+	var xbox_ok: bool = not hud.hint_uses_ps_glyphs() and hud._special_key.text == "RB"
+	PadGlyphs.force_style = -1
+	hud._pad_active = false
+	hud._update_hint(0.0)
+	hud._hint_t = 0.0
+	_tc_off()
+	_check("Táctil pro: mando oculta lo táctil (conectar/pulsar), símbolos PlayStation en HUD, vibración y botones contextuales",
+		hap_ok and robot_vis and jet_hidden and hidden_conn and back_touch and hidden_btn and ps_ok and xbox_ok,
+		"vibración %s · contextual %s/%s · ocultar al conectar %s · vuelve al tocar %s · ocultar al pulsar %s · PS %s · Xbox %s" % [hap_ok, robot_vis, jet_hidden, hidden_conn, back_touch, hidden_btn, ps_ok, xbox_ok])

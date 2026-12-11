@@ -132,6 +132,9 @@ var invulnerable_time: float = 0.0
 var frontal_invulnerable_deg: float = 0.0
 var damage_taken_multiplier: float = 1.0
 var move_speed_multiplier: float = 1.0
+## Etapa 4.5: sprint del joystick táctil (empujar el pulgar al borde). Solo robot.
+const TOUCH_SPRINT_MULT: float = 1.3
+var touch_sprint: bool = false
 
 @onready var visual: Node3D = $Visual
 @onready var camera_rig: CameraRig = $CameraRig
@@ -260,6 +263,9 @@ func get_move_input() -> Vector2:
 func get_move_direction() -> Vector3:
 	var v: Vector2 = get_move_input()
 	return camera_rig.get_yaw_basis() * Vector3(v.x, 0.0, v.y)
+
+func sprint_factor() -> float:
+	return TOUCH_SPRINT_MULT if touch_sprint and mode == Mode.ROBOT else 1.0
 
 func get_camera_forward() -> Vector3:
 	return camera_rig.get_yaw_basis() * Vector3.FORWARD

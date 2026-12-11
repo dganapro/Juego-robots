@@ -163,7 +163,8 @@ func physics_update(delta: float) -> void:
 		if _queued_heavy and (_label == "combo" or _label == "aerial"):
 			_completed = true
 			if mecha.is_on_floor():
-				go(&"MeleeAttack", {"kind": &"heavy", "no_charge": true})
+				# Si el pesado sigue mantenido (p. ej. mantener ESPADA en táctil) se puede cargar.
+				go(&"MeleeAttack", {"kind": &"heavy", "no_charge": not pressed(InputSetup.HEAVY)})
 			else:
 				go(&"MeleeAttack", {"kind": &"plunge"})
 			return

@@ -83,6 +83,10 @@ var _fire_key: Label
 var _cannon_key: Label
 var _last_special_text: String = ""
 var _last_input_pad: bool = false
+## Etapa 4.5: último dispositivo usado (mando vs teclado/táctil) y estilo de glifos.
+var _pad_active: bool = false
+var _pad_style: int = -1
+var _hint_rich: RichTextLabel
 var _last_form: int = -1
 var _break_floats: int = 0
 var _charge_ratio: float = -1.0
@@ -121,6 +125,7 @@ func _ready() -> void:
 				_chassis_list.append(c)
 	_chassis_list.sort_custom(func(a: ChassisData, b: ChassisData) -> bool: return int(a.style) < int(b.style))
 	_build()
+	Input.joy_connection_changed.connect(_on_joy_connection)
 	_bind.call_deferred()
 
 # =====================================================================
@@ -237,6 +242,20 @@ func _build() -> void:
 	_hint.set_anchors_preset(Control.PRESET_FULL_RECT)
 	_hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_hint.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	# Con mando PlayStation la ayuda se escribe con ✕ ○ □ △ dibujados (RichTextLabel).
+	_hint_rich = RichTextLabel.new()
+	_hint_rich.bbcode_enabled = false
+	_hint_rich.fit_content = true
+	_hint_rich.scroll_active = false
+	_hint_rich.autowrap_mode = TextServer.AUTOWRAP_OFF
+	_hint_rich.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_hint_rich.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	_hint_rich.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_hint_rich.add_theme_font_size_override(&"normal_font_size", 17)
+	_hint_rich.add_theme_color_override(&"default_color", C_HUD)
+	_hint_rich.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_hint_rich.visible = false
+	_hint_panel.add_child(_hint_rich)
 	# Pool de rótulos flotantes (daño y BREAK!)
 	for i: int in MAX_NUMBERS:
 		var nl := _label(_overlay, "", 18, Color.WHITE, Vector2.ZERO)
@@ -880,6 +899,39 @@ func picker_mode() -> String:
 # =====================================================================
 # Actualización
 # =====================================================================
+## Último dispositivo usado: con mando se muestran sus botones (✕ ○ □ △ si es PlayStation).
+func _input(event: InputEvent) -> void:
+	if event is InputEventJoypadButton and event.is_pressed():
+		_pad_active = true
+	elif event is InputEventJoypadMotion and absf((event as InputEventJoypadMotion).axis_value) > 0.5:
+		_pad_active = true
+	elif (event is InputEventKey or event is InputEventMouseButton or event is InputEventScreenTouch) and event.is_pressed():
+		_pad_active = false
+
+func _on_joy_connection(_device: int, connected: bool) -> void:
+	if connected:
+		_pad_active = true
+		_show_hint.call_deferred()
+
+func uses_pad() -> bool:
+	return mecha != null and (not mecha.input.uses_mouse() or _pad_active)
+
+## true si la ayuda actual se muestra con los símbolos de PlayStation.
+func hint_uses_ps_glyphs() -> bool:
+	return _hint_rich != null and _hint_rich.visible
+
+func hint_plain_text() -> String:
+	return _hint_rich.get_parsed_text() if hint_uses_ps_glyphs() else _hint.text
+
+func _set_hint(text: String, pad: bool) -> void:
+	var ps: bool = pad and PadGlyphs.style() == PadGlyphs.Style.PLAYSTATION
+	_hint.visible = not ps
+	_hint_rich.visible = ps
+	if ps:
+		PadGlyphs.fill_rich(_hint_rich, text, 20)
+	else:
+		_hint.text = text
+
 func _unhandled_input(event: InputEvent) -> void:
 	if event is InputEventKey and event.pressed and not event.echo:
 		var key := event as InputEventKey
@@ -957,7 +1009,7 @@ func _show_hint() -> void:
 	if mecha == null or (get_tree().root.find_child("TouchControls", true, false) != null
 			and (get_tree().root.find_child("TouchControls", true, false) as TouchControls).enabled):
 		return
-	_hint.text = _hint_text(not mecha.input.uses_mouse())
+	_set_hint(_hint_text(uses_pad()), uses_pad())
 	_hint_t = HINT_TIME
 
 func _hint_text(pad: bool) -> String:
@@ -975,15 +1027,17 @@ func _hint_text(pad: bool) -> String:
 		else "F ligero · G pesado (mantener) · R especial · Q %s · V burst · F1 controles" % vname)
 
 func _update_hint(dt: float) -> void:
-	var pad: bool = not mecha.input.uses_mouse()
-	if pad != _last_input_pad:
+	var pad: bool = uses_pad()
+	var style: int = int(PadGlyphs.style())
+	if pad != _last_input_pad or style != _pad_style:
 		_last_input_pad = pad
-		_special_key.text = "RB" if pad else "R"
+		_pad_style = style
+		_special_key.text = PadGlyphs.key_text("RB") if pad else "R"
 		_salvo_key.text = "↑" if pad else "X"
-		_fire_key.text = "RT" if pad else "CLIC"
-		_cannon_key.text = "LT" if pad else "CLIC D"
+		_fire_key.text = PadGlyphs.key_text("RT") if pad else "CLIC"
+		_cannon_key.text = PadGlyphs.key_text("LT") if pad else "CLIC D"
 		if _hint_t > 0.0:
-			_hint.text = _hint_text(pad)
+			_set_hint(_hint_text(pad), pad)
 	_hint_t -= dt
 	_hint_panel.visible = _hint_t > 0.0 and not _picker.visible and not _help_panel.visible
 	_hint_panel.modulate.a = clampf(_hint_t / 1.0, 0.0, 1.0) * combat_focus()
