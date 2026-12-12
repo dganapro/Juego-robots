@@ -552,3 +552,53 @@ Cambios de valores:
 - 77 mallas en la forma más cargada.
 
 El enum interno sigue siendo `Vehicle.KUNAI_GLIDER`; el nombre visible pasa a «JET SOMBRA». Solo se reconstruye `horda-beta/`.
+
+## Salto visual · Fase A — Entorno, shaders e iluminación
+Rama `etapa-salto-visual-optimizacion`, encima de `etapa-4.6-hangar-gb4` (PR #4 sin fusionar).
+- **Bug grave corregido (existía desde v3)**:
+  - `build_scenes_cli` corre en `--headless`. El servidor de render "dummy" no guarda el buffer de los MultiMesh, así que `Arena.tscn` salía sin transformaciones.
+  - Resultado: en el juego **nunca se dibujaron** el skyline, los escombros, las farolas, los bordillos, los cráteres ni los bordes de cobertura.
+  - Solución: `scripts/core/MultiMeshFill.gd` guarda las transformaciones como `@export` y rellena el MultiMesh en `_ready` (una sola vez; `@tool` para verlo en el editor).
+- **Props industriales a escala humana** (`ArenaBuilder`, nodo `Decor/Industrial`). Son 8 familias, sin colisión; cada familia es 1 malla con 1 superficie, o sea 1 llamada de dibujo.
+  - `WallModules`: pasarela a 16 m con baranda, rodapié, ménsulas, escalera de servicio y 2 tuberías con abrazaderas. Son 32 tramos de 30 m y proyectan sombra.
+  - `IBeams`: vigas en I de 12 m apoyadas en las ruinas y apiladas. Proyectan sombra.
+  - `Barrels`: bidones de 0,9 m, algunos volcados o apilados.
+  - `Bollards`: bolardos con franjas de peligro.
+  - `MiniJersey`: barreras jersey de 0,85 m.
+  - `HazardMarks`: marcos de peligro en el suelo y franja a pie de muro.
+  - `Backdrop`: silos con anillos, tubería y cintas, más torres de celosía, horneados en 1 malla.
+  - `Beacons`: balizas rojas emisivas, sin luces.
+- **Contrafuertes**: pasaron de 36 `MeshInstance3D` a 1 MultiMesh (compensa el coste de las sombras del sol más bajo).
+- **Shaders** (`art/env/`):
+  - `env_common`: `planar_uv` (triplanar barato), `rough_var` (rugosidad procedural), `base_grime` y `top_dust`.
+  - Asfalto: triplanar en caras inclinadas, grietas de ~3 m (antes eran losas de 8 m), 2 marcas de aterrizaje gastadas con quemadura de tobera y rugosidad variable.
+  - Acero: suciedad que sube desde el suelo, polvo en caras superiores y rugosidad variable. **Corrección**: las UV se escalan con la instancia, así las franjas ya no se estiran en cajas MultiMesh escaladas.
+  - Hormigón: polvo en cornisas, suciedad al pie y rugosidad variable.
+  - Skyline: material propio más oscuro (`m_concrete_far`).
+- **Iluminación** (`ArenaBuilder._environment`):
+  - Sol a 30°, más cálido; relleno de cielo frío.
+  - Glow solo HDR (`bloom 0`, umbral 1.25).
+  - SSAO más definido.
+  - Niebla exponencial gris acero (la de profundidad no se aplica en Compatibility/web) y niebla de altura 0.006.
+  - `Settings` ya no fuerza la niebla de altura a 0.018, que lavaba la arena de beige: respeta la de la escena y la apaga en Bajo.
+- **StressBench** (`tools/bench/StressBench.tscn`): horda + piloto automático determinista, 4 s de calentamiento y 20 s de medición. Mide FPS medio, 1 % bajo, ms medio/p95/p99, llamadas de dibujo, primitivas, objetos y memoria. Muestra los resultados en pantalla, en la consola y en `user://bench/stressbench.csv`.
+  - Escritorio: F6, o `-- --bench --quality=low|medium|high`.
+  - Celular: `horda-beta/?bench=1&quality=medium`.
+- **Herramienta de captura** `tools/snap_arena.gd`: 6 vistas, con las llamadas de dibujo y primitivas por vista. Acepta `build` (construir en vivo) y el nombre de una familia a ocultar, para medir su coste.
+- **Llamadas de dibujo por vista** (Compatibility, 1280×720; dependen de la escena, no de la GPU):
+
+  | Vista | Antes (juego real, decoración invisible) | Antes (decoración visible) | Fase A |
+  |---|---|---|---|
+  | Avenida | 195 | 210 | 197 |
+  | Plataformas | 111 | 126 | 116 |
+  | Aterrizaje | 111 | 126 | 115 |
+  | Muro | 45 | 53 | 69 |
+  | Pasarela | 49 | 60 | 63 |
+  | Aérea | 179 | 192 | 160 |
+
+  - Los props nuevos cuestan entre +10 y +12 por vista (medido ocultando la familia).
+  - En "Muro" y "Pasarela" el resto viene de las sombras del sol a 30°.
+  - Triángulos nuevos: unos 42 k.
+  - `index.pck` web: 1,62 → 2,08 MB.
+- **Pruebas**: 66 → 72 (`GODOT_TEST_ONLY=visual`): colisiones y spawns idénticos por huella; MultiMesh con datos; presupuesto de familias (1 superficie, ≤ 3 con sombra); sin luces nuevas; entorno y niebla por perfil; métricas de StressBench.
+- **Pendiente**: FPS y ms reales con StressBench en la HP Pavilion y en el celular. La VM no tiene GPU, así que esas cifras no se miden aquí.

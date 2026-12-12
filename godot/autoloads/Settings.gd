@@ -15,6 +15,7 @@ signal changed
 enum Quality { LOW, MEDIUM, HIGH }
 
 const DEFAULT_PATH: String = "user://settings.cfg"
+const BENCH_SCENE: String = "res://tools/bench/StressBench.tscn"
 const BUS_SFX: StringName = &"SFX"
 const BUS_AMBIENT: StringName = &"Ambient"
 const FPS_OPTIONS: PackedInt32Array = [0, 30, 60, 120]   # 0 = sin límite
@@ -54,6 +55,16 @@ func _ready() -> void:
 	load_settings()
 	touch_layout.load_from(touch_file_path)
 	apply()
+	_maybe_start_bench.call_deferred()
+
+## Web: ?bench=1 abre StressBench en lugar del juego (medir en el celular sin editor).
+## Escritorio: argumento -- --bench.
+func _maybe_start_bench() -> void:
+	var want: bool = "--bench" in OS.get_cmdline_user_args()
+	if OS.has_feature("web"):
+		want = want or bool(JavaScriptBridge.eval("new URLSearchParams(location.search).has('bench')", true))
+	if want and get_tree().current_scene != null and get_tree().current_scene.scene_file_path != BENCH_SCENE:
+		get_tree().change_scene_to_file(BENCH_SCENE)
 
 # =====================================================================
 # Guardar / cargar
@@ -149,7 +160,9 @@ func _apply_to_scene() -> void:
 	if we != null and we.environment != null:
 		we.environment.ssao_enabled = quality == Quality.HIGH
 		we.environment.glow_enabled = quality != Quality.LOW
-		we.environment.fog_height_density = 0.0 if quality == Quality.LOW else 0.018
+		# Antes forzaba 0.018 y lavaba de beige la arena: ahora respeta el valor de la escena.
+		var fog_base: float = float(we.environment.get_meta(&"fog_height_base", 0.009))
+		we.environment.fog_height_density = 0.0 if quality == Quality.LOW else fog_base
 
 func _ensure_buses() -> void:
 	for bus: StringName in [BUS_SFX, BUS_AMBIENT]:

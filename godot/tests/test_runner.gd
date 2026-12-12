@@ -111,6 +111,13 @@ func _run() -> void:
 	# --- Etapa 4.7: planeador kunai y helicóptero real del M-9 ---
 	await _test_kage_glider()
 	await _test_m9_heli_form()
+	# --- Salto visual · Fase A: entorno, shaders e iluminación ---
+	await _test_arena_collision_unchanged()
+	await _test_arena_multimesh_data()
+	await _test_arena_industrial_budget()
+	await _test_arena_no_new_lights()
+	await _test_arena_environment()
+	await _test_stressbench_metrics()
 
 	_finish()
 
@@ -147,6 +154,13 @@ func _run_only(group: String) -> void:
 			await _test_kage_glider()
 			await _test_m9_heli_form()
 			await _test_kage_fusion()
+		"visual":
+			await _test_arena_collision_unchanged()
+			await _test_arena_multimesh_data()
+			await _test_arena_industrial_budget()
+			await _test_arena_no_new_lights()
+			await _test_arena_environment()
+			await _test_stressbench_metrics()
 
 # ---------------------------------------------------------------------
 func _gfm() -> Node:
@@ -2938,3 +2952,141 @@ func _test_m9_heli_form() -> void:
 	_check("M-9 Valkyr: se transforma en helicóptero real (modelo propio con rotor), dispara desde las alas, sin espadas y vuelve a robot",
 		mid_ok and form_ok and no_melee and heli_guns and peak > 0.1 and origin_ok and touch_ok and back_ok,
 		"aparece en la transformación %s · forma %s · sin espadas %s · miniguns de ala %s · artillería %.2f · misiles del ala %s · táctil %s · vuelve %s" % [mid_ok, form_ok, no_melee, heli_guns, peak, origin_ok, touch_ok, back_ok])
+# =====================================================================
+# Salto visual · Fase A
+# =====================================================================
+## Huella de la arena original (etapa 4.6): 70 colisiones + marcadores con sus capas,
+## posiciones, giros y tamaños. La decoración nueva no puede tocar nada de esto.
+const ARENA_FINGERPRINT: String = "70:393ac584e10ce2a7939663ff24c2f472"
+
+func _arena() -> Node3D:
+	return main.get_node("Arena") as Node3D
+
+static func _arena_fingerprint(arena: Node) -> String:
+	var lines: PackedStringArray = []
+	for b: Node in arena.find_children("*", "CollisionObject3D", true, false):
+		var co := b as CollisionObject3D
+		var t: Transform3D = co.global_transform
+		var line := "%s|%d|%d|%.2f,%.2f,%.2f|%.2f,%.2f,%.2f" % [arena.get_path_to(co), co.collision_layer, co.collision_mask, t.origin.x, t.origin.y, t.origin.z, t.basis.get_euler().x, t.basis.get_euler().y, t.basis.get_euler().z]
+		for cs: Node in co.get_children():
+			if cs is CollisionShape3D and (cs as CollisionShape3D).shape is BoxShape3D:
+				var sz: Vector3 = ((cs as CollisionShape3D).shape as BoxShape3D).size
+				line += "|%.2f,%.2f,%.2f" % [sz.x, sz.y, sz.z]
+		lines.append(line)
+	for m: Node in arena.find_children("*", "Marker3D", true, false):
+		var p: Vector3 = (m as Marker3D).global_position
+		lines.append("%s|%.2f,%.2f,%.2f" % [arena.get_path_to(m), p.x, p.y, p.z])
+	lines.sort()
+	return "%d:%s" % [lines.size(), "\n".join(lines).md5_text()]
+
+## Colisiones (capa 1), puntos de aparición y patrullas idénticos a la arena anterior,
+## y ningún cuerpo físico dentro de la decoración.
+func _test_arena_collision_unchanged() -> void:
+	var arena := _arena()
+	var fp: String = _arena_fingerprint(arena)
+	var decor: Node = arena.get_node("Decor")
+	var decor_bodies: int = decor.find_children("*", "CollisionObject3D", true, false).size()
+	_check("Visual: colisiones y spawns sin cambios", fp == ARENA_FINGERPRINT and decor_bodies == 0,
+		"huella %s (esperada %s), cuerpos en Decor %d" % [fp, ARENA_FINGERPRINT, decor_bodies])
+
+## Cada familia industrial = 1 nodo con 1 superficie (1 llamada de dibujo); ≤ 3 con
+## sombra; 8 familias = tope de +12 llamadas (8 + sombras de 2 familias grandes).
+func _test_arena_industrial_budget() -> void:
+	var ind: Node = _arena().get_node("Decor/Industrial")
+	var names: PackedStringArray = []
+	var multi_surface: PackedStringArray = []
+	var shadow_casters: int = 0
+	var instances: int = 0
+	for c: Node in ind.get_children():
+		names.append(String(c.name))
+		var gi := c as GeometryInstance3D
+		var mesh: Mesh = (c as MultiMeshInstance3D).multimesh.mesh if c is MultiMeshInstance3D else (c as MeshInstance3D).mesh
+		if mesh == null or mesh.get_surface_count() != 1:
+			multi_surface.append(String(c.name))
+		if gi.cast_shadow != GeometryInstance3D.SHADOW_CASTING_SETTING_OFF:
+			shadow_casters += 1
+		instances += (c as MultiMeshInstance3D).multimesh.instance_count if c is MultiMeshInstance3D else 1
+	var expected: PackedStringArray = ArenaBuilder.INDUSTRIAL_FAMILIES
+	var same: bool = names.size() == expected.size()
+	for n: String in expected:
+		same = same and names.has(n)
+	# Los contrafuertes pasaron de 36 mallas sueltas a 1 MultiMesh.
+	var buttress := _arena().get_node_or_null("Geometry/Walls/Buttresses") as MultiMeshInstance3D
+	var loose: int = _arena().get_node("Geometry/Walls").find_children("Buttress*", "MeshInstance3D", false, false).size()
+	var ok: bool = same and multi_surface.is_empty() and shadow_casters <= 3 and instances >= 300 \
+		and buttress != null and buttress.multimesh.instance_count == 36 and loose == 0
+	_check("Visual: presupuesto de props industriales", ok,
+		"familias %s, multi-superficie %s, con sombra %d, instancias %d, contrafuertes %s, sueltos %d" % [
+			names, multi_surface, shadow_casters, instances, buttress.multimesh.instance_count if buttress else -1, loose])
+
+## Regla innegociable: la arena solo tiene el sol; balizas y farolas son emisivas.
+func _test_arena_no_new_lights() -> void:
+	var arena := _arena()
+	var lights: Array[Node] = arena.find_children("*", "Light3D", true, false)
+	var omni_spot: int = 0
+	for l: Node in lights:
+		if l is OmniLight3D or l is SpotLight3D:
+			omni_spot += 1
+	var beacon := arena.get_node("Decor/Industrial/Beacons") as MultiMeshInstance3D
+	var mat := beacon.material_override as StandardMaterial3D
+	_check("Visual: sin luces dinámicas nuevas", lights.size() == 1 and lights[0] is DirectionalLight3D and omni_spot == 0
+		and mat != null and mat.emission_enabled, "luces %d (omni/spot %d), balizas emisivas %s" % [lights.size(), omni_spot, mat != null and mat.emission_enabled])
+
+## ACES + glow solo HDR + niebla exponencial (vale en Compatibility/web) y Settings ya
+## no pisa la niebla de altura con 0.018: Bajo la apaga, Alto restaura la de la escena.
+func _test_arena_environment() -> void:
+	var arena := _arena()
+	var env: Environment = (arena.get_node("WorldEnvironment") as WorldEnvironment).environment
+	var sun := arena.get_node("Sun") as DirectionalLight3D
+	var elev: float = -sun.rotation_degrees.x
+	var base: float = float(env.get_meta(&"fog_height_base", -1.0))
+	var prev: int = Settings.quality
+	Settings.set_quality(Settings.Quality.LOW)
+	var low_fog: float = env.fog_height_density
+	Settings.set_quality(Settings.Quality.HIGH)
+	var high_fog: float = env.fog_height_density
+	Settings.set_quality(prev)
+	var far_mat := load("res://art/env/m_asphalt_far.tres") as ShaderMaterial
+	var ok: bool = env.tonemap_mode == Environment.TONE_MAPPER_ACES and env.glow_bloom == 0.0 and env.glow_hdr_threshold >= 1.0 \
+		and env.fog_mode == Environment.FOG_MODE_EXPONENTIAL and elev >= 25.0 and elev <= 35.0 \
+		and base > 0.0 and low_fog == 0.0 and is_equal_approx(high_fog, base) \
+		and far_mat != null and float(far_mat.get_shader_parameter(&"landing_marks")) == 0.0
+	_check("Visual: entorno cinematográfico y niebla por perfil", ok,
+		"ACES %s, bloom %.2f, umbral %.2f, niebla modo %d, sol %.0f°, altura base %.4f bajo %.4f alto %.4f" % [
+			env.tonemap_mode == Environment.TONE_MAPPER_ACES, env.glow_bloom, env.glow_hdr_threshold, env.fog_mode, elev, base, low_fog, high_fog])
+
+## StressBench: la escena carga y el resumen calcula bien FPS medio, 1 % bajo,
+## percentiles y llamadas de dibujo (datos sintéticos: 99 frames de 10 ms + 1 de 50 ms).
+func _test_stressbench_metrics() -> void:
+	var scene := load("res://tools/bench/StressBench.tscn") as PackedScene
+	var ms := PackedFloat32Array()
+	var dc := PackedInt32Array()
+	for i: int in 99:
+		ms.append(10.0)
+		dc.append(100)
+	ms.append(50.0)
+	dc.append(200)
+	var bench_script: GDScript = load("res://tools/bench/StressBench.gd")
+	var r: Dictionary = bench_script.summarize(ms, dc, dc, dc)
+	var ok: bool = scene != null and r.frames == 100 and absf(r.ms_avg - 10.4) < 0.01 and absf(r.fps_avg - 96.15) < 0.1 \
+		and absf(r.fps_1low - 20.0) < 0.01 and absf(r.ms_p99 - 10.0) < 0.01 and r.draw_max == 200 and absf(r.draw_avg - 101.0) < 0.01
+	_check("Visual: StressBench mide FPS, 1 % bajo, percentiles y draw calls", ok, "%s" % [r])
+
+## Regresión: todos los MultiMesh de la arena llevan sus transformaciones en la escena
+## (antes la .tscn generada en headless no tenía buffer y la decoración era invisible).
+func _test_arena_multimesh_data() -> void:
+	var bad: PackedStringArray = []
+	var total: int = 0
+	var degenerate: int = 0
+	for n: Node in _arena().find_children("*", "MultiMeshInstance3D", true, false):
+		var f := n as MultiMeshFill
+		if f == null or f.xforms.size() != f.multimesh.instance_count or f.xforms.is_empty():
+			bad.append(String(n.name))
+			continue
+		total += f.xforms.size()
+		for t: Transform3D in f.xforms:
+			if absf(t.basis.determinant()) < 1e-6:
+				degenerate += 1
+	_check("Visual: MultiMesh de la arena con datos (no colapsados)", bad.is_empty() and degenerate == 0 and total >= 700,
+		"sin datos %s · instancias %d · degeneradas %d" % [bad, total, degenerate])
+

@@ -34,3 +34,26 @@ float cracks(vec2 p) {
 float bevel_edge(vec4 c) {
 	return c.r * (1.0 - c.g);
 }
+// --- Fase salto visual ---
+// UV planar por eje dominante (triplanar barato: 1 muestra, sin texturas).
+vec2 planar_uv(vec3 p, vec3 n) {
+	vec3 a = abs(n);
+	return a.y > 0.6 ? p.xz : (a.x > a.z ? p.zy : p.xy);
+}
+// Pesos triplanares suaves (para mezclar patrones 2D sin costura en biseles).
+vec3 tri_weights(vec3 n) {
+	vec3 w = pow(abs(n), vec3(4.0));
+	return w / (w.x + w.y + w.z + 1e-4);
+}
+// Rugosidad procedural: variación lenta + micro manchas (evita el plástico uniforme).
+float rough_var(vec3 p) {
+	return (vnoise(p * 0.35) - 0.5) * 0.18 + (vnoise(p * 3.1) - 0.5) * 0.08;
+}
+// Suciedad acumulada en la base de paredes (h = altura de la mancha) y polvo sobre caras superiores.
+float base_grime(float y, float h, vec3 n, float noise) {
+	float wall = 1.0 - step(0.6, abs(n.y));
+	return (1.0 - smoothstep(0.0, h * (0.6 + 0.6 * noise), y)) * wall;
+}
+float top_dust(vec3 n, float noise) {
+	return smoothstep(0.75, 0.95, n.y) * smoothstep(0.35, 0.7, noise);
+}
