@@ -54,11 +54,13 @@ func try_robot_actions(allow_jump: bool) -> bool:
 func try_transform() -> bool:
 	var guardian: bool = mecha.consume_input(InputSetup.GUARDIAN)
 	var tr: bool = mecha.consume_input(InputSetup.TRANSFORM)
-	# Kage-Pyro: sin vehículo, Transformar enciende/apaga la fusión ígnea de la hoja.
-	if tr and mecha.chassis != null and mecha.chassis.fusion_blade:
-		var m := mecha.get_node_or_null("MeleeSystem") as MeleeSystem
-		if m != null:
-			m.toggle_fusion()
+	# Kage-Pyro: la tecla del tercer modo (C / LB+L3) enciende/apaga la fusión ígnea;
+	# Transformar (Q / L3) pasa a planeador kunai.
+	if mecha.chassis != null and mecha.chassis.fusion_blade and (guardian or (tr and pressed(InputSetup.DESCEND))):
+		if mecha.mode == MechaController.Mode.ROBOT:
+			var m := mecha.get_node_or_null("MeleeSystem") as MeleeSystem
+			if m != null:
+				m.toggle_fusion()
 		return false
 	if not (guardian or tr) or not mecha.can_transform_now():
 		return false
@@ -83,6 +85,8 @@ func try_melee_actions() -> bool:
 	if mecha.mode == MechaController.Mode.JET:
 		try_vehicle_special()
 		return false
+	if mecha.is_heli_form():
+		return false   # helicóptero (M-9): miniguns, artillería y misiles; sin espadas
 	var melee := mecha.get_node_or_null("MeleeSystem") as MeleeSystem
 	if melee == null:
 		return false

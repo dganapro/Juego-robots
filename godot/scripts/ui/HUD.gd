@@ -1079,12 +1079,15 @@ func _hint_text(pad: bool) -> String:
 			return ("B turbo · A salto · LB freno · RB habilidad · L3 robot" if pad
 				else "Shift turbo · Espacio salto · Ctrl freno · R habilidad · Q robot · atropella zombis")
 		MechaController.Mode.GUARDIAN:
+			if mecha.is_heli_form():
+				return "Helicóptero · RT miniguns · LT artillería · ↑ misiles · L3 robot" if pad \
+					else "Helicóptero · clic ráfaga · clic D artillería · X misiles · Q robot"
 			var gname: String = mecha.chassis.guardian_name.capitalize() if mecha.chassis != null and mecha.chassis.guardian_name != "GUARDIÁN" else "Vuelo bajo"
 			return ("%s · F/G espada · R especial · Q robot" % gname) if not pad else ("%s · X/Y espada · L3 robot" % gname)
-	if mecha.chassis != null and mecha.chassis.fusion_blade:
-		vname = "fusión"   # Kage-Pyro: transformar = fusión ígnea
 	var extra: String = ""
-	if mecha.has_guardian() and mecha.chassis.guardian_name != "GUARDIÁN":
+	if mecha.chassis != null and mecha.chassis.fusion_blade:
+		extra = (" · LB+L3 " if pad else " · C ") + "fusión"   # Kage-Pyro
+	elif mecha.has_guardian() and mecha.chassis.guardian_name != "GUARDIÁN":
 		extra = (" · LB+L3 " if pad else " · C ") + mecha.chassis.guardian_name.to_lower()
 	return ("X ligero · Y pesado (mantener) · RB especial · L3 %s · Back burst · RT/LT disparo" % vname if pad
 		else "F ligero · G pesado (mantener) · R especial · Q %s · V burst · F1 controles" % vname) + extra

@@ -496,6 +496,7 @@ const VEHICLE_DESC: Dictionary = {
 	ChassisData.VehicleSpecial.DRIFT_SPIN: "Derrape en círculo que barre a los zombis.",
 	ChassisData.VehicleSpecial.STORM_CANNON: "Andanada de artillería en área.",
 	ChassisData.VehicleSpecial.METEOR_STRIKE: "Embestida ígnea invulnerable hacia la mira.",
+	ChassisData.VehicleSpecial.SHURIKEN_DIVE: "Picada hacia la mira soltando abanicos de shurikens al suelo; remonta sola.",
 }
 
 ## [título, descripción] de todas las habilidades del chasis.
@@ -507,9 +508,12 @@ static func ability_rows(c: ChassisData) -> Array:
 		var v: String = String(VEHICLE_DESC.get(c.vehicle_special, ""))
 		out.append(["%s · %s" % [c.vehicle_name, c.vehicle_special_name.to_upper()], "Forma vehículo (transformar). " + v])
 	if c.guardian_mode:
-		out.append([c.guardian_name, "Tercera forma: vuela bajo y conserva espada y armas."])
+		if c.style == ChassisData.Style.M9:
+			out.append([c.guardian_name, "Tercera forma (C): helicóptero de asalto con miniguns en las alas, artillería y misiles. Sin espadas."])
+		else:
+			out.append([c.guardian_name, "Tercera forma: vuela bajo y conserva espada y armas."])
 	if c.fusion_blade:
-		out.append(["FUSIÓN ÍGNEA", "Transformar enciende la hoja: más daño, ruptura y alcance, pero sube la Temperatura."])
+		out.append(["FUSIÓN ÍGNEA", "C (LB+L3) enciende la hoja: más daño, ruptura y alcance, pero sube la Temperatura."])
 	if c.dual_primary:
 		out.append(["MINIGUNS DOBLES", "La ráfaga alterna ambos brazos con poco calor por disparo."])
 	return out
@@ -615,26 +619,30 @@ func _apply_form() -> void:
 	if jf != null:
 		jf.visible = veh
 	var third: bool = form == Form.THIRD
-	# Tercera forma: piernas recogidas y, si tiene rotor (M-9), desplegado.
+	var hf := _model.get_node_or_null("HeliForm") as Node3D
+	if hf != null:
+		hf.visible = third
+		if rf != null and third:
+			rf.visible = false
+	# Tercera forma sin modelo propio: piernas recogidas.
+	var tuck: bool = third and hf == null
 	for pn: String in ["Hip_L", "Hip_R"]:
 		var p := _model.find_child(pn, true, false) as Node3D
 		if p != null:
-			p.rotation.x = deg_to_rad(55.0) if third else 0.0
+			p.rotation.x = deg_to_rad(55.0) if tuck else 0.0
 	for pn: String in ["Knee_L", "Knee_R"]:
 		var p := _model.find_child(pn, true, false) as Node3D
 		if p != null:
-			p.rotation.x = deg_to_rad(-90.0) if third else 0.0
-	var rotor := _model.find_child("HeliRotor", true, false) as Node3D
-	var folded := _model.find_child("RotorFolded", true, false) as Node3D
-	if rotor != null:
-		rotor.visible = third
-	if folded != null:
-		folded.visible = not third
-	_model_pivot.position.y = 3.0 if third else 0.0
+			p.rotation.x = deg_to_rad(-90.0) if tuck else 0.0
+	_model_pivot.position.y = 3.0 if tuck else (1.5 if third else 0.0)
 	var h: float = c.height if c != null else 8.0
-	var dist: float = h * (2.1 if veh else (2.05 if third else 1.75))
+	var dist: float = h * (2.1 if veh else (2.3 if (third and hf != null) else (2.05 if third else 1.75)))
 	var look_y: float = h * (0.25 if veh else 0.55) + _model_pivot.position.y * 0.6
-	_camera.look_at_from_position(Vector3(0.0, look_y + h * 0.18, dist), Vector3(0.0, look_y, 0.0))
+	var cam_up: float = h * 0.18
+	if veh and c != null and c.vehicle_flies():
+		look_y = 3.0
+		cam_up = h * 0.95   # vehículos voladores: vista desde arriba para leer las alas
+	_camera.look_at_from_position(Vector3(0.0, look_y + cam_up, dist), Vector3(0.0, look_y, 0.0))
 
 func _on_view_input(event: InputEvent) -> void:
 	if event is InputEventMouseButton and (event as InputEventMouseButton).button_index == MOUSE_BUTTON_LEFT:

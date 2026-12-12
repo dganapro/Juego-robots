@@ -143,6 +143,8 @@ var touch_sprint: bool = false
 @onready var collision_shape: CollisionShape3D = $CollisionShape3D
 
 var robot_form: Node3D
+## M-9: forma helicóptero (tercer modo) con modelo propio.
+var heli_form: Node3D
 var jet_form: Node3D
 
 var _gravity: float = 9.8
@@ -183,6 +185,8 @@ var _heli_rotor: Node3D
 var _rotor_folded: Node3D
 var _tail_rotor: Node3D
 var _rotor_spin: float = 0.0
+## Kage-Pyro: alas-bufanda del planeador (ondulan en vuelo).
+var _scarf_wings: Array[Node3D] = []
 var _arm_kick: float = 0.0
 var _stagger_pose: float = 0.0
 var _anim_time: float = 0.0
@@ -500,6 +504,7 @@ func _bind_visual() -> void:
 			_pivots[n] = node
 	robot_form = visual.get_node_or_null("RobotForm") as Node3D
 	jet_form = visual.get_node_or_null("JetForm") as Node3D
+	heli_form = visual.get_node_or_null("HeliForm") as Node3D
 	_flames_robot.clear()
 	_flames_jet.clear()
 	if robot_form != null:
@@ -509,6 +514,11 @@ func _bind_visual() -> void:
 	_heli_rotor = visual.find_child("HeliRotor", true, false) as Node3D
 	_rotor_folded = visual.find_child("RotorFolded", true, false) as Node3D
 	_tail_rotor = visual.find_child("TailRotor", true, false) as Node3D
+	_scarf_wings.clear()
+	for wn: String in ["ScarfWing_L", "ScarfWing_R"]:
+		var wnode := visual.find_child(wn, true, false) as Node3D
+		if wnode != null:
+			_scarf_wings.append(wnode)
 	if jet_form != null:
 		for f: Node in jet_form.find_children("Flame*", "Node3D", true, false):
 			_flames_jet.append(f as Node3D)
@@ -585,8 +595,12 @@ func complete_transform(to_mode: Mode) -> void:
 
 func _apply_mode_visuals(m: Mode) -> void:
 	if robot_form != null:
-		robot_form.visible = m != Mode.JET
+		robot_form.visible = m != Mode.JET and not (m == Mode.GUARDIAN and heli_form != null)
 		robot_form.scale = Vector3.ONE
+	if heli_form != null:
+		heli_form.visible = m == Mode.GUARDIAN
+		heli_form.scale = Vector3.ONE
+		heli_form.rotation = Vector3.ZERO
 	if jet_form != null:
 		jet_form.visible = m == Mode.JET
 		jet_form.scale = Vector3.ONE
@@ -780,6 +794,14 @@ func _animate(delta: float) -> void:
 		_animate_jet(delta)
 	if _heli_rotor != null:
 		_animate_rotor(delta)
+	if not _scarf_wings.is_empty() and (mode == Mode.JET or _transforming):
+		# Las alas-bufanda ondulan más rápido cuanto más rápido vuela.
+		var t: float = Time.get_ticks_msec() * 0.001
+		var spd: float = clampf(horizontal_speed() / maxf(flight_speed, 1.0), 0.0, 1.0)
+		for i: int in _scarf_wings.size():
+			var sd: float = -1.0 if i == 0 else 1.0
+			_scarf_wings[i].rotation.z = sd * (0.06 + 0.1 * sin(t * (4.0 + 6.0 * spd) + float(i) * 1.3))
+			_scarf_wings[i].rotation.x = 0.05 * sin(t * 7.0 + float(i))
 
 ## Forma helicóptero (guardián del M-9): rotor desplegado que acelera al despegar.
 func _animate_rotor(delta: float) -> void:
@@ -790,25 +812,41 @@ func _animate_rotor(delta: float) -> void:
 	var target: float = 24.0 if heli else 0.0
 	_rotor_spin = move_toward(_rotor_spin, target, delta * (30.0 if heli else 40.0))
 	_heli_rotor.rotate_y(_rotor_spin * delta)
+	if heli_form != null and mode == Mode.GUARDIAN and not _transforming:
+		# Cabeceo hacia delante al avanzar y alabeo al girar (lectura de helicóptero).
+		var mv: Vector2 = get_move_input()
+		heli_form.rotation.x = lerpf(heli_form.rotation.x, -0.22 * clampf(-mv.y, -1.0, 1.0), 1.0 - exp(-4.0 * delta))
+		heli_form.rotation.z = lerpf(heli_form.rotation.z, -0.25 * mv.x, 1.0 - exp(-4.0 * delta))
 	if _tail_rotor != null:
 		_tail_rotor.rotate_x(_rotor_spin * 1.6 * delta)
 
 func is_rotor_deployed() -> bool:
-	return _heli_rotor != null and _heli_rotor.visible
+	return _heli_rotor != null and _heli_rotor.is_visible_in_tree()
+
+## true si está en forma helicóptero (M-9): sin espadas, armas del helicóptero.
+func is_heli_form() -> bool:
+	return mode == Mode.GUARDIAN and heli_form != null
+
+## Nodo de modelo de cada forma (el guardián sin modelo propio es el robot).
+func _form_node(m: Mode) -> Node3D:
+	match m:
+		Mode.JET:
+			return jet_form
+		Mode.GUARDIAN:
+			return heli_form if heli_form != null else robot_form
+	return robot_form
 
 func _animate_transform() -> void:
-	if robot_form == null or jet_form == null:
-		return
+	var from: Node3D = _form_node(mode)
+	var to: Node3D = _form_node(_transform_to)
+	if from == null or to == null or from == to:
+		return  # robot ↔ guardián sin modelo propio: solo cambia la pose
 	var t: float = _transform_blend
-	if _transform_to != Mode.JET and mode != Mode.JET:
-		return  # robot ↔ guardián: misma forma, solo cambia la pose
-	var to_jet: bool = _transform_to == Mode.JET
-	var robot_amount: float = 1.0 - t if to_jet else t
-	robot_form.visible = robot_amount > 0.02
-	jet_form.visible = robot_amount < 0.98
-	robot_form.scale = Vector3.ONE * lerpf(0.45, 1.0, robot_amount)
-	jet_form.scale = Vector3.ONE * lerpf(1.0, 0.45, robot_amount)
-	visual.rotation.z = TAU * ease(t, -2.2) * (1.0 if to_jet else -1.0)
+	from.visible = t < 0.98
+	to.visible = t > 0.02
+	from.scale = Vector3.ONE * lerpf(1.0, 0.45, t)
+	to.scale = Vector3.ONE * lerpf(0.45, 1.0, t)
+	visual.rotation.z = TAU * ease(t, -2.2) * (1.0 if _transform_to != Mode.ROBOT else -1.0)
 
 func _animate_robot(delta: float) -> void:
 	var hs: float = horizontal_speed()

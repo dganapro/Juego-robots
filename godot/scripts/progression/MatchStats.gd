@@ -84,6 +84,12 @@ func _bind() -> void:
 				if melee.fusion_active:
 					_add_ability("golpes_fusion", 1.0))
 			melee.ability_event.connect(_on_ability)
+		var vab := mecha.get_node_or_null("VehicleAbility") as VehicleAbility
+		if vab != null:
+			vab.used.connect(func(k: ChassisData.VehicleSpecial) -> void:
+				if k == ChassisData.VehicleSpecial.SHURIKEN_DIVE:
+					_add_ability("picadas", 1.0))
+			vab.dive_shurikens.connect(func(n: int) -> void: _add_ability("shurikens_picada", float(n)))
 		var weapons := mecha.get_node_or_null("WeaponSystem") as WeaponSystem
 		if weapons != null:
 			weapons.fired.connect(func(heavy: bool) -> void: _inc(shots, "canon" if heavy else "rafaga"))

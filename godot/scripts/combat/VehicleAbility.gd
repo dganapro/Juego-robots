@@ -20,6 +20,8 @@ signal used(kind: ChassisData.VehicleSpecial)
 ## Embestida con estela: empezó (true) / impactó a n enemigos.
 signal ram_dash_started
 signal ram_dash_hit(count: int)
+## Kage-Pyro: shurikens soltados durante la picada (métricas).
+signal dive_shurikens(count: int)
 
 @export var cooldown_mult: float = 1.0
 
@@ -49,6 +51,16 @@ const RAIL_RANGE: float = 220.0
 const METEOR_TIME: float = 0.5
 const METEOR_SPEED: float = 110.0
 const METEOR_BLAST: float = 14.0
+## Kage-Pyro · PICADA DE SHURIKENS (planeador kunai): picado hacia la mira
+## soltando abanicos de shurikens al suelo y remontada automática al final.
+const DIVE_TIME: float = 0.75
+const DIVE_SPEED: float = 85.0
+const DIVE_PULL_UP: float = 26.0
+const DIVE_FAN_INTERVAL: float = 0.12
+const DIVE_FAN_COUNT: int = 3
+const DIVE_HEAT: float = 15.0
+var dive_fans_fired: int = 0
+var _dive_fan_t: float = 0.0
 ## Embestida con estela (Quick Boost en vehículo a alta velocidad).
 const RAM_DASH_TIME: float = 0.4
 const RAM_DASH_MIN_SPEED_RATIO: float = 0.55
@@ -95,7 +107,7 @@ func is_active() -> bool:
 ## Esquiva y derrape controlan el movimiento mientras duran.
 func overrides_movement() -> bool:
 	return active_t > 0.0 and (kind == ChassisData.VehicleSpecial.LIGHTNING_DASH or kind == ChassisData.VehicleSpecial.DRIFT_SPIN
-		or kind == ChassisData.VehicleSpecial.METEOR_STRIKE)
+		or kind == ChassisData.VehicleSpecial.METEOR_STRIKE or kind == ChassisData.VehicleSpecial.SHURIKEN_DIVE)
 
 func activate() -> bool:
 	if not can_use():
@@ -123,6 +135,18 @@ func activate() -> bool:
 			_mecha.invulnerable_time = maxf(_mecha.invulnerable_time, METEOR_TIME + 0.15)
 			_mecha.camera_rig.fov_kick(10.0)
 			FX.boost_burst(_mecha, _dir)
+		ChassisData.VehicleSpecial.SHURIKEN_DIVE:
+			active_t = DIVE_TIME
+			dive_fans_fired = 0
+			_dive_fan_t = 0.05
+			# Picado: hacia la mira y siempre hacia abajo.
+			_dir = Vector3(_dir.x, minf(_dir.y, -0.45), _dir.z).normalized()
+			_mecha.invulnerable_time = maxf(_mecha.invulnerable_time, 0.3)
+			_mecha.camera_rig.fov_kick(8.0)
+			var w := _mecha.get_node_or_null("WeaponSystem") as WeaponSystem
+			if w != null:
+				w.add_heat(DIVE_HEAT)
+			FX.boost_burst(_mecha, _dir)
 		ChassisData.VehicleSpecial.STORM_CANNON:
 			_pulses_left = STORM_PULSES
 			_pulse_t = 0.0
@@ -130,6 +154,23 @@ func activate() -> bool:
 	changed.emit(0.0)
 	used.emit(kind)
 	return true
+
+## Abanico de shurikens hacia el suelo, por delante del planeador.
+func _dive_fan() -> void:
+	var origin: Vector3 = _mecha.global_position + Vector3.DOWN * 0.5
+	var flat := Vector3(_dir.x, 0.0, _dir.z).normalized()
+	if flat.length() < 0.1:
+		flat = _forward()
+	var col := Color(1.0, 0.45, 0.15)
+	for i: int in DIVE_FAN_COUNT:
+		var spread: float = lerpf(-25.0, 25.0, float(i) / float(DIVE_FAN_COUNT - 1))
+		var d: Vector3 = (flat.rotated(Vector3.UP, deg_to_rad(spread)) + Vector3.DOWN * 1.3).normalized()
+		Projectile.fire(_mecha, origin, d, 110.0, {
+			"damage": _damage(), "knockback": 6.0, "poise": 1.8, "splash": 3.0,
+			"mask": CollisionLayers.PLAYER_PROJECTILE_MASK, "color": col, "size": 0.9, "length": 0.9,
+			"lifetime": 1.6, "shape": "shuriken", "spin": 30.0})
+	dive_fans_fired += 1
+	dive_shurikens.emit(DIVE_FAN_COUNT)
 
 ## Velocidad punta de la forma vehículo actual.
 func vehicle_top_speed() -> float:
@@ -224,6 +265,16 @@ func _physics_process(delta: float) -> void:
 				_area(_mecha.global_position + Vector3.UP * 2.0, 13.0, _damage() * 0.55, Vector3.UP * 8.0, Color(1.0, 0.7, 0.3), true)
 			if active_t <= 0.0:
 				FX.shockwave(_mecha.global_position + Vector3.UP * 0.4, 13.0, Color(1.0, 0.7, 0.3))
+		ChassisData.VehicleSpecial.SHURIKEN_DIVE:
+			var dive_t: float = 1.0 - clampf(active_t / DIVE_TIME, 0.0, 1.0)
+			var v: Vector3 = _dir * DIVE_SPEED
+			if dive_t > 0.7 or _mecha.global_position.y < 4.0:
+				v.y = DIVE_PULL_UP   # remonta al final (o si va a tocar el suelo)
+			_mecha.velocity = v
+			_dive_fan_t -= delta
+			if _dive_fan_t <= 0.0 and dive_t <= 0.75:
+				_dive_fan_t += DIVE_FAN_INTERVAL
+				_dive_fan()
 		ChassisData.VehicleSpecial.METEOR_STRIKE:
 			# Hacia la mira (en 3D: puede caer en picado); no atraviesa el suelo.
 			var v: Vector3 = _dir * METEOR_SPEED

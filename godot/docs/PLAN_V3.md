@@ -512,3 +512,29 @@ Rama `etapa-4.6-hangar-gb4`, encima de `etapa-m9-valkyr`.
   - Las cartas antiguas (`_open_hangar`) quedan solo como selección rápida para las pruebas antiguas y para las mejoras.
 - **Archivos**: `scripts/ui/HangarScreen.gd` (nuevo), `HUD.gd` (`open_hangar_screen`, `is_hangar_screen_open`, `touch_layout_active`), `PauseMenu.gd`, `TouchControls.gd`, `tools/snap_hangar.tscn` (captura).
 - **Pruebas**: 63 → 66 (sin solapes, flujo de inicio y flujo entre oleadas).
+
+## Etapa 4.7 — Planeador kunai (Kage-Pyro) y helicóptero real (M-9)
+Rama `etapa-4.7-kage-planeador`, encima de 4.6.
+
+### Kage-Pyro
+- **Transformación (Q / L3):** pasa a **planeador kunai** (`Vehicle.KUNAI_GLIDER`, forma voladora).
+  - El cuerpo tiene forma de kunai, con punta roja y anilla.
+  - Las dos tiras de la bufanda funcionan como alas largas (pivotes `ScarfWing_*`) que ondulan más rápido cuanto más rápido vuela.
+  - Lleva lanzadores de kunai bajo las alas.
+  - Vuelo: 64 m/s, aceleración 52 y alabeo de 48°.
+- **Picada de shurikens** (R en el planeador): picado hacia la mira (siempre hacia abajo) que suelta abanicos de 3 shurikens al suelo cada 0,12 s y remonta solo al final o cerca del suelo. Cuesta 25 de EN y 15 de Temperatura, y recarga en 6 s.
+- **Fusión ígnea:** pasa a **C** (LB+L3); el botón táctil del tercer modo dice FUSIÓN. Solo se activa en robot.
+
+### M-9 Valkyr
+- **Helicóptero real:** el tercer modo es una forma propia (`HeliForm`), no el robot con hélices. Tiene:
+  - fuselaje y cabina;
+  - alas cortas con miniguns (`HeliMuzzle_L/R`), caja de misiles (`HeliSalvoOrigin`) y artillería (`HeliMuzzle_Cannon`);
+  - rotor principal de 4 palas, cola con rotor y patines con ruedas.
+- **Comportamiento en vuelo:** cabecea al avanzar y se inclina al girar. En helicóptero no hay espadas ni especial; se usan miniguns, artillería y misiles.
+- **Transformación:** las formas se encogen y se cruzan, igual que robot ↔ vehículo.
+- **Menos llamadas de dibujo:** el robot del M-9 pasa de 117 a 82 mallas visibles.
+
+### Pruebas y archivos
+- **Pruebas:** el presupuesto de mallas ahora se mide por forma visible. Antes sumaba todas las formas ocultas.
+- **Archivos:** `ChassisData.gd`, `DataBuilder.gd`, `ChassisBuilder.gd` (`_build_glider`, `_build_heli`), `MechaController.gd` (`heli_form`, transformación genérica, alas), `MechaState.gd`, `VehicleAbility.gd` (`SHURIKEN_DIVE`), `WeaponSystem.gd`, `TouchControls.gd`, `HUD.gd`, `HangarScreen.gd`, `MatchStats.gd`.
+- **Total:** de 66 a 68 pruebas.

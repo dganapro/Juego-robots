@@ -108,6 +108,9 @@ func _run() -> void:
 	await _test_hangar_layout()
 	await _test_hangar_start_flow()
 	await _test_hangar_between_waves()
+	# --- Etapa 4.7: planeador kunai y helicóptero real del M-9 ---
+	await _test_kage_glider()
+	await _test_m9_heli_form()
 
 	_finish()
 
@@ -140,6 +143,10 @@ func _run_only(group: String) -> void:
 			await _test_hangar_layout()
 			await _test_hangar_start_flow()
 			await _test_hangar_between_waves()
+		"planeador":
+			await _test_kage_glider()
+			await _test_m9_heli_form()
+			await _test_kage_fusion()
 
 # ---------------------------------------------------------------------
 func _gfm() -> Node:
@@ -2243,6 +2250,26 @@ func _test_touch_pad_and_haptics() -> void:
 func _mesh_count(n: Node) -> int:
 	return n.find_children("*", "MeshInstance3D", true, false).size()
 
+## Mallas que se dibujan en la forma más cargada (solo se ve una forma a la vez;
+## las piezas ocultas en reposo, como los escapes del Berserker, no cuentan).
+func _form_mesh_max(visual: Node) -> int:
+	var best: int = 0
+	for fname: String in ["RobotForm", "JetForm", "HeliForm"]:
+		var f: Node = visual.get_node_or_null(fname)
+		if f != null:
+			best = maxi(best, _drawn_meshes(f))
+	return best
+
+func _drawn_meshes(n: Node) -> int:
+	var c: int = 0
+	for ch: Node in n.get_children():
+		if ch is Node3D and not (ch as Node3D).visible and ch.name != "RobotForm" and ch.name != "JetForm" and ch.name != "HeliForm":
+			continue
+		if ch is MeshInstance3D:
+			c += 1
+		c += _drawn_meshes(ch)
+	return c
+
 func _light_count(n: Node) -> int:
 	return n.find_children("*", "Light3D", true, false).size()
 
@@ -2252,18 +2279,18 @@ func _test_kage_identity() -> void:
 	await _reset_gv3()
 	var budget: int = 0
 	for id: String in ["gv3", "sr5", "titan_v", "titan01", "ignis01"]:
-		budget = maxi(budget, _mesh_count(ChassisBuilder.build_visual(_chassis(id))))
+		budget = maxi(budget, _form_mesh_max(ChassisBuilder.build_visual(_chassis(id))))
 	var kc := _chassis("kage_pyro")
 	gv3.apply_chassis(kc)
 	await _frames(5)
-	var meshes: int = _mesh_count(gv3.visual)
+	var meshes: int = _form_mesh_max(gv3.visual)
 	var lights: int = _light_count(gv3.visual)
 	var st: Dictionary = (gv3.get_node("Build") as BuildManager).load_state()
 	var gv := _chassis("gv3")
 	var stats_ok: bool = gv3.walk_speed > float(gv.stats.get("walk_speed", 17.0)) and gv3.max_health < 1200.0 \
 		and kc.base_mass < gv.base_mass and kc.base_mass > _chassis("sr5").base_mass \
 		and is_equal_approx(float(st.mass_limit), 68.0) and is_equal_approx(float(st.en_capacity), 75.0) \
-		and not gv3.can_transform and kc.fusion_blade and kc.salvo_kind == ChassisData.SalvoKind.SHURIKENS
+		and gv3.can_transform and kc.vehicle == ChassisData.Vehicle.KUNAI_GLIDER and kc.fusion_blade and kc.salvo_kind == ChassisData.SalvoKind.SHURIKENS
 	var rig_ok: bool = gv3.get_pivot(&"Spine") != null and gv3.get_pivot(&"Elbow_L") != null \
 		and (gv3.get_node("WeaponSystem") as WeaponSystem)._muzzles.has(&"Muzzle_Primary") \
 		and gv3.visual.find_child("Saya", true, false) != null and gv3.visual.find_child("Scarf_A", true, false) != null
@@ -2271,7 +2298,7 @@ func _test_kage_identity() -> void:
 	var in_hangar: bool = (main.get_node("HUD") as HUD)._chassis_list.any(func(c: ChassisData) -> bool: return c.id == &"kage_pyro")
 	gv3.apply_chassis(_chassis("gv3"))
 	await _frames(3)
-	_check("Kage-Pyro: ligero y ágil (masa 33 t, límite 68, EN 75), modelo procedural ≤ presupuesto de mallas y sin luces, en el hangar",
+	_check("Kage-Pyro: ligero y ágil (masa 33 t, límite 68, EN 75), planeador kunai, modelo ≤ presupuesto de mallas por forma y sin luces, en el hangar",
 		stats_ok and rig_ok and melee_ok and meshes <= budget and lights == 0 and in_hangar,
 		"stats %s · rig %s · katana %s · mallas %d (máx. %d) · luces %d · hangar %s" % [stats_ok, rig_ok, melee_ok, meshes, budget, lights, in_hangar])
 
@@ -2348,9 +2375,9 @@ func _test_kage_fusion() -> void:
 	await _seconds(0.6)
 	var d_off: float = 9000.0 - e.health
 	await _seconds(0.5)
-	# Transformar = fusión (sigue en robot).
+	# C (tercer modo) = fusión (sigue en robot).
 	w.heat = 0.0
-	await _tap(IN.TRANSFORM)
+	await _tap(IN.GUARDIAN)
 	await _frames(3)
 	var on_ok: bool = m.fusion_active and gv3.mode == MechaController.Mode.ROBOT
 	var reach_ok: bool = is_equal_approx(m.reach(m.data.combo[0]), m.data.combo[0].reach * m.melee_reach_mult * MeleeSystem.FUSION_REACH)
@@ -2358,7 +2385,7 @@ func _test_kage_fusion() -> void:
 	tc._layout()
 	var label_ok: bool = false
 	for b: Dictionary in tc._buttons:
-		if b.id == &"transform":
+		if b.id == &"guardian":
 			label_ok = String(b.label) == "FUSIÓN ON" and tc._button_visible(b)
 	e.health = 9000.0
 	await _tap(IN.MELEE)
@@ -2370,7 +2397,7 @@ func _test_kage_fusion() -> void:
 	w.add_heat(100.0)
 	await _frames(3)
 	var off_ok: bool = not m.fusion_active
-	await _tap(IN.TRANSFORM)
+	await _tap(IN.GUARDIAN)
 	await _frames(3)
 	var blocked_ok: bool = not m.fusion_active
 	var stats := main.find_child("MatchStats", true, false) as MatchStats
@@ -2380,7 +2407,7 @@ func _test_kage_fusion() -> void:
 	w.overheated = false
 	gv3.apply_chassis(_chassis("gv3"))
 	await _frames(3)
-	_check("Kage-Pyro: fusión ígnea con Transformar (×daño y alcance, sube Temperatura, se apaga al sobrecalentar) y métricas",
+	_check("Kage-Pyro: fusión ígnea con C (×daño y alcance, sube Temperatura, se apaga al sobrecalentar) y métricas",
 		on_ok and reach_ok and label_ok and dmg_ok and heat_ok and off_ok and blocked_ok and stats_ok,
 		"encendida %s · alcance %s · botón %s · daño %d → %d · calor %s · se apaga %s · bloqueada %s · métricas %s" % [on_ok, reach_ok, label_ok, int(d_off), int(d_on), heat_ok, off_ok, blocked_ok, stats_ok])
 
@@ -2446,7 +2473,7 @@ func _test_m9_identity() -> void:
 	await _reset_gv3()
 	var budget: int = 0
 	for id: String in ["gv3", "sr5", "titan_v", "titan01", "ignis01"]:
-		budget = maxi(budget, _mesh_count(ChassisBuilder.build_visual(_chassis(id))))
+		budget = maxi(budget, _form_mesh_max(ChassisBuilder.build_visual(_chassis(id))))
 	var mc := _chassis("m9_valkyr")
 	await _m9()
 	var st: Dictionary = (gv3.get_node("Build") as BuildManager).load_state()
@@ -2458,7 +2485,7 @@ func _test_m9_identity() -> void:
 		and gv3.visual.find_child("HeliRotor", true, false) != null and gv3.visual.find_child("Wheel_FL", true, false) != null
 	var mark := gv3.visual.find_child("UnitMark_R", true, false) as Label3D
 	var mark_ok: bool = mark != null and mark.text.contains("VALKYR")
-	var meshes: int = _mesh_count(gv3.visual)
+	var meshes: int = _form_mesh_max(gv3.visual)
 	var lights: int = _light_count(gv3.visual)
 	var blades_ok: bool = _melee().data.dual_wield and _melee().data.special == MeleeData.Special.BERSERKER
 	var hud := main.get_node("HUD") as HUD
@@ -2686,14 +2713,20 @@ func _test_hangar_start_flow() -> void:
 	hs._select(ki)
 	await _frames(2)
 	var kage_model: bool = is_instance_valid(hs.preview_model()) and hs.preview_model().find_child("Saya", true, false) != null
-	hs._set_form(HangarScreen.Form.VEHICLE)   # el Kage no tiene vehículo → sigue en robot
-	var no_vehicle_ok: bool = hs.current_form() == HangarScreen.Form.ROBOT
+	hs._set_form(HangarScreen.Form.VEHICLE)   # el Kage muestra su planeador kunai
+	var kjf := hs.preview_model().get_node_or_null("JetForm") as Node3D
+	var no_vehicle_ok: bool = hs.current_form() == HangarScreen.Form.VEHICLE and kjf != null and kjf.visible \
+		and kjf.find_child("ScarfWing_L", true, false) != null
+	hs._set_form(HangarScreen.Form.THIRD)   # sin tercera forma → sigue en vehículo
+	no_vehicle_ok = no_vehicle_ok and hs.current_form() == HangarScreen.Form.VEHICLE
 	var mi: int = hs.chassis_list.find(_chassis_in(hs, &"m9_valkyr"))
 	hs._select(mi)
 	hs._set_form(HangarScreen.Form.THIRD)
 	await _frames(2)
 	var rotor := hs.preview_model().find_child("HeliRotor", true, false) as Node3D
-	var heli_ok: bool = hs.current_form() == HangarScreen.Form.THIRD and rotor != null and rotor.visible
+	var hform := hs.preview_model().get_node_or_null("HeliForm") as Node3D
+	var heli_ok: bool = hs.current_form() == HangarScreen.Form.THIRD and rotor != null and rotor.is_visible_in_tree() \
+		and hform != null and hform.visible and not (hs.preview_model().get_node("RobotForm") as Node3D).visible
 	hs._set_form(HangarScreen.Form.VEHICLE)
 	await _frames(1)
 	var jf := hs.preview_model().get_node_or_null("JetForm") as Node3D
@@ -2732,7 +2765,7 @@ func _test_hangar_start_flow() -> void:
 	await _frames(3)
 	_check("Hangar GB4 (inicio): modelo 3D y formas (jeep/helicóptero), giro, ficha con peso de tus piezas y habilidades, carga y visor liberado",
 		open_ok and nav_ok and kage_model and no_vehicle_ok and heli_ok and jeep_ok and rot_ok and info_ok and no_pause and loading_ok and applied,
-		"abre %s · mando %s · modelo %s · sin vehículo %s · heli %s · jeep %s · giro %s · ficha %s · sin pausa encima %s · carga %s · aplicado/liberado %s" % [open_ok, nav_ok, kage_model, no_vehicle_ok, heli_ok, jeep_ok, rot_ok, info_ok, no_pause, loading_ok, applied])
+		"abre %s · mando %s · modelo %s · planeador %s · heli %s · jeep %s · giro %s · ficha %s · sin pausa encima %s · carga %s · aplicado/liberado %s" % [open_ok, nav_ok, kage_model, no_vehicle_ok, heli_ok, jeep_ok, rot_ok, info_ok, no_pause, loading_ok, applied])
 
 func _chassis_in(hs: HangarScreen, id: StringName) -> ChassisData:
 	for c: ChassisData in hs.chassis_list:
@@ -2796,3 +2829,108 @@ func _test_hangar_between_waves() -> void:
 	_check("Hangar GB4 (entre oleadas): pausa con temporizador y métricas congelados, volver sin elegir, elegir conserva piezas y reanuda",
 		paused_ok and back_ok and chosen_ok,
 		"pausa/congelado %s (temporizador %.2f s) · volver %s · elegir %s (chasis %s, piezas %d→%d, pausa %s)" % [paused_ok, t0, back_ok, chosen_ok, gv3.chassis.id, parts0, build.equipped.size(), get_tree().paused])
+
+
+# =====================================================================
+# Etapa 4.7 · Planeador kunai (Kage-Pyro) y helicóptero real (M-9)
+# =====================================================================
+## Q = planeador (vuela, rápido, alas que ondulan), C no transforma ahí, y la
+## picada de shurikens baja hacia la mira soltando abanicos y remonta sola.
+func _test_kage_glider() -> void:
+	await _reset_gv3(Vector3(20.0, 0.0, 100.0))
+	gv3.apply_chassis(_chassis("kage_pyro"))
+	gv3.max_health = 99999.0
+	gv3.health = 99999.0
+	await _frames(5)
+	await _tap(IN.TRANSFORM)
+	await _seconds(gv3.transform_duration + 0.2)
+	var fly_ok: bool = gv3.mode == MechaController.Mode.JET and gv3.vehicle_flies() and gv3.state_machine.current_name() == &"FlightMode" \
+		and gv3.jet_form.visible and not gv3.robot_form.visible
+	var wing := gv3.visual.find_child("ScarfWing_L", true, false) as Node3D
+	var w0: float = wing.rotation.z
+	Input.action_press(IN.MOVE_FORWARD)
+	await _seconds(1.5)
+	var speed: float = gv3.horizontal_speed()
+	Input.action_release(IN.MOVE_FORWARD)
+	var wave_ok: bool = absf(wing.rotation.z - w0) > 0.001
+	var fast_ok: bool = speed > gv3.walk_speed * 1.5
+	# C en el planeador no hace nada (la fusión es del robot).
+	await _tap(IN.GUARDIAN)
+	await _frames(3)
+	var c_ok: bool = gv3.mode == MechaController.Mode.JET and not _melee().fusion_active
+	# Picada de shurikens desde altura.
+	gv3.global_position.y = 30.0
+	gv3.velocity = Vector3.ZERO
+	gv3.energy = gv3.max_energy
+	var w := gv3.get_node("WeaponSystem") as WeaponSystem
+	w.heat = 0.0
+	var ab := gv3.get_node("VehicleAbility") as VehicleAbility
+	ab.cooldown = 0.0
+	var shots: Array[int] = [0]
+	var cb := func(n: int) -> void: shots[0] += n
+	ab.dive_shurikens.connect(cb)
+	var y0: float = gv3.global_position.y
+	await _tap(IN.SPECIAL)
+	await _seconds(0.35)
+	var diving: bool = ab.is_active() and gv3.global_position.y < y0 - 3.0
+	var heat_ok: bool = w.heat >= VehicleAbility.DIVE_HEAT * 0.7
+	await _seconds(VehicleAbility.DIVE_TIME)
+	ab.dive_shurikens.disconnect(cb)
+	var pulled_up: bool = not ab.is_active() and gv3.global_position.y > 3.0
+	var stats := main.find_child("MatchStats", true, false) as MatchStats
+	var stats_ok: bool = stats != null and float(stats.abilities.get("picadas", 0.0)) >= 1.0 and float(stats.abilities.get("shurikens_picada", 0.0)) >= 6.0
+	var dive_ok: bool = diving and shots[0] >= 6 and heat_ok and pulled_up and stats_ok
+	await _tap(IN.TRANSFORM)
+	await _seconds(gv3.transform_duration + 0.4)
+	var back_ok: bool = gv3.mode == MechaController.Mode.ROBOT
+	gv3.apply_chassis(_chassis("gv3"))
+	w.heat = 0.0
+	await _frames(3)
+	_check("Kage-Pyro: planeador kunai (Q, vuela rápido, alas-bufanda que ondulan), C sin efecto en vuelo y picada de shurikens que remonta",
+		fly_ok and fast_ok and wave_ok and c_ok and dive_ok and back_ok,
+		"vuela %s · velocidad %.1f m/s %s · alas %s · C %s · picada %s (baja %s, shurikens %d, calor %s, remonta %s, métricas %s) · vuelve %s" % [fly_ok, speed, fast_ok, wave_ok, c_ok, dive_ok, diving, shots[0], heat_ok, pulled_up, stats_ok, back_ok])
+
+## El helicóptero del M-9 es una forma propia (no el robot con hélices): se ve el
+## modelo de helicóptero, dispara desde las alas, sin espadas, y vuelve a robot.
+func _test_m9_heli_form() -> void:
+	await _reset_gv3(Vector3(20.0, 0.0, 100.0))
+	await _m9()
+	await _tap(IN.GUARDIAN)
+	await _seconds(gv3.transform_duration * 0.5)
+	var mid_ok: bool = gv3.heli_form.visible   # durante la transformación ya aparece
+	await _seconds(gv3.transform_duration * 0.5 + 0.2)
+	var form_ok: bool = gv3.mode == MechaController.Mode.GUARDIAN and gv3.is_heli_form() and gv3.heli_form.visible \
+		and not gv3.robot_form.visible and gv3.is_rotor_deployed()
+	# Sin espadas en helicóptero.
+	await _tap(IN.MELEE)
+	await _frames(4)
+	var no_melee: bool = gv3.state_machine.current_name() != &"MeleeAttack"
+	# Armas desde las alas del helicóptero.
+	var w := gv3.get_node("WeaponSystem") as WeaponSystem
+	w.heat = 0.0
+	Input.action_press(IN.FIRE_PRIMARY)
+	await _frames(6)
+	Input.action_release(IN.FIRE_PRIMARY)
+	var heli_guns: bool = String(w._primary_slot()).begins_with("HeliMuzzle")
+	w._secondary_cd = 0.0
+	var peak: float = 0.0
+	await _tap(IN.FIRE_SECONDARY)
+	for i: int in 12:
+		await _frames(1)
+		peak = maxf(peak, w.recoil_offset(&"HeliMuzzle_Cannon"))
+	var origin_ok: bool = w._salvo_origin() != null and w._salvo_origin().name == "HeliSalvoOrigin"
+	var tc := _tc()
+	tc._layout()
+	var touch_ok: bool = true
+	for b: Dictionary in tc._buttons:
+		if b.id == &"melee" or b.id == &"heavy" or b.id == &"special":
+			touch_ok = touch_ok and not tc._button_visible(b)
+	await _tap(IN.TRANSFORM)
+	await _seconds(gv3.transform_duration + 0.4)
+	var back_ok: bool = gv3.mode == MechaController.Mode.ROBOT and gv3.robot_form.visible and not gv3.heli_form.visible
+	gv3.apply_chassis(_chassis("gv3"))
+	w.heat = 0.0
+	await _frames(3)
+	_check("M-9 Valkyr: se transforma en helicóptero real (modelo propio con rotor), dispara desde las alas, sin espadas y vuelve a robot",
+		mid_ok and form_ok and no_melee and heli_guns and peak > 0.1 and origin_ok and touch_ok and back_ok,
+		"aparece en la transformación %s · forma %s · sin espadas %s · miniguns de ala %s · artillería %.2f · misiles del ala %s · táctil %s · vuelve %s" % [mid_ok, form_ok, no_melee, heli_guns, peak, origin_ok, touch_ok, back_ok])

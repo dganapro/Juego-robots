@@ -6,9 +6,9 @@ extends Resource
 
 enum Style { GV3, SR5, TITAN_V, TITAN_01, IGNIS, KAGE, M9 }
 ## Forma de vehículo (Mode.JET de MechaController = "forma vehículo", sea cual sea).
-enum Vehicle { NONE, JET, BIKE, APC, LAND_SHIP, METEOR, JEEP }
+enum Vehicle { NONE, JET, BIKE, APC, LAND_SHIP, METEOR, JEEP, KUNAI_GLIDER }
 ## Habilidad especial de la forma vehículo (la del robot vive en MeleeData.special).
-enum VehicleSpecial { NONE, RAIL_CANNON, LIGHTNING_DASH, DRIFT_SPIN, STORM_CANNON, METEOR_STRIKE }
+enum VehicleSpecial { NONE, RAIL_CANNON, LIGHTNING_DASH, DRIFT_SPIN, STORM_CANNON, METEOR_STRIKE, SHURIKEN_DIVE }
 ## Qué lanza la tecla de salva aérea (la purga ≥ 75 % es igual para todos).
 enum SalvoKind { MISSILES, SHURIKENS }
 
@@ -61,7 +61,7 @@ enum SalvoKind { MISSILES, SHURIKENS }
 
 ## Formas que vuelan (FlightMode): caza del GV-3 y meteoro de impulso del IGNIS-01.
 func vehicle_flies() -> bool:
-	return vehicle == Vehicle.JET or vehicle == Vehicle.METEOR
+	return vehicle == Vehicle.JET or vehicle == Vehicle.METEOR or vehicle == Vehicle.KUNAI_GLIDER
 
 @export_group("Armas")
 @export var melee: MeleeData
@@ -70,7 +70,7 @@ func vehicle_flies() -> bool:
 @export var gun_affinity: float = 1.0
 ## Salva del chasis: misiles en parábola (por defecto) o shurikens (Kage-Pyro).
 @export var salvo_kind: SalvoKind = SalvoKind.MISSILES
-## Kage-Pyro: sin vehículo, «Transformar» enciende/apaga la FUSIÓN ÍGNEA de la hoja.
+## Kage-Pyro: la tecla del tercer modo (C / LB+L3) enciende/apaga la FUSIÓN ÍGNEA.
 @export var fusion_blade: bool = false
 ## M-9: ametralladoras rotativas en AMBOS brazos (la ráfaga alterna bocas y patadas).
 @export var dual_primary: bool = false
