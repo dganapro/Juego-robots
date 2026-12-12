@@ -538,3 +538,17 @@ Rama `etapa-4.7-kage-planeador`, encima de 4.6.
 - **Pruebas:** el presupuesto de mallas ahora se mide por forma visible. Antes sumaba todas las formas ocultas.
 - **Archivos:** `ChassisData.gd`, `DataBuilder.gd`, `ChassisBuilder.gd` (`_build_glider`, `_build_heli`), `MechaController.gd` (`heli_form`, transformación genérica, alas), `MechaState.gd`, `VehicleAbility.gd` (`SHURIKEN_DIVE`), `WeaponSystem.gd`, `TouchControls.gd`, `HUD.gd`, `HangarScreen.gd`, `MatchStats.gd`.
 - **Total:** de 66 a 68 pruebas.
+
+### Ajuste 12-12: jet sombra supersónico
+La forma vehículo del Kage-Pyro deja de ser un planeador y pasa a ser un **JET SOMBRA**. Es un diseño original inspirado en los reactores de reconocimiento supersónicos:
+- Fuselaje largo y plano con «chines», morro afilado y ala delta.
+- Dos góndolas de motor con conos de admisión y escapes ámbar.
+- Derivas gemelas inclinadas hacia dentro.
+- Negro mate con filetes rojos.
+- Dos cintas de bufanda que ondean tras las derivas.
+
+Cambios de valores:
+- Vuelo: 64 → 76 m/s; aceleración 52 → 58; alabeo 48° → 52°.
+- 77 mallas en la forma más cargada.
+
+El enum interno sigue siendo `Vehicle.KUNAI_GLIDER`; el nombre visible pasa a «JET SOMBRA». Solo se reconstruye `horda-beta/`.

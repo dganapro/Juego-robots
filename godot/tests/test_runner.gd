@@ -2298,7 +2298,7 @@ func _test_kage_identity() -> void:
 	var in_hangar: bool = (main.get_node("HUD") as HUD)._chassis_list.any(func(c: ChassisData) -> bool: return c.id == &"kage_pyro")
 	gv3.apply_chassis(_chassis("gv3"))
 	await _frames(3)
-	_check("Kage-Pyro: ligero y ágil (masa 33 t, límite 68, EN 75), planeador kunai, modelo ≤ presupuesto de mallas por forma y sin luces, en el hangar",
+	_check("Kage-Pyro: ligero y ágil (masa 33 t, límite 68, EN 75), jet sombra, modelo ≤ presupuesto de mallas por forma y sin luces, en el hangar",
 		stats_ok and rig_ok and melee_ok and meshes <= budget and lights == 0 and in_hangar,
 		"stats %s · rig %s · katana %s · mallas %d (máx. %d) · luces %d · hangar %s" % [stats_ok, rig_ok, melee_ok, meshes, budget, lights, in_hangar])
 
@@ -2890,7 +2890,7 @@ func _test_kage_glider() -> void:
 	gv3.apply_chassis(_chassis("gv3"))
 	w.heat = 0.0
 	await _frames(3)
-	_check("Kage-Pyro: planeador kunai (Q, vuela rápido, alas-bufanda que ondulan), C sin efecto en vuelo y picada de shurikens que remonta",
+	_check("Kage-Pyro: jet sombra supersónico (Q, vuela rápido, cintas de bufanda que ondean), C sin efecto en vuelo y picada de shurikens que remonta",
 		fly_ok and fast_ok and wave_ok and c_ok and dive_ok and back_ok,
 		"vuela %s · velocidad %.1f m/s %s · alas %s · C %s · picada %s (baja %s, shurikens %d, calor %s, remonta %s, métricas %s) · vuelve %s" % [fly_ok, speed, fast_ok, wave_ok, c_ok, dive_ok, diving, shots[0], heat_ok, pulled_up, stats_ok, back_ok])
 

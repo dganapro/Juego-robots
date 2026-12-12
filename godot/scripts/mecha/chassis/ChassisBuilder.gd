@@ -607,39 +607,46 @@ func _build_m9(rig: Node3D) -> void:
 		_box(mount, "AmmoBelt", Vector3(0.18, 0.9, 0.5), Vector3(0.45 * sd3, -0.2, 0.35), "accent", Vector3(20.0, 0.0, 0.0))
 		_marker(mount, "Muzzle_Primary" if s3 == "R" else "Muzzle_PrimaryB", Vector3(0.0, -2.2, -0.1))
 
-## Kage-Pyro · Planeador kunai: cuerpo en forma de kunai (punta roja y anilla
-## trasera), las dos tiras de la bufanda abiertas como alas largas (pivotes
-## "ScarfWing_*" que ondulan en vuelo), lanzadores de kunai bajo las alas y
-## escapes ámbar. Sin luces.
+## Kage-Pyro · Jet sombra (diseño original inspirado en los reactores de
+## reconocimiento supersónicos): fuselaje largo y plano con «chines» que se
+## funden en un ala delta, morro afilado, dos góndolas de motor a media ala con
+## conos de admisión y escapes ámbar, derivas gemelas inclinadas hacia dentro,
+## negro mate con filetes rojos. Dos cintas de bufanda (pivotes "ScarfWing_*")
+## ondean detrás de las derivas. Sin luces.
 func _build_glider(jet: Node3D) -> void:
 	var f := _pivot(jet, "Airframe", Vector3(0.0, 3.0, 0.0))
-	# Hoja del kunai (morro) y cuerpo
-	_box(f, "Blade", Vector3(1.1, 0.35, 3.6), Vector3(0.0, 0.0, -4.6), "dark")
-	_box(f, "BladeEdge", Vector3(0.3, 0.38, 3.4), Vector3(0.0, 0.02, -4.7), "accent")
-	_box(f, "BladeTip", Vector3(0.5, 0.3, 1.1), Vector3(0.0, 0.0, -6.8), "accent", Vector3(0.0, 45.0, 0.0))
-	_box(f, "Body", Vector3(1.7, 0.9, 4.2), Vector3(0.0, 0.0, -0.8), "primary")
-	_box(f, "Spine", Vector3(0.6, 0.4, 3.6), Vector3(0.0, 0.6, -0.4), "secondary")
-	_box(f, "Visor", Vector3(0.9, 0.3, 1.2), Vector3(0.0, 0.5, -2.4), "glow", Vector3(-8.0, 0.0, 0.0))
-	_box(f, "Grip", Vector3(0.8, 0.7, 2.6), Vector3(0.0, -0.05, 2.4), "dark")
-	_box(f, "GripWrap", Vector3(0.85, 0.75, 0.25), Vector3(0.0, -0.05, 1.6), "accent")
-	_box(f, "GripWrap2", Vector3(0.85, 0.75, 0.25), Vector3(0.0, -0.05, 2.6), "accent")
-	_cyl(f, "Ring", 0.9, 0.22, Vector3(0.0, 0.0, 4.2), "secondary", Vector3(90.0, 0.0, 0.0))
-	_cyl(f, "RingGlow", 0.62, 0.24, Vector3(0.0, 0.0, 4.2), "glow", Vector3(90.0, 0.0, 0.0))
+	# Fuselaje, morro y cabina
+	_box(f, "Fuselage", Vector3(1.3, 0.6, 9.6), Vector3(0.0, 0.0, -0.6), "dark")
+	_box(f, "Nose", Vector3(0.85, 0.42, 4.2), Vector3(0.0, -0.04, -7.4), "dark", Vector3(3.0, 0.0, 0.0))
+	_box(f, "NoseTip", Vector3(0.36, 0.26, 2.0), Vector3(0.0, -0.12, -10.2), "accent", Vector3(4.0, 45.0, 0.0))
+	_box(f, "Canopy", Vector3(0.6, 0.32, 1.6), Vector3(0.0, 0.42, -5.4), "glass", Vector3(-6.0, 0.0, 0.0))
+	_box(f, "SpineLine", Vector3(0.12, 0.62, 7.5), Vector3(0.0, 0.03, -2.0), "accent")
 	for side: int in [-1, 1]:
 		var s: String = "L" if side < 0 else "R"
-		# Alas-bufanda: pivote en el hombro del kunai, tira larga y punta incandescente
-		var w := _pivot(f, "ScarfWing_" + s, Vector3(0.8 * side, 0.2, -0.4))
-		# Tira continua barrida hacia atrás (dos tramos unidos) con punta incandescente
-		_box(w, "ScarfWingA", Vector3(5.0, 0.08, 1.3), Vector3(2.5 * side, 0.0, 0.5), "accent", Vector3(0.0, -18.0 * side, 0.0))
-		_box(w, "ScarfWingB", Vector3(2.3, 0.07, 0.95), Vector3(5.81 * side, -0.03, 1.85), "accent", Vector3(0.0, -32.0 * side, 0.0))
-		_box(w, "ScarfWingTip", Vector3(0.8, 0.08, 0.75), Vector3(6.85 * side, -0.05, 2.5), "glow", Vector3(0.0, -32.0 * side, 0.0))
-		_box(f, "Fin_" + s, Vector3(0.1, 0.9, 1.4), Vector3(0.55 * side, 0.6, 1.9), "dark", Vector3(-20.0, 0.0, -18.0 * side))
-		_cyl(f, "Exhaust_" + s, 0.32, 0.9, Vector3(0.55 * side, -0.25, 3.6), "joint", Vector3(90.0, 0.0, 0.0))
-		_marker(f, "JetThrusterFX_" + s, Vector3(0.55 * side, -0.25, 4.1))
-		var mount := _marker(f, "JetWeaponMount_" + s, Vector3(1.3 * side, -0.4, -1.6))
-		_box(mount, "JetGun", Vector3(0.22, 0.22, 1.5), Vector3(0.0, 0.0, -0.4), "dark")
-		_box(mount, "KunaiTip", Vector3(0.18, 0.18, 0.4), Vector3(0.0, 0.0, -1.2), "accent", Vector3(0.0, 45.0, 0.0))
-		_marker(mount, "JetMuzzle_" + s, Vector3(0.0, 0.0, -1.5))
+		# «Chines»: aletas finas a lo largo del morro que se abren hacia el ala
+		_box(f, "Chine_" + s, Vector3(1.0, 0.07, 6.6), Vector3(0.9 * side, -0.05, -4.6), "dark", Vector3(0.0, -5.0 * side, 0.0))
+		_box(f, "ChineEdge_" + s, Vector3(0.1, 0.09, 6.4), Vector3(1.38 * side, -0.05, -4.4), "accent", Vector3(0.0, -5.0 * side, 0.0))
+		# Ala delta: tramo interior ancho + tramo exterior barrido
+		_box(f, "WingInner_" + s, Vector3(3.6, 0.12, 5.4), Vector3(2.3 * side, -0.08, 2.0), "dark")
+		_box(f, "WingOuter_" + s, Vector3(2.6, 0.1, 3.0), Vector3(4.9 * side, -0.1, 3.0), "dark", Vector3(0.0, -24.0 * side, 0.0))
+		_box(f, "WingEdge_" + s, Vector3(3.8, 0.12, 0.12), Vector3(4.2 * side, -0.08, 0.3), "accent", Vector3(0.0, -36.0 * side, 0.0))
+		# Góndola de motor con cono de admisión y escape incandescente
+		_cyl(f, "Nacelle_" + s, 0.72, 7.4, Vector3(2.6 * side, 0.0, 1.4), "joint", Vector3(90.0, 0.0, 0.0))
+		# Cono de admisión escalonado (base oscura y punta roja)
+		_cyl(f, "Spike_" + s, 0.42, 0.9, Vector3(2.6 * side, 0.0, -2.6), "dark", Vector3(90.0, 0.0, 0.0))
+		_cyl(f, "SpikeTip_" + s, 0.18, 1.0, Vector3(2.6 * side, 0.0, -3.5), "accent", Vector3(90.0, 0.0, 0.0))
+		_cyl(f, "Exhaust_" + s, 0.58, 0.25, Vector3(2.6 * side, 0.0, 5.15), "glow", Vector3(90.0, 0.0, 0.0))
+		_marker(f, "JetThrusterFX_" + s, Vector3(2.6 * side, 0.0, 5.4))
+		# Derivas gemelas inclinadas hacia dentro sobre las góndolas
+		_box(f, "Tail_" + s, Vector3(0.12, 2.1, 1.9), Vector3(2.45 * side, 1.25, 3.9), "dark", Vector3(-18.0, 0.0, 15.0 * side))
+		# Cinta de bufanda que ondea tras la deriva
+		var w := _pivot(f, "ScarfWing_" + s, Vector3(2.2 * side, 2.1, 4.6))
+		_box(w, "ScarfWingA", Vector3(0.32, 0.05, 3.4), Vector3(0.0, 0.0, 1.7), "accent")
+		_box(w, "ScarfWingTip", Vector3(0.34, 0.06, 0.5), Vector3(0.0, 0.0, 3.5), "glow")
+		# Lanzadores de kunai bajo el fuselaje
+		var mount := _marker(f, "JetWeaponMount_" + s, Vector3(1.0 * side, -0.45, -2.2))
+		_box(mount, "JetGun", Vector3(0.2, 0.2, 1.4), Vector3(0.0, 0.0, -0.4), "dark")
+		_marker(mount, "JetMuzzle_" + s, Vector3(0.0, 0.0, -1.2))
 
 ## M-9 · Helicóptero de asalto: fuselaje angular verde oliva, cabina, alas
 ## cortas con miniguns (HeliMuzzle_L/R), caja de misiles en el ala izquierda

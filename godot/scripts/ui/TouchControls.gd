@@ -236,7 +236,7 @@ func _has_fusion() -> bool:
 func _transform_label() -> String:
 	if mecha == null or mecha.chassis == null:
 		return "TRANSF."
-	return "ROBOT" if mecha.mode != MechaController.Mode.ROBOT else mecha.chassis.vehicle_name.left(9)
+	return "ROBOT" if mecha.mode != MechaController.Mode.ROBOT else mecha.chassis.vehicle_name.left(10)
 
 func _hangar_available() -> bool:
 	if hud == null or hud.director == null:

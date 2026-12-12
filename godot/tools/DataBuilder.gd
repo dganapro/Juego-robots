@@ -452,7 +452,7 @@ static func _build_chassis() -> void:
 	kg.id = &"kage_pyro"
 	kg.display_name = "Kage-Pyro Shinobi-07"
 	kg.role = "Ninja ígneo · sigilo y velocidad"
-	kg.description = "Ligero y muy ágil. Se transforma en PLANEADOR KUNAI (Q) con picada de shurikens. Katana con FUSIÓN ÍGNEA (C: más daño y ruptura, sube la Temperatura). Especial: Infierno ninja, rastro de fuego."
+	kg.description = "Ligero y muy ágil. Se transforma en JET SOMBRA supersónico (Q) con picada de shurikens. Katana con FUSIÓN ÍGNEA (C: más daño y ruptura, sube la Temperatura). Especial: Infierno ninja, rastro de fuego."
 	kg.style = ChassisData.Style.KAGE
 	kg.height = 7.8
 	kg.radius = 1.8
@@ -460,7 +460,7 @@ static func _build_chassis() -> void:
 	kg.armor = 0.04
 	kg.can_transform = true
 	kg.vehicle = ChassisData.Vehicle.KUNAI_GLIDER
-	kg.vehicle_name = "PLANEADOR"
+	kg.vehicle_name = "JET SOMBRA"
 	kg.vehicle_special = ChassisData.VehicleSpecial.SHURIKEN_DIVE
 	kg.vehicle_special_name = "Picada de shurikens"
 	kg.vehicle_special_cooldown = 6.0
@@ -472,7 +472,7 @@ static func _build_chassis() -> void:
 	kg.stats = {"walk_speed": 21.0, "ground_acceleration": 82.0, "turn_speed": 13.5, "jump_velocity": 18.5,
 		"boost_distance": 15.5, "boost_energy_cost": 13.0, "max_health": 900.0, "max_energy": 115.0,
 		"energy_regen": 38.0, "hover_energy_per_sec": 22.0, "stagger_threshold": 95.0, "boost_iframes": 0.24,
-		"salvo_cooldown": 4.5, "flight_speed": 64.0, "flight_acceleration": 52.0, "flight_bank_deg": 48.0,
+		"salvo_cooldown": 4.5, "flight_speed": 76.0, "flight_acceleration": 58.0, "flight_bank_deg": 52.0,
 		"primary_rate_jet": 12.0}
 	kg.melee = load(DIR + "melee/kage_katana.tres")
 	kg.melee_affinity = 1.3

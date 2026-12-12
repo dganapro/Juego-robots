@@ -8,7 +8,7 @@ script = ExtResource("2_5rf07")
 id = &"kage_pyro"
 display_name = "Kage-Pyro Shinobi-07"
 role = "Ninja ígneo · sigilo y velocidad"
-description = "Ligero y muy ágil. Se transforma en PLANEADOR KUNAI (Q) con picada de shurikens. Katana con FUSIÓN ÍGNEA (C: más daño y ruptura, sube la Temperatura). Especial: Infierno ninja, rastro de fuego."
+description = "Ligero y muy ágil. Se transforma en JET SOMBRA supersónico (Q) con picada de shurikens. Katana con FUSIÓN ÍGNEA (C: más daño y ruptura, sube la Temperatura). Especial: Infierno ninja, rastro de fuego."
 style = 5
 height = 7.8
 radius = 1.8
@@ -21,9 +21,9 @@ stats = {
 "boost_energy_cost": 13.0,
 "boost_iframes": 0.24,
 "energy_regen": 38.0,
-"flight_acceleration": 52.0,
-"flight_bank_deg": 48.0,
-"flight_speed": 64.0,
+"flight_acceleration": 58.0,
+"flight_bank_deg": 52.0,
+"flight_speed": 76.0,
 "ground_acceleration": 82.0,
 "hover_energy_per_sec": 22.0,
 "jump_velocity": 18.5,
@@ -39,7 +39,7 @@ armor = 0.04
 can_transform = true
 model_set = &"kage_pyro"
 vehicle = 7
-vehicle_name = "PLANEADOR"
+vehicle_name = "JET SOMBRA"
 vehicle_special = 6
 vehicle_special_name = "Picada de shurikens"
 vehicle_special_energy = 25.0

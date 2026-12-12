@@ -795,13 +795,16 @@ func _animate(delta: float) -> void:
 	if _heli_rotor != null:
 		_animate_rotor(delta)
 	if not _scarf_wings.is_empty() and (mode == Mode.JET or _transforming):
-		# Las alas-bufanda ondulan más rápido cuanto más rápido vuela.
+		# Las cintas de bufanda del jet ondean más rápido cuanto más rápido vuela.
 		var t: float = Time.get_ticks_msec() * 0.001
 		var spd: float = clampf(horizontal_speed() / maxf(flight_speed, 1.0), 0.0, 1.0)
 		for i: int in _scarf_wings.size():
 			var sd: float = -1.0 if i == 0 else 1.0
-			_scarf_wings[i].rotation.z = sd * (0.06 + 0.1 * sin(t * (4.0 + 6.0 * spd) + float(i) * 1.3))
-			_scarf_wings[i].rotation.x = 0.05 * sin(t * 7.0 + float(i))
+			# Cintas que ondean tras el jet: latigazo vertical y lateral.
+			var ph: float = t * (5.0 + 9.0 * spd) + float(i) * 1.3
+			_scarf_wings[i].rotation.z = sd * 0.05 * sin(ph)
+			_scarf_wings[i].rotation.x = 0.14 * sin(ph * 1.3)
+			_scarf_wings[i].rotation.y = sd * 0.12 * sin(ph * 0.8)
 
 ## Forma helicóptero (guardián del M-9): rotor desplegado que acelera al despegar.
 func _animate_rotor(delta: float) -> void:
