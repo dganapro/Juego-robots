@@ -427,7 +427,7 @@ static func _rubble(deco: Node3D) -> void:
 			var b := Basis.from_euler(Vector3(rng.randf_range(-0.5, 0.5), rng.randf() * TAU, rng.randf_range(-0.5, 0.5))).scaled(s)
 			var off := Vector3(rng.randf_range(-6.0, 6.0), s.y * 0.3, rng.randf_range(-6.0, 6.0))
 			list.append(Transform3D(b, c + off))
-	_multimesh(deco, "Rubble", BevelMesh.box(Vector3.ONE, 0.12), "concrete", list, true)
+	_multimesh(deco, "Rubble", BevelMesh.box(Vector3.ONE, 0.12), "concrete", _shuffled(list, 405), true)
 
 ## Farolas a lo largo de la avenida (postes + cabezas emisivas, sin luces reales).
 static func _street_lamps(deco: Node3D) -> void:
@@ -535,6 +535,19 @@ static func _spawns(root: Node3D) -> void:
 ## vigas y barriles cercanos no). Ver test "salto_visual" en tests/test_runner.gd.
 const INDUSTRIAL_FAMILIES: PackedStringArray = ["WallModules", "IBeams", "Barrels", "Bollards", "MiniJersey", "HazardMarks", "Backdrop", "Beacons"]
 
+## Orden aleatorio determinista: así visible_instance_count (densidad por perfil)
+## aclara la familia de forma pareja en vez de cortar grupos enteros del final.
+static func _shuffled(list: Array[Transform3D], seed_v: int) -> Array[Transform3D]:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = seed_v
+	var out: Array[Transform3D] = list.duplicate()
+	for i: int in range(out.size() - 1, 0, -1):
+		var j: int = rng.randi_range(0, i)
+		var t: Transform3D = out[i]
+		out[i] = out[j]
+		out[j] = t
+	return out
+
 ## Une varias mallas (con su transformación) en UNA superficie = 1 llamada de dibujo.
 static func _merge(parts: Array) -> ArrayMesh:
 	var st := SurfaceTool.new()
@@ -631,7 +644,7 @@ static func _ibeams(ind: Node3D) -> void:
 		for k: int in 6:
 			var b := Basis(Vector3.UP, yaw + rng.randf_range(-0.12, 0.12))
 			list.append(Transform3D(b, pile + Vector3(rng.randf_range(-0.4, 0.4), 0.4 + (k / 3) * 0.8, (k % 3) * 0.7)))
-	_multimesh(ind, "IBeams", beam, "steel", list, true)
+	_multimesh(ind, "IBeams", beam, "steel", _shuffled(list, 404), true)
 
 ## Bidones de 0,9 m (escala humana pura) en grupos junto a contenedores, soportes y muros.
 static func _barrels(ind: Node3D) -> void:
@@ -640,6 +653,7 @@ static func _barrels(ind: Node3D) -> void:
 	var rng := RandomNumberGenerator.new()
 	rng.seed = 44
 	var list: Array[Transform3D] = []
+	var tops: Array[Transform3D] = []
 	var spots: Array[Vector3] = [Vector3(-66, 0, 112), Vector3(58, 0, 112), Vector3(-36, 0, -112), Vector3(88, 0, -112), Vector3(112, 0, 74),
 		Vector3(-112, 0, -56), Vector3(-53, 0, -20), Vector3(55, 0, -34), Vector3(49, 0, -2), Vector3(-8, 0, -88), Vector3(-34, 0, 4),
 		Vector3(46, 0, 16), Vector3(-58, 0, 66), Vector3(-90, 0, -70), Vector3(24, 0, 78), Vector3(-100, 0, 20), Vector3(100, 0, 40)]
@@ -652,9 +666,13 @@ static func _barrels(ind: Node3D) -> void:
 				b = b * Basis(Vector3.RIGHT, PI * 0.5)
 				off.y = 0.3
 			list.append(Transform3D(b, c + off))
-			if k < 2 and rng.randf() < 0.5:  # apilado
-				list.append(Transform3D(Basis(Vector3.UP, rng.randf() * TAU), c + off + Vector3(0.0, 0.9, 0.0)))
-	_multimesh(ind, "Barrels", drum, "steel_drum", list, false)
+			if k < 2 and rng.randf() < 0.5 and off.y == 0.0:  # apilado
+				tops.append(Transform3D(Basis(Vector3.UP, rng.randf() * TAU), c + off + Vector3(0.0, 0.9, 0.0)))
+	# Bases mezcladas y los apilados AL FINAL: al bajar la densidad se quitan primero
+	# los de arriba, nunca queda un bidón flotando.
+	var all: Array[Transform3D] = _shuffled(list, 401)
+	all.append_array(tops)
+	_multimesh(ind, "Barrels", drum, "steel_drum", all, false)
 
 ## Bolardos con franjas de peligro (1,1 m) a lo largo de la avenida y rodeando las
 ## plataformas de aterrizaje del asfalto.
@@ -670,7 +688,7 @@ static func _bollards(ind: Node3D) -> void:
 		for k: int in 12:
 			var a: float = TAU * float(k) / 12.0
 			list.append(Transform3D(Basis.IDENTITY, Vector3(pad.x + cos(a) * (pad.z + 5.6), 0.55, pad.y + sin(a) * (pad.z + 5.6))))
-	_multimesh(ind, "Bollards", BevelMesh.box(Vector3(0.26, 1.1, 0.26), 0.04), "steel_hazard", list, false)
+	_multimesh(ind, "Bollards", BevelMesh.box(Vector3(0.26, 1.1, 0.26), 0.04), "steel_hazard", _shuffled(list, 402), false)
 
 ## Barreras jersey pequeñas (0,85 m) para peatones/vehículos: contraste directo con las
 ## coberturas de 4 m que usan los mechas.
@@ -699,7 +717,7 @@ static func _mini_jersey(ind: Node3D) -> void:
 		for k: int in 5:
 			var a: float = rng.randf() * TAU
 			list.append(Transform3D(Basis(Vector3.UP, a + PI * 0.5), c + Vector3(cos(a), 0.0, sin(a)) * 18.0))
-	_multimesh(ind, "MiniJersey", j, "concrete", list, false)
+	_multimesh(ind, "MiniJersey", j, "concrete", _shuffled(list, 403), false)
 
 ## Marcas de peligro: marcos en el suelo alrededor de los soportes de plataforma y
 ## franja a pie de muro. Caja unitaria escalada (el shader de acero mantiene el tamaño real).

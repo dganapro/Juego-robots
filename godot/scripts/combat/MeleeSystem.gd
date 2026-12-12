@@ -581,7 +581,7 @@ func _static_burst(step: MeleeStep) -> void:
 	for p: Node in get_tree().get_nodes_in_group(&"enemy_projectiles"):
 		if (p as Node3D).global_position.distance_to(_mecha.global_position) <= r * 1.2:
 			FX.impact((p as Node3D).global_position, Vector3.UP, data.blade_color, false)
-			p.queue_free()
+			p.queue_free()   # evento raro: se libera (Projectile se quita de sus listas en PREDELETE)
 	FX.shockwave(_mecha.global_position + Vector3.UP * 1.0, r, data.blade_color)
 	GameFeelManager.hit_stop(step.hitstop)
 	_mecha.camera_rig.add_trauma(0.4)

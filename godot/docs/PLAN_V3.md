@@ -602,3 +602,44 @@ Rama `etapa-salto-visual-optimizacion`, encima de `etapa-4.6-hangar-gb4` (PR #4 
   - `index.pck` web: 1,62 → 2,08 MB.
 - **Pruebas**: 66 → 72 (`GODOT_TEST_ONLY=visual`): colisiones y spawns idénticos por huella; MultiMesh con datos; presupuesto de familias (1 superficie, ≤ 3 con sombra); sin luces nuevas; entorno y niebla por perfil; métricas de StressBench.
 - **Pendiente**: FPS y ms reales con StressBench en la HP Pavilion y en el celular. La VM no tiene GPU, así que esas cifras no se miden aquí.
+
+## Salto visual · Fase B — Perfiles, optimización y pulido del mecha
+Misma rama, ya rebasada sobre `etapa-4.7-kage-planeador` (`f484d27`).
+- **Perfiles** (`Settings.PROFILES`). La prueba existente fija que Bajo no tiene sombras.
+
+  | | Bajo | Medio | Alto |
+  |---|---|---|---|
+  | Sombras | no | 2048, 130 m | 4096, 2 cortes, 180 m |
+  | SSAO | no | no | sí |
+  | Glow | no | sí | sí |
+  | Niebla de altura | no | sí | sí |
+  | MSAA | no | no | 2× |
+  | Destellos de luz | no | no | sí |
+  | Partículas | 45 % | 75 % | 100 % |
+  | Props menores | 45 % | 75 % | 100 % |
+  | Tope de proyectiles (jugador/enemigos) | 80/50 | 110/70 | 140/90 |
+
+  - **Web/móvil**: modificador sobre el perfil elegido. Sin MSAA ni destellos, partículas ×0,8, props ×0,8 y topes ×0,75.
+- **Auto** (por defecto). `Settings.classify()` decide el perfil:
+  - GPU dedicada → Alto.
+  - GPU integrada, web o móvil → Medio.
+  - Render por software → Bajo.
+  - En Compatibility se decide por el nombre del adaptador.
+  - Se guarda `quality_auto`. Un archivo antiguo con calidad guardada respeta la elegida.
+- **Densidad**: bidones, bolardos, jersey pequeñas, vigas y escombros se aclaran con `visible_instance_count`, sin recrear nada ni tocar colisiones. `ArenaBuilder` mezcla su orden para que el corte sea parejo; los bidones apilados van al final, así nunca queda uno flotando.
+- **Pausa → Gráficos**: Calidad «Auto (perfil · motivo)», Baja, Media o Alta. Casilla «Mostrar FPS, ms y llamadas de dibujo», que pone un contador en la esquina y se ve también en pausa.
+- **`Projectile`**:
+  - Pool de nodos (antes, `new()` + `MeshInstance3D.new()` + `queue_free()` por disparo).
+  - Tope estricto por bando: en el tope, el más viejo se reutiliza en el acto.
+  - Los reciclados salen del árbol al final del frame.
+  - `MeleeSystem` devuelve al pool los proyectiles que borra.
+  - La firma de `fire()` no cambia.
+- **Casco** (`mecha_hull.gdshader`):
+  - Uniforms `heat`, `overdrive` y `heat_response` por rol: rejillas 1,0, placas oscuras 0,7, secundario 0,35, blindaje 0,2.
+  - Juntas y biseles al rojo desde ~35 % de Temperatura.
+  - En Berserker o Fusión, las costuras se tiñen de rojo fundido y laten más rápido.
+- **`MechaController`**:
+  - `heat_changed` está conectado y solo escribe si cambia ≥ 2 % o cambia la sobrecarga: de 0 a 100 son ~47 escrituras en vez de una por frame.
+  - `residue` y `ground_ref` también se escriben solo con cambios.
+- **`FX.ground_sparks`**: chispas rasantes desde el pool de emisores, sin luces. Salen al aterrizar fuerte, al derrapar con un vehículo y en Quick Boost en el suelo.
+- **Pruebas**: 74 → 79 (`GODOT_TEST_ONLY=perfiles`): perfiles + Web, detección y persistencia, pool y tope de proyectiles, caché de calor y sobrecarga, chispas.

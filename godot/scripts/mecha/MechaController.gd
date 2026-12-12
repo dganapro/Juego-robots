@@ -204,6 +204,16 @@ var _hull_materials: Array[ShaderMaterial] = []
 var _residue: float = 0.0
 var _foot_fx: Dictionary = {}          # cacheado en _bind_visual (antes: find_child por paso)
 var _last_ground_ref: float = INF
+## Salto visual B: Temperatura (0..1) y sobrecarga enviadas al casco. Solo se escribe
+## el uniforme si cambia ≥ HULL_HEAT_STEP o cambia el estado (Berserker / Fusión).
+const HULL_HEAT_STEP: float = 0.02
+var _hull_heat_sent: float = -1.0
+var _hull_over_sent: float = -1.0
+var _hull_heat_now: float = 0.0
+var _residue_sent: float = -1.0
+## Escrituras de uniformes de calor (las pruebas comprueban que no son por frame).
+var hull_heat_writes: int = 0
+var _melee_ref: MeleeSystem
 
 ## Barra de Full Burst (0..burst_max). Se llena al infligir daño (más con la espada).
 var burst: float = 0.0
@@ -228,6 +238,9 @@ func _ready() -> void:
 	_prepare_loop(&"SFX_ThrusterLoop")
 	state_machine.setup(self)
 	state_machine.state_changed.connect(_on_state_changed)
+	var ws := get_node_or_null("WeaponSystem") as WeaponSystem
+	if ws != null and not ws.heat_changed.is_connected(_on_weapon_heat):
+		ws.heat_changed.connect(_on_weapon_heat)
 	if chassis != null:
 		# Con modelos .glb el Visual se arma en ejecución (la escena guarda solo el
 		# fallback procedural): así los materiales compartidos y el culling se aplican.
@@ -400,6 +413,7 @@ func _update_timers(delta: float) -> void:
 		_last_ground_ref = global_position.y
 		for m: ShaderMaterial in _hull_materials:
 			m.set_shader_parameter(&"ground_ref", _last_ground_ref)
+	_sync_hull_overdrive()
 	if _stagger_accum_timer > 0.0:
 		_stagger_accum_timer -= delta
 		if _stagger_accum_timer <= 0.0:
@@ -532,6 +546,11 @@ func _bind_visual() -> void:
 	_spine_base_y = _pivots[&"Spine"].position.y if _pivots.has(&"Spine") else 4.1
 	_airframe_base_y = _pivots[&"Airframe"].position.y if _pivots.has(&"Airframe") else 3.2
 	_hull_materials.clear()
+	# Materiales nuevos: forzar el próximo envío de calor/sobrecarga/suelo/residuos.
+	_hull_heat_sent = -1.0
+	_hull_over_sent = -1.0
+	_residue_sent = -1.0
+	_last_ground_ref = INF
 	for m: Node in visual.find_children("*", "MeshInstance3D", true, false):
 		var mi := m as MeshInstance3D
 		var mat := mi.material_override as ShaderMaterial
@@ -681,8 +700,44 @@ func add_residue(amount: float) -> void:
 	_update_residue_material()
 
 func _update_residue_material() -> void:
+	# Antes se escribía cada frame mientras se desvanecía; ahora solo con saltos de 1 %.
+	if _residue_sent >= 0.0 and absf(_residue - _residue_sent) < 0.01 and not (_residue == 0.0 and _residue_sent > 0.0):
+		return
+	_residue_sent = _residue
 	for m: ShaderMaterial in _hull_materials:
 		m.set_shader_parameter(&"residue", _residue)
+
+# =====================================================================
+# Salto visual B: Temperatura y sobrecarga en el casco
+# =====================================================================
+func _on_weapon_heat(h: float, _overheated: bool) -> void:
+	_hull_heat_now = clampf(h / 100.0, 0.0, 1.0)
+	_push_hull_heat()
+
+## Berserker (M-9) o Fusión ígnea (Kage): comparación barata por frame, escribe solo al cambiar.
+func _sync_hull_overdrive() -> void:
+	if _melee_ref == null:
+		_melee_ref = get_node_or_null(^"MeleeSystem") as MeleeSystem
+	var ms: MeleeSystem = _melee_ref
+	var over: float = 1.0 if ms != null and (ms.berserk_time > 0.0 or ms.fusion_active) else 0.0
+	if over != _hull_over_sent:
+		_push_hull_heat()
+
+func _push_hull_heat() -> void:
+	if _melee_ref == null:
+		_melee_ref = get_node_or_null(^"MeleeSystem") as MeleeSystem
+	var ms: MeleeSystem = _melee_ref
+	var over: float = 1.0 if ms != null and (ms.berserk_time > 0.0 or ms.fusion_active) else 0.0
+	var heat_jump: bool = _hull_heat_sent < 0.0 or absf(_hull_heat_now - _hull_heat_sent) >= HULL_HEAT_STEP \
+		or (_hull_heat_now == 0.0 and _hull_heat_sent > 0.0) or (_hull_heat_now >= 1.0 and _hull_heat_sent < 1.0)
+	if not heat_jump and over == _hull_over_sent:
+		return
+	_hull_heat_sent = _hull_heat_now
+	_hull_over_sent = over
+	hull_heat_writes += 1
+	for m: ShaderMaterial in _hull_materials:
+		m.set_shader_parameter(&"heat", _hull_heat_now)
+		m.set_shader_parameter(&"overdrive", over)
 
 func _die() -> void:
 	alive = false
@@ -745,6 +800,8 @@ func _detect_landing() -> void:
 			GameFeelManager.add_trauma(clampf(impact * landing_trauma_per_speed * sqrt(mass), 0.0, 0.55))
 			camera_rig.impulse(Vector3(0.0, -clampf(impact * 0.05, 0.2, 1.4) * sqrt(mass), 0.0))
 			FX.dust(global_position, clampf(impact / 25.0, 0.4, 1.6) * sqrt(mass))
+			if impact > 14.0:   # aterrizaje duro: chispas de las plantas del pie
+				FX.ground_sparks(global_position, Vector3(velocity.x, 0.0, velocity.z), clampf(impact / 30.0, 0.5, 1.4))
 	air_time = 0.0 if on_floor else air_time + get_physics_process_delta_time()
 	_was_on_floor = on_floor
 

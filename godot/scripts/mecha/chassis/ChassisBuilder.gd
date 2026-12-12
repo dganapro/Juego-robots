@@ -953,6 +953,8 @@ func _make_materials() -> void:
 		# Costuras de energía en las placas oscuras/secundarias (acento Mobile Suit).
 		m.set_shader_parameter(&"energy_amount", {"dark": 0.8, "secondary": 0.45}.get(role, 0.0))
 		m.set_shader_parameter(&"rim_amount", 0.12 if role == "joint" else 0.28)
+		# Respuesta al calor por rol: rejillas/articulaciones (joint) > placas oscuras > blindaje pintado.
+		m.set_shader_parameter(&"heat_response", {"joint": 1.0, "dark": 0.7, "secondary": 0.35}.get(role, 0.2))
 		_m[role] = m
 	var glow := StandardMaterial3D.new()
 	glow.albedo_color = _data.color_glow.darkened(0.6)

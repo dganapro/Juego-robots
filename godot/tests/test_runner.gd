@@ -118,6 +118,12 @@ func _run() -> void:
 	await _test_arena_no_new_lights()
 	await _test_arena_environment()
 	await _test_stressbench_metrics()
+	# --- Salto visual · Fase B: perfiles, optimización y pulido del mecha ---
+	await _test_quality_profiles()
+	await _test_quality_detect_and_persist()
+	await _test_projectile_pool_cap()
+	await _test_hull_heat_cache()
+	await _test_ground_sparks()
 
 	_finish()
 
@@ -161,6 +167,12 @@ func _run_only(group: String) -> void:
 			await _test_arena_no_new_lights()
 			await _test_arena_environment()
 			await _test_stressbench_metrics()
+		"perfiles":
+			await _test_quality_profiles()
+			await _test_quality_detect_and_persist()
+			await _test_projectile_pool_cap()
+			await _test_hull_heat_cache()
+			await _test_ground_sparks()
 
 # ---------------------------------------------------------------------
 func _gfm() -> Node:
@@ -3089,4 +3101,183 @@ func _test_arena_multimesh_data() -> void:
 				degenerate += 1
 	_check("Visual: MultiMesh de la arena con datos (no colapsados)", bad.is_empty() and degenerate == 0 and total >= 700,
 		"sin datos %s · instancias %d · degeneradas %d" % [bad, total, degenerate])
+
+# =====================================================================
+# Salto visual · Fase B
+# =====================================================================
+func _mm(name: String) -> MultiMesh:
+	return (_arena().find_child(name, true, false) as MultiMeshInstance3D).multimesh
+
+## Cada perfil aplica sombras, SSAO, glow, niebla, partículas, destellos, tope de
+## proyectiles y densidad de props; el modificador web quita MSAA/destellos y aclara.
+func _test_quality_profiles() -> void:
+	var prev_q: int = Settings.quality
+	var prev_auto: bool = Settings.quality_auto
+	var sun := _arena().get_node("Sun") as DirectionalLight3D
+	var env: Environment = (_arena().get_node("WorldEnvironment") as WorldEnvironment).environment
+	var barrels: MultiMesh = _mm("Barrels")
+	var wall: MultiMesh = _mm("WallModules")
+	var bad: PackedStringArray = []
+	for q: int in 3:
+		Settings.set_quality(q)
+		var pr: Dictionary = Settings.PROFILES[q]
+		var want_vis: int = -1 if float(pr.decor) >= 0.999 else int(barrels.instance_count * float(pr.decor))
+		var ok: bool = sun.shadow_enabled == pr.shadows and env.ssao_enabled == pr.ssao and env.glow_enabled == pr.glow \
+			and (env.fog_height_density > 0.0) == pr.height_fog and is_equal_approx(FX.particle_scale, pr.particles) \
+			and FX.lights_enabled == pr.lights and Projectile.max_live_player == pr.proj[0] and Projectile.max_live_enemy == pr.proj[1] \
+			and barrels.visible_instance_count == want_vis and wall.visible_instance_count == -1 \
+			and (get_tree().root.msaa_3d != Viewport.MSAA_DISABLED) == pr.msaa
+		if not ok:
+			bad.append("%s(sombra %s ssao %s glow %s part %.2f luces %s proj %d/%d bidones %d)" % [pr.name, sun.shadow_enabled, env.ssao_enabled,
+				env.glow_enabled, FX.particle_scale, FX.lights_enabled, Projectile.max_live_player, Projectile.max_live_enemy, barrels.visible_instance_count])
+	# Modificador web/móvil sobre Alto.
+	Settings.force_web_profile = true
+	Settings.set_quality(Settings.Quality.HIGH)
+	var web_ok: bool = get_tree().root.msaa_3d == Viewport.MSAA_DISABLED and not FX.lights_enabled \
+		and Projectile.max_live_player == int(140 * 0.75) and barrels.visible_instance_count == int(barrels.instance_count * 0.8) \
+		and String(Settings.profile().name).ends_with("Web")
+	Settings.force_web_profile = false
+	Settings.quality_auto = prev_auto
+	Settings.quality = prev_q as Settings.Quality
+	Settings.apply()
+	_check("Fase B: perfiles Bajo/Medio/Alto + modificador Web aplican todo", bad.is_empty() and web_ok,
+		"fallos %s · web %s" % [bad, web_ok])
+
+## Detección: dedicada → Alto, integrada/web/móvil → Medio, software → Bajo; Auto y
+## la calidad manual se guardan, y un archivo viejo con calidad guardada no pasa a Auto.
+func _test_quality_detect_and_persist() -> void:
+	var cases: Array = [
+		[false, false, false, RenderingDevice.DEVICE_TYPE_DISCRETE_GPU, "NVIDIA GeForce RTX 3050 Laptop GPU", Settings.Quality.HIGH],
+		[false, false, false, RenderingDevice.DEVICE_TYPE_INTEGRATED_GPU, "Intel(R) Iris(R) Xe Graphics", Settings.Quality.MEDIUM],
+		[false, false, false, RenderingDevice.DEVICE_TYPE_OTHER, "AMD Radeon RX 6600M", Settings.Quality.HIGH],
+		[false, false, false, RenderingDevice.DEVICE_TYPE_OTHER, "AMD Radeon(TM) Graphics", Settings.Quality.MEDIUM],
+		[true, true, false, RenderingDevice.DEVICE_TYPE_OTHER, "Adreno (TM) 740", Settings.Quality.MEDIUM],
+		[false, false, true, RenderingDevice.DEVICE_TYPE_INTEGRATED_GPU, "Mali-G78", Settings.Quality.MEDIUM],
+		[false, false, false, RenderingDevice.DEVICE_TYPE_OTHER, "llvmpipe (LLVM 15.0.7, 256 bits)", Settings.Quality.LOW],
+	]
+	var wrong: Array = []
+	for c: Array in cases:
+		var r: Dictionary = Settings.classify(c[0], c[1], c[2], c[3], c[4])
+		if r.quality != c[5]:
+			wrong.append([c[4], r])
+	var real_path: String = Settings.file_path
+	var prev_q: int = Settings.quality
+	var prev_auto: bool = Settings.quality_auto
+	var prev_fps: bool = Settings.show_fps
+	Settings.file_path = "user://settings_test_b.cfg"
+	Settings.quality = Settings.Quality.LOW
+	Settings.quality_auto = false
+	Settings.show_fps = true
+	Settings.save_settings()
+	Settings.quality_auto = true
+	Settings.show_fps = false
+	var manual_ok: bool = Settings.load_settings() and not Settings.quality_auto and Settings.quality == Settings.Quality.LOW and Settings.show_fps
+	# Archivo de una versión anterior: tiene calidad pero no la clave quality_auto.
+	var cf := ConfigFile.new()
+	cf.set_value("graphics", "quality", 2)
+	cf.save(Settings.file_path)
+	Settings.quality_auto = true
+	var legacy_ok: bool = Settings.load_settings() and not Settings.quality_auto and Settings.quality == Settings.Quality.HIGH
+	DirAccess.remove_absolute(ProjectSettings.globalize_path(Settings.file_path))
+	Settings.file_path = real_path
+	Settings.quality = prev_q as Settings.Quality
+	Settings.quality_auto = prev_auto
+	Settings.show_fps = prev_fps
+	Settings.apply()
+	_check("Fase B: detección de perfil por GPU/plataforma y Auto persistente", wrong.is_empty() and manual_ok and legacy_ok,
+		"errores %s · manual %s · archivo antiguo %s" % [wrong, manual_ok, legacy_ok])
+
+## Tope estricto por bando (recicla el más viejo) y reutilización de nodos: 100 disparos
+## con tope 20 dejan ≤ 20 vivos y, tras volver al pool, la segunda ráfaga casi no crea nodos.
+func _test_projectile_pool_cap() -> void:
+	await _reset_gv3()
+	Projectile.clear_all()
+	await _frames(2)
+	var prev_cap: int = Projectile.max_live_player
+	Projectile.max_live_player = 20
+	var created0: int = Projectile.created_total
+	var max_live: int = 0
+	for i: int in 60:
+		Projectile.fire(gv3, gv3.global_position + Vector3(0.0, 12.0, 0.0), Vector3.UP, 40.0, {"lifetime": 3.0})
+		max_live = maxi(max_live, Projectile.live_count(false))
+	var active_nodes: int = FX._root().get_children().filter(func(n: Node) -> bool: return n is Projectile and (n as Projectile)._active).size()
+	var created1: int = Projectile.created_total
+	await _frames(3)   # los reciclados salen del árbol y quedan listos para reutilizar
+	var recycled0: int = Projectile.recycled_total
+	for i: int in 40:
+		Projectile.fire(gv3, gv3.global_position + Vector3(0.0, 12.0, 0.0), Vector3.UP, 40.0, {"lifetime": 3.0})
+	var created2: int = Projectile.created_total
+	# Enemigos: grupo enemy_projectiles limpio al liberar.
+	var e: Node3D = main.get_node_or_null("Enemies/Enemy_Shooter") as Node3D
+	if e == null:
+		e = gv3
+	for i: int in 5:
+		Projectile.fire(e as CollisionObject3D, gv3.global_position + Vector3(0.0, 30.0, 0.0), Vector3.UP, 30.0,
+			{"mask": CollisionLayers.ENEMY_PROJECTILE_MASK, "lifetime": 3.0})
+	var grp: int = get_tree().get_nodes_in_group(&"enemy_projectiles").size()
+	Projectile.clear_all()
+	await _frames(2)
+	var grp_after: int = get_tree().get_nodes_in_group(&"enemy_projectiles").size()
+	Projectile.max_live_player = prev_cap
+	var ok: bool = max_live <= 20 and active_nodes <= 20 and created1 - created0 <= 20 + 1 \
+		and Projectile.recycled_total - recycled0 >= 15 and created2 - created1 <= 5 and grp == 5 and grp_after == 0
+	_check("Fase B: proyectiles con tope por bando y pool (sin new/queue_free por disparo)", ok,
+		"vivos máx %d · nodos activos %d · creados 1.ª ráfaga %d · reutilizados %d · creados 2.ª %d · grupo enemigo %d→%d" % [
+			max_live, active_nodes, created1 - created0, Projectile.recycled_total - recycled0, created2 - created1, grp, grp_after])
+
+## Temperatura → casco: 0→100 en pasos de 0,5 escribe ~50 veces (no 200), parado no
+## escribe, y la sobrecarga (Fusión/Berserker) cambia el uniforme al instante.
+func _test_hull_heat_cache() -> void:
+	await _reset_gv3()
+	var w := _weapons()
+	w.heat = 0.0
+	w.heat_changed.emit(0.0, false)
+	await _frames(5)
+	var mat: ShaderMaterial = gv3._hull_materials[0]
+	var w0: int = gv3.hull_heat_writes
+	for i: int in 201:
+		w.heat_changed.emit(i * 0.5, false)
+	var ramp_writes: int = gv3.hull_heat_writes - w0
+	var heat_top: float = float(mat.get_shader_parameter(&"heat"))
+	w.heat_changed.emit(0.0, false)
+	w.heat = 0.0
+	await _frames(5)
+	var w1: int = gv3.hull_heat_writes
+	await _frames(30)
+	var idle_writes: int = gv3.hull_heat_writes - w1
+	var ms := gv3.get_node("MeleeSystem") as MeleeSystem
+	ms.berserk_time = 5.0
+	await _frames(2)
+	var over_on: float = float(mat.get_shader_parameter(&"overdrive"))
+	ms.berserk_time = 0.0
+	ms.berserk_cooldown = 0.0
+	gv3.move_speed_multiplier = 1.0
+	await _frames(2)
+	var over_off: float = float(mat.get_shader_parameter(&"overdrive"))
+	var resp: float = float(_find_role_mat("joint").get_shader_parameter(&"heat_response")) if _find_role_mat("joint") != null else -1.0
+	w.heat = 0.0
+	_check("Fase B: calor del arma → casco con caché (umbral 2 %) y sobrecarga", ramp_writes >= 40 and ramp_writes <= 55
+		and is_equal_approx(heat_top, 1.0) and idle_writes == 0 and over_on == 1.0 and over_off == 0.0 and resp >= 0.99,
+		"escrituras 0→100: %d · calor final %.2f · en reposo %d · sobrecarga %.0f→%.0f · respuesta rejillas %.2f" % [
+			ramp_writes, heat_top, idle_writes, over_on, over_off, resp])
+
+func _find_role_mat(role: String) -> ShaderMaterial:
+	for m: ShaderMaterial in gv3._hull_materials:
+		if String(m.get_meta("role", "")) == role:
+			return m
+	return null
+
+## Chispas rasantes: aterrizaje duro las dispara y salen del pool de emisores (sin luces).
+func _test_ground_sparks() -> void:
+	await _reset_gv3(Vector3(-80.0, 30.0, 95.0))
+	var c0: int = FX.ground_sparks_count
+	var emitters0: int = FX._emitters.size()
+	var lights0: int = get_tree().root.find_children("*", "OmniLight3D", true, false).size()
+	gv3.velocity = Vector3(0.0, -45.0, 0.0)
+	await _seconds(1.5)
+	var fired: bool = FX.ground_sparks_count > c0
+	FX.ground_sparks(gv3.global_position, Vector3.FORWARD, 1.0)
+	var lights1: int = get_tree().root.find_children("*", "OmniLight3D", true, false).size()
+	_check("Fase B: chispas rasantes al aterrizar fuerte, desde el pool y sin luces", fired and FX._emitters.size() <= FX.MAX_EMITTERS
+		and lights1 <= lights0, "disparadas %s · emisores %d→%d (máx %d) · luces %d→%d" % [fired, emitters0, FX._emitters.size(), FX.MAX_EMITTERS, lights0, lights1])
 

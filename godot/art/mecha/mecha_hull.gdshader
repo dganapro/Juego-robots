@@ -25,6 +25,13 @@ uniform vec3 energy_color : source_color = vec3(0.5, 0.9, 1.0);
 uniform float energy_amount : hint_range(0.0, 2.0) = 0.0;
 uniform float rim_amount : hint_range(0.0, 1.0) = 0.25;
 uniform float panel_variation : hint_range(0.0, 1.0) = 0.35;
+// Salto visual B: Temperatura del arma (0..1 = 0..100) y sobrecarga (Berserker /
+// Fusión ígnea). heat_response por rol: rejillas/articulaciones (joint) responden
+// más que el blindaje pintado. Los escribe MechaController solo al cambiar ≥ 2 %.
+uniform float heat : hint_range(0.0, 1.0) = 0.0;
+uniform float overdrive : hint_range(0.0, 1.0) = 0.0;
+uniform float heat_response : hint_range(0.0, 1.0) = 0.3;
+uniform vec3 heat_color : source_color = vec3(1.0, 0.36, 0.08);
 
 varying vec3 wpos;
 varying vec3 lpos;
@@ -91,10 +98,20 @@ void fragment() {
 	col = mix(col, residue_color, rmask * 0.9);
 
 	ALBEDO = col;
-	EMISSION = energy_color * energy_seam * (0.7 + 0.3 * sin(TIME * 2.5 + panel_r * 6.28)) * 2.5;
+	// Costuras de energía; en sobrecarga se tiñen de rojo fundido y laten más rápido.
+	vec3 seam_col = mix(energy_color, vec3(1.0, 0.22, 0.05), overdrive);
+	float pulse = 0.7 + 0.3 * sin(TIME * mix(2.5, 7.0, overdrive) + panel_r * 6.28);
+	vec3 emit = seam_col * (energy_seam * (1.0 + overdrive * 1.5) + seam * overdrive * heat_response * 0.5) * pulse * 2.5;
+	// Calor: las juntas y biseles de las piezas que responden se ponen al rojo
+	// desde ~35 % de Temperatura (el glow HDR solo recoge los valores altos).
+	float hot = smoothstep(0.35, 1.0, heat) * heat_response;
+	emit += heat_color * hot * (seam * 1.8 + edge * 0.7) * (0.85 + 0.15 * sin(TIME * 9.0 + panel_r * 6.28)) * 2.2;
+	EMISSION = emit;
 	RIM = rim_amount;
 	RIM_TINT = 0.4;
+	// El metal caliente pierde brillo especular (óxido térmico leve).
+	float heat_dull = hot * 0.15;
 	METALLIC = clamp(mix(metallic_value + (panel_r - 0.5) * panel_variation * 0.3, 0.95, worn) * (1.0 - gm * 0.6) * (1.0 - rmask * 0.7), 0.0, 1.0);
-	ROUGHNESS = clamp(mix(mix(roughness_value + (panel_r - 0.5) * panel_variation * 0.25, 0.28, worn), 0.9, clamp(gm, 0.0, 1.0)) * (1.0 - rmask * 0.55) + seam * 0.15, 0.04, 1.0);
+	ROUGHNESS = clamp(mix(mix(roughness_value + (panel_r - 0.5) * panel_variation * 0.25, 0.28, worn), 0.9, clamp(gm, 0.0, 1.0)) * (1.0 - rmask * 0.55) + seam * 0.15 + heat_dull, 0.04, 1.0);
 	SPECULAR = 0.5;
 }

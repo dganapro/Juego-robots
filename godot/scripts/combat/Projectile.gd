@@ -35,9 +35,71 @@ var _query: PhysicsRayQueryParameters3D
 static var _meshes: Dictionary = {}
 static var _mats: Dictionary = {}
 
+# --- Salto visual B: pool y tope por bando ---
+# Antes cada disparo hacía Projectile.new() + MeshInstance3D.new() y queue_free():
+# basura constante con miniguns/salvas. Ahora los nodos se reciclan y hay un tope
+# estricto de proyectiles vivos por bando (al pasarlo se recicla el más viejo).
+## Topes por perfil (Settings los ajusta): [jugador, enemigos].
+static var max_live_player: int = 140
+static var max_live_enemy: int = 90
+const MAX_FREE: int = 96
+static var _live_player: Array[Projectile] = []
+static var _live_enemy: Array[Projectile] = []
+static var _free: Array[Projectile] = []
+## Contadores para pruebas y StressBench.
+static var created_total: int = 0
+static var recycled_total: int = 0
+var _mi: MeshInstance3D
+var _star: MeshInstance3D
+var _light: OmniLight3D
+var _active: bool = false
+
+static func live_count(enemy: bool) -> int:
+	return (_live_enemy if enemy else _live_player).size()
+
+static func _take() -> Projectile:
+	while not _free.is_empty():
+		var p: Projectile = _free.pop_back()
+		if is_instance_valid(p):
+			recycled_total += 1
+			return p
+	created_total += 1
+	return Projectile.new()
+
+## Libera los nodos guardados fuera del árbol (al salir del juego).
+static func flush_pool() -> void:
+	for p: Projectile in _free:
+		if is_instance_valid(p) and p.get_parent() == null:
+			p.free()
+	_free.clear()
+
+## Libera los proyectiles vivos (cambio de escena o reinicio de pruebas).
+static func clear_all() -> void:
+	for list: Array[Projectile] in [_live_player, _live_enemy]:
+		for p: Projectile in list.duplicate():
+			if is_instance_valid(p):
+				p._release()
+
 ## Crea y lanza un proyectil. 'shooter' se excluye del barrido.
 static func fire(shooter: CollisionObject3D, origin: Vector3, direction: Vector3, speed: float, params: Dictionary) -> Projectile:
-	var p := Projectile.new()
+	var enemy: bool = int(params.get("mask", CollisionLayers.PLAYER_PROJECTILE_MASK)) == CollisionLayers.ENEMY_PROJECTILE_MASK
+	var live: Array[Projectile] = _live_enemy if enemy else _live_player
+	# Limpiar referencias muertas (escena cambiada) y respetar el tope del bando.
+	while not live.is_empty() and not is_instance_valid(live[0]):
+		live.pop_front()
+	var cap: int = max_live_enemy if enemy else max_live_player
+	var reuse: Projectile = null
+	while live.size() >= cap:
+		var oldest: Projectile = live[0]
+		if is_instance_valid(oldest):
+			oldest._release()
+			reuse = oldest   # en el tope: el más viejo se reutiliza en el acto (0 nodos nuevos)
+		else:
+			live.pop_front()
+	var p: Projectile = reuse if reuse != null else _take()
+	if reuse != null:
+		recycled_total += 1
+	p._reset()
 	p.velocity = direction.normalized() * speed
 	p.damage = params.get("damage", 10.0)
 	p.heavy = params.get("heavy", false)
@@ -54,15 +116,73 @@ static func fire(shooter: CollisionObject3D, origin: Vector3, direction: Vector3
 	p.turn_rate = params.get("turn_rate", 0.0)
 	p.shape = String(params.get("shape", ""))
 	p.spin = float(params.get("spin", 0.0))
-	if p.collision_mask == CollisionLayers.ENEMY_PROJECTILE_MASK:
+	if enemy:
 		p.add_to_group(&"enemy_projectiles")
-	p._exclude = [shooter.get_rid()]
+	p._exclude.clear()
+	p._exclude.append(shooter.get_rid())
+	if p._query != null:
+		p._query.collision_mask = p.collision_mask
+		p._query.exclude = p._exclude
 	p._build_visual(float(params.get("size", 0.35)), float(params.get("length", 4.0)))
-	FX._root().add_child(p)
+	var root: Node = FX._root()
+	if p.get_parent() != root:
+		if p.get_parent() != null:
+			p.get_parent().remove_child(p)
+		root.add_child(p)
+	p._active = true
+	p.visible = true
+	p.set_physics_process(true)
+	live.append(p)
 	p.global_position = origin
 	p.origin = origin
 	p.look_at(origin + p.velocity, Vector3.UP if absf(direction.normalized().y) < 0.99 else Vector3.RIGHT)
 	return p
+
+func _reset() -> void:
+	velocity = Vector3.ZERO
+	homing_target = null
+	turn_rate = 0.0
+	gravity = 0.0
+	spin = 0.0
+	shape = ""
+	rotation = Vector3.ZERO
+
+## Fin de vida: vuelve al pool (fuera del árbol) en vez de liberarse.
+func _release() -> void:
+	if not _active:
+		return
+	_active = false
+	_live_player.erase(self)
+	_live_enemy.erase(self)
+	if is_in_group(&"enemy_projectiles"):
+		remove_from_group(&"enemy_projectiles")
+	set_physics_process(false)
+	visible = false
+	homing_target = null
+	if _light != null:
+		_light.queue_free()
+		_light = null
+	shape = ""
+	if _free.size() < MAX_FREE and get_parent() != null:
+		_park.call_deferred()   # fuera del árbol al final del frame; recién ahí es reutilizable
+	else:
+		queue_free()
+
+func _park() -> void:
+	if _active or not is_instance_valid(self):
+		return
+	if get_parent() != null:
+		get_parent().remove_child(self)
+	if _free.size() < MAX_FREE:
+		_free.append(self)
+	else:
+		queue_free()
+
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_PREDELETE:
+		_live_player.erase(self)
+		_live_enemy.erase(self)
+		_free.erase(self)
 
 func _build_visual(size: float, length: float) -> void:
 	if shape == "shuriken":
@@ -91,20 +211,26 @@ func _build_visual(size: float, length: float) -> void:
 			sphere.radial_segments = 8
 			sphere.rings = 4
 			_meshes[mkey] = sphere
-	var mi := MeshInstance3D.new()
-	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	mi.mesh = _meshes[mkey]
-	if bolt:
-		mi.position = Vector3(0.0, 0.0, length * 0.5)  # la estela queda detrás de la punta
-	mi.material_override = _mats[ckey]
-	add_child(mi)
-	# Solo los disparos pesados llevan luz, y nunca en calidad baja (web/móvil).
+	if _star != null:
+		_star.visible = false
+	if _spinner != null:
+		_spinner.visible = false
+	if _mi == null:
+		_mi = MeshInstance3D.new()
+		_mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		add_child(_mi)
+	_mi.visible = true
+	_mi.mesh = _meshes[mkey]
+	_mi.position = Vector3(0.0, 0.0, length * 0.5) if bolt else Vector3.ZERO  # la estela queda detrás de la punta
+	_mi.material_override = _mats[ckey]
+	# Solo los disparos pesados llevan luz, y solo en perfil Alto de escritorio
+	# (FX.lights_enabled); comportamiento previo, ahora acotado por el tope de vivos.
 	if heavy and FX.lights_enabled:
-		var light := OmniLight3D.new()
-		light.light_color = color
-		light.light_energy = 2.5
-		light.omni_range = 9.0
-		add_child(light)
+		_light = OmniLight3D.new()
+		_light.light_color = color
+		_light.light_energy = 2.5
+		_light.omni_range = 9.0
+		add_child(_light)
 
 ## Estrella de 4 puntas plana (malla compartida) con núcleo incandescente.
 func _build_shuriken(size: float) -> void:
@@ -133,20 +259,28 @@ func _build_shuriken(size: float) -> void:
 		mat.emission = color
 		mat.emission_energy_multiplier = 3.5
 		_mats[ckey] = mat
-	_spinner = Node3D.new()
-	add_child(_spinner)
-	var mi := MeshInstance3D.new()
-	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	mi.mesh = _meshes[mkey]
-	mi.material_override = _mats[ckey]
-	_spinner.add_child(mi)
+	if _mi != null:
+		_mi.visible = false
+	if _spinner == null:
+		_spinner = Node3D.new()
+		add_child(_spinner)
+		_star = MeshInstance3D.new()
+		_star.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		_spinner.add_child(_star)
+	_spinner.visible = true
+	_spinner.rotation = Vector3.ZERO
+	_star.visible = true
+	_star.mesh = _meshes[mkey]
+	_star.material_override = _mats[ckey]
 
 func _physics_process(delta: float) -> void:
-	if _spinner != null:
+	if not _active:
+		return
+	if _spinner != null and _spinner.visible:
 		_spinner.rotate_y(spin * delta)
 	lifetime -= delta
 	if lifetime <= 0.0:
-		queue_free()
+		_release()
 		return
 	var steer: bool = false
 	if gravity != 0.0:
@@ -188,7 +322,7 @@ func _impact(pos: Vector3, normal: Vector3, collider: Object) -> void:
 	if splash_radius > 0.0:
 		_apply_splash(pos, collider)
 	FX.impact(pos, normal, color, heavy)
-	queue_free()
+	_release()
 
 ## Daño en área con atenuación lineal (no repite el objetivo directo).
 func _apply_splash(center: Vector3, direct: Object) -> void:
