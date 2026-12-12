@@ -2309,6 +2309,7 @@ func _shurikens() -> Array:
 func _test_kage_shurikens() -> void:
 	await _reset_gv3(Vector3(20.0, 0.0, 100.0))
 	gv3.apply_chassis(_chassis("kage_pyro"))
+	_clear_build(gv3.get_node("Build") as BuildManager)   # piezas de pruebas anteriores alteran heat_mult
 	await _frames(5)
 	var w := gv3.get_node("WeaponSystem") as WeaponSystem
 	w.heat = 0.0
@@ -2363,6 +2364,7 @@ func _test_kage_shurikens() -> void:
 func _test_kage_fusion() -> void:
 	await _reset_gv3(Vector3(-80.0, 0.0, 95.0))
 	gv3.apply_chassis(_chassis("kage_pyro"))
+	_clear_build(gv3.get_node("Build") as BuildManager)   # piezas de pruebas anteriores alteran heat_mult
 	await _frames(5)
 	var w := gv3.get_node("WeaponSystem") as WeaponSystem
 	var m := _melee()
@@ -2416,6 +2418,7 @@ func _test_kage_fusion() -> void:
 func _test_kage_inferno() -> void:
 	await _reset_gv3(Vector3(20.0, 0.0, 100.0))
 	gv3.apply_chassis(_chassis("kage_pyro"))
+	_clear_build(gv3.get_node("Build") as BuildManager)   # piezas de pruebas anteriores alteran heat_mult
 	gv3.max_health = 99999.0
 	gv3.health = 99999.0
 	await _frames(5)
@@ -2839,6 +2842,7 @@ func _test_hangar_between_waves() -> void:
 func _test_kage_glider() -> void:
 	await _reset_gv3(Vector3(20.0, 0.0, 100.0))
 	gv3.apply_chassis(_chassis("kage_pyro"))
+	_clear_build(gv3.get_node("Build") as BuildManager)   # piezas de pruebas anteriores alteran heat_mult
 	gv3.max_health = 99999.0
 	gv3.health = 99999.0
 	await _frames(5)
