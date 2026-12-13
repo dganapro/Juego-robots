@@ -212,6 +212,18 @@ body.touch .keys,body.touch .desk-only{display:none}
   ['gesturestart', 'gesturechange', 'dblclick'].forEach((ev) => document.addEventListener(ev, (e) => e.preventDefault(), { passive: false }));
 
   let started = false;
+  // App instalable: el service worker se registra al cargar y busca versión nueva en
+  // cada visita. Si un SW nuevo toma el control antes de tocar Jugar, se recarga
+  // una vez para usar el build recién publicado (ya en partida, no interrumpe).
+  if (config.serviceWorker && 'serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost')) {
+    const hadController = !!navigator.serviceWorker.controller;
+    let reloaded = false;
+    navigator.serviceWorker.addEventListener('controllerchange', () => {
+      if (hadController && !started && !reloaded) { reloaded = true; location.reload(); }
+    });
+    navigator.serviceWorker.register(config.serviceWorker, { updateViaCache: 'none' })
+      .then((reg) => reg.update()).catch(() => { /* sin service worker: sigue igual */ });
+  }
   play.addEventListener('click', () => {
     if (started) return;
     started = true;
