@@ -22,6 +22,10 @@ func _run() -> void:
 	gv3 = main.get_node("GV3") as MechaController
 	# Despejar el área: GV-3 en una zona abierta, enemigos lejos salvo cuando se prueban
 	_park_enemies()
+	# MOBA es el preset por defecto en instalaciones nuevas; las pruebas antiguas
+	# asumen Clásico de arranque (las del esquema MOBA lo activan ellas mismas).
+	Settings.touch_layout.apply_preset(TouchLayout.Preset.CLASSIC)
+	Settings.touch_layout.ui_scale = 1.0
 	# Solo un grupo (desarrollo): GODOT_TEST_ONLY=tactil ejecuta solo las pruebas nuevas.
 	if OS.get_environment("GODOT_TEST_ONLY") != "":
 		await _run_only(OS.get_environment("GODOT_TEST_ONLY"))
@@ -124,6 +128,13 @@ func _run() -> void:
 	await _test_projectile_pool_cap()
 	await _test_hull_heat_cache()
 	await _test_ground_sparks()
+	# --- Controles táctiles estilo MOBA (Wild Rift) ---
+	await _test_moba_layout_screens()
+	await _test_moba_wheel_gestures()
+	await _test_moba_auto_melee_priority()
+	await _test_moba_context_forms()
+	await _test_moba_form_selector()
+	await _test_moba_purge_lock_indicator()
 
 	_finish()
 
@@ -167,6 +178,13 @@ func _run_only(group: String) -> void:
 			await _test_arena_no_new_lights()
 			await _test_arena_environment()
 			await _test_stressbench_metrics()
+		"moba":
+			await _test_moba_layout_screens()
+			await _test_moba_wheel_gestures()
+			await _test_moba_auto_melee_priority()
+			await _test_moba_context_forms()
+			await _test_moba_form_selector()
+			await _test_moba_purge_lock_indicator()
 		"perfiles":
 			await _test_quality_profiles()
 			await _test_quality_detect_and_persist()
@@ -3281,3 +3299,392 @@ func _test_ground_sparks() -> void:
 	_check("Fase B: chispas rasantes al aterrizar fuerte, desde el pool y sin luces", fired and FX._emitters.size() <= FX.MAX_EMITTERS
 		and lights1 <= lights0, "disparadas %s · emisores %d→%d (máx %d) · luces %d→%d" % [fired, emitters0, FX._emitters.size(), FX.MAX_EMITTERS, lights0, lights1])
 
+
+# =====================================================================
+# Controles táctiles estilo MOBA (Wild Rift)
+# =====================================================================
+var _moba_saved: TouchLayout
+
+func _moba_on() -> TouchControls:
+	var tc := _tc_on()
+	_moba_saved = TouchLayout.new()
+	_moba_saved.copy_from(Settings.touch_layout)
+	Settings.touch_layout.apply_preset(TouchLayout.Preset.MOBA)
+	Settings.touch_layout.ui_scale = 1.0
+	tc._layout()
+	return tc
+
+func _moba_off() -> void:
+	_tc_off()
+	if _moba_saved != null:
+		Settings.touch_layout.copy_from(_moba_saved)
+	_tc()._layout()
+
+## Toque rápido sobre un botón (mismo tick de pulsar/soltar + 2 frames).
+func _tap_btn(idx: int, pos: Vector2) -> void:
+	_touch(idx, pos, true)
+	await _frames(2)
+	_touch(idx, pos, false)
+
+## Sin solapes, dentro del margen de gestos y lejos del joystick en 19,5:9, 20:9,
+## 2400×1080 y tablet; escala global; preset por defecto y guardado; ajustes en Pausa.
+func _test_moba_layout_screens() -> void:
+	var tc := _moba_on()
+	var tl: TouchLayout = Settings.touch_layout
+	var problems: Array = []
+	var screens: Array[Vector2] = [Vector2(2340, 1080), Vector2(2400, 1080), Vector2(1920, 1440), Vector2(1920, 1080)]
+	for sc: float in [1.0, 1.25]:
+		tl.ui_scale = sc
+		for s: Vector2 in screens:
+			if sc > 1.0 and s.y > 1080.0:
+				continue   # escala 1,25 solo en teléfonos (en tablet sobra espacio)
+			for pr: Array in tc.layout_problems(s):
+				problems.append([sc, s, pr])
+			var m: float = TouchLayout.safe_edge(s)
+			var cz: Dictionary = tl.cancel_zone(s)
+			for b: Dictionary in tc._buttons:
+				var p: Vector2 = b.pos
+				var r: float = b.r
+				if b.id != &"pause" and (p.x - r < m or p.y - r < m or p.x + r > s.x - m or p.y + r > s.y - m):
+					problems.append([sc, s, b.id, &"borde"])
+				if b.id != &"pause" and p.distance_to(cz.pos) < r + float(cz.r):
+					problems.append([sc, s, b.id, &"cancelar"])
+	tl.ui_scale = 1.0
+	var s0 := Vector2(2400, 1080)
+	tc.layout_for(s0)
+	var ids: Array = tc._buttons.map(func(b: Dictionary) -> StringName: return b.id)
+	var wheel_ok: bool = TouchLayout.MOBA_WHEEL.all(func(id: StringName) -> bool: return ids.has(id)) \
+		and ids.has(&"fire") and ids.has(&"melee") and ids.has(&"transform") and not ids.has(&"heavy") and not ids.has(&"jump")
+	# Joystick nacido en la esquina: el aro queda dentro del margen seguro.
+	var o: Vector2 = tc.safe_joystick_origin(Vector2(6, s0.y - 6), s0)
+	var safe_ok: bool = o.x - tc.joystick_radius >= TouchLayout.safe_edge(s0) - 0.5 and o.y + tc.joystick_radius <= s0.y - TouchLayout.safe_edge(s0) + 0.5
+	# Preset por defecto (instalación nueva) y respeto de un controles.cfg existente.
+	var fresh_ok: bool = TouchLayout.new().preset == TouchLayout.Preset.MOBA
+	var path := "user://test_moba_controles.cfg"
+	var old := TouchLayout.new()
+	old.apply_preset(TouchLayout.Preset.CLASSIC)
+	old.ui_scale = 1.2
+	old.save(path)
+	var back := TouchLayout.new()
+	var keep_ok: bool = back.load_from(path) and back.preset == TouchLayout.Preset.CLASSIC and is_equal_approx(back.ui_scale, 1.2)
+	# Pausa → Táctil: escala y opacidad.
+	var old_path: String = Settings.touch_file_path
+	Settings.touch_file_path = "user://test_moba_pausa.cfg"
+	var pm := main.get_node("PauseMenu") as PauseMenu
+	pm.open()
+	await _frames(2)
+	var sv: float = 1.2 if is_equal_approx(pm.touch_scale_slider.value, 1.15) else 1.15
+	var ov: float = 0.65 if is_equal_approx(pm.touch_opacity_slider.value, 0.6) else 0.6
+	pm.touch_scale_slider.value = sv
+	pm.touch_opacity_slider.value = ov
+	var pause_ok: bool = is_equal_approx(tl.ui_scale, sv) and is_equal_approx(tl.opacity, ov)
+	pm.close()
+	await _frames(2)
+	Settings.touch_file_path = old_path
+	tc.layout_for(get_viewport().get_visible_rect().size)
+	_moba_off()
+	_check("MOBA: sin solapes ni bordes de gestos en 19,5:9, 20:9, 2400×1080 y tablet (y escala 1,25 en teléfonos); joystick seguro; MOBA por defecto; escala/opacidad en Pausa",
+		problems.is_empty() and wheel_ok and safe_ok and fresh_ok and keep_ok and pause_ok,
+		"problemas %s · abanico %s · joystick %s · defecto %s · respeta cfg %s · pausa %s (escala %.2f, opacidad %.2f)" % [problems, wheel_ok, safe_ok, fresh_ok, keep_ok, pause_ok, tl.ui_scale, tl.opacity])
+
+## SkillWheelButton: cancelar (sin gasto), toque al blanco, mantener+arrastrar con
+## indicador en el suelo, y BOOST (toque = dash, mantener = propulsión).
+func _test_moba_wheel_gestures() -> void:
+	await _reset_gv3()
+	_clear_build(gv3.get_node("Build") as BuildManager)
+	var tc := _moba_on()
+	var w := _weapons()
+	w.heat = 0.0
+	var e := _activate("Enemy_Static", Vector3(-80.0, 0.0, 75.0))
+	e.health = e.max_health
+	await _frames(4)
+	var size: Vector2 = get_viewport().get_visible_rect().size
+	var cz: Dictionary = Settings.touch_layout.cancel_zone(size)
+	# 1) Cancelar el CAÑÓN arrastrando a la "X": no dispara ni calienta.
+	var cp: Vector2 = _btn_pos(tc, &"cannon")
+	var sec0: float = w.secondary_ready_ratio()
+	var heat0: float = w.heat
+	_touch(0, cp, true)
+	_drag(0, cp + Vector2(-60, -60), Vector2(-60, -60))
+	_drag(0, cz.pos, cz.pos - cp)
+	var over: bool = tc.wheel(&"cannon").over_cancel
+	_touch(0, cz.pos, false)
+	await _frames(6)
+	var cancel_ok: bool = over and tc.last_wheel.get("result", -1) == SkillWheelButton.Result.CANCEL \
+		and is_equal_approx(w.secondary_ready_ratio(), sec0) and is_equal_approx(w.heat, heat0) and int(tc.gesture_counts.get(&"wheel_cancel", 0)) == 1
+	# 2) Toque: cañón al blanco fijado suave.
+	await _tap_btn(0, cp)
+	await _frames(6)
+	var tap_ok: bool = tc.last_wheel.get("result", -1) == SkillWheelButton.Result.TAP and tc.last_wheel.get("action") == &"fire_secondary" \
+		and w.secondary_ready_ratio() < 1.0
+	# 3) Mantener + arrastrar la SALVA hacia la derecha: indicador de área y apuntado manual.
+	var sp: Vector2 = _btn_pos(tc, &"salvo")
+	_touch(1, sp, true)
+	_drag(1, sp + Vector2(120, 0), Vector2(120, 0))
+	_drag(1, sp + Vector2(200, 0), Vector2(80, 0))
+	await _frames(2)
+	var ind: AimIndicator = tc.aim_indicator
+	var ind_ok: bool = ind != null and ind.visible and int(ind.material().get_shader_parameter(&"shape")) == SkillWheelButton.Shape.CIRCLE
+	_touch(1, sp + Vector2(200, 0), false)
+	await _frames(1)
+	var wd: Vector3 = tc.last_wheel.get("world_dir", Vector3.ZERO)
+	var aim_ok: bool = tc.last_wheel.get("result", -1) == SkillWheelButton.Result.AIM and wd.x > 0.9 \
+		and w.has_aim_override() and w.aim_override_dir().x > 0.9 and not ind.visible
+	await _frames(4)
+	var salvo_ok: bool = w.salvo_ready_ratio() < 1.0
+	await _seconds(1.0)
+	# 4) BOOST: toque = Quick Boost; mantener quieto = propulsión (jump_ascend) hasta soltar.
+	await _reset_gv3()
+	var bp: Vector2 = _btn_pos(tc, &"boost")
+	await _tap_btn(2, bp)
+	var boosted: bool = false
+	for i: int in 8:
+		await _frames(1)
+		boosted = boosted or gv3.state_machine.current_name() == &"QuickBoost"
+	await _seconds(0.8)
+	_touch(2, bp, true)
+	await _seconds(0.5)
+	var ascending: bool = Input.is_action_pressed(&"jump_ascend") and int(tc.gesture_counts.get(&"hold_ascend", 0)) == 1
+	_touch(2, bp, false)
+	await _frames(2)
+	var asc_off: bool = not Input.is_action_pressed(&"jump_ascend")
+	e.process_mode = Node.PROCESS_MODE_DISABLED
+	e.global_position += Vector3(0.0, -500.0, 0.0)
+	_moba_off()
+	_check("MOBA SkillWheel: cancelar en la X sin gasto, toque al blanco, mantener+arrastrar con indicador de área, BOOST toque/mantener",
+		cancel_ok and tap_ok and ind_ok and aim_ok and salvo_ok and boosted and ascending and asc_off,
+		"cancelar %s · toque %s · indicador %s · apuntado %s (dir %s) · salva %s · boost %s · propulsión %s/%s" % [cancel_ok, tap_ok, ind_ok, aim_ok, wd, salvo_ok, boosted, ascending, asc_off])
+
+## ATAQUE a < 6 m: toque corto = espada; mantener = disparo (la acción explícita
+## manda); lejos, siempre disparo. ESPADA sub-botón conserva el combo.
+func _test_moba_auto_melee_priority() -> void:
+	await _reset_gv3()
+	var tc := _moba_on()
+	var e := _activate("Enemy_Static", Vector3(-80.0, 0.0, 91.0))
+	e.health = e.max_health
+	await _frames(4)
+	var fp: Vector2 = _btn_pos(tc, &"fire")
+	var near_ready: bool = tc.auto_melee_ready()
+	await _tap_btn(0, fp)
+	await _frames(3)
+	var st: StringName = gv3.state_machine.current_name()
+	var tap_ok: bool = near_ready and st == &"MeleeAttack" and int(tc.gesture_counts.get(&"auto_melee", 0)) == 1
+	await _seconds(1.2)
+	# Mantener el ATAQUE cerca: dispara, no corta con espada.
+	await _reset_gv3()
+	e.global_position = Vector3(-80.0, 0.0, 91.0)
+	_touch(0, fp, true)
+	await _seconds(0.4)
+	var hold_ok: bool = Input.is_action_pressed(&"fire_primary") and int(tc.gesture_counts.get(&"fire_explicit", 0)) == 1 \
+		and gv3.state_machine.current_name() != &"MeleeAttack" and int(tc.gesture_counts.get(&"auto_melee", 0)) == 1
+	_touch(0, fp, false)
+	await _frames(2)
+	var released: bool = not Input.is_action_pressed(&"fire_primary")
+	# Lejos: el toque dispara (sin espada automática).
+	e.global_position = Vector3(-80.0, 0.0, 70.0)
+	await _frames(2)
+	var far_ok: bool = not tc.auto_melee_ready()
+	await _tap_btn(0, fp)
+	await _frames(2)
+	far_ok = far_ok and int(tc.gesture_counts.get(&"auto_melee", 0)) == 1
+	# ESPADA dedicada visible en robot y oculta en vehículo.
+	tc._layout()
+	var mb: Dictionary = {}
+	for b: Dictionary in tc._buttons:
+		if b.id == &"melee":
+			mb = b
+	var blade_robot: bool = not mb.is_empty() and tc._button_visible(mb)
+	gv3.complete_transform(MechaController.Mode.JET)
+	var blade_jet: bool = tc._button_visible(mb)
+	gv3.complete_transform(MechaController.Mode.ROBOT)
+	e.process_mode = Node.PROCESS_MODE_DISABLED
+	e.global_position += Vector3(0.0, -500.0, 0.0)
+	_moba_off()
+	_check("MOBA ataque dual: toque a < 6 m = espada, mantener = disparo (prioridad explícita), lejos = disparo, ESPADA contextual",
+		tap_ok and hold_ok and released and far_ok and blade_robot and not blade_jet,
+		"toque cerca → %s · mantener %s/%s · lejos %s · espada robot %s / vehículo %s" % [st, hold_ok, released, far_ok, blade_robot, blade_jet])
+
+## Abanico contextual por forma: Robot → Vehículo (M-9 jeep) → Heli → Robot;
+## GV-3 en vuelo; prioridad de la DEFINITIVA frente al Full Burst.
+func _test_moba_context_forms() -> void:
+	await _reset_gv3()
+	var tc := _moba_on()
+	gv3.apply_chassis(_chassis("m9_valkyr"))
+	await _reset_gv3()
+	var c_robot: Dictionary = tc.moba_context()
+	gv3.complete_transform(MechaController.Mode.JET)
+	var c_jeep: Dictionary = tc.moba_context()
+	tc._layout()
+	var jeep_label: String = ""
+	for b: Dictionary in tc._buttons:
+		if b.id == &"boost":
+			jeep_label = b.label
+	gv3.complete_transform(MechaController.Mode.GUARDIAN)
+	var c_heli: Dictionary = tc.moba_context()
+	gv3.complete_transform(MechaController.Mode.ROBOT)
+	var c_back: Dictionary = tc.moba_context()
+	var m9_ok: bool = c_robot.form == &"robot" and c_robot.boost == "BOOST" and c_robot.ult_action == &"special" \
+		and c_jeep.form == &"vehicle" and c_jeep.boost == "TURBO" and jeep_label == "TURBO" and c_jeep.ult != c_robot.ult \
+		and c_heli.form == &"heli" and c_heli.ult_action == &"burst" and c_heli.salvo == "S. AÉREA" and c_back.form == &"robot"
+	# GV-3: caza en vuelo.
+	gv3.apply_chassis(_chassis("gv3"))
+	await _reset_gv3()
+	gv3.complete_transform(MechaController.Mode.JET)
+	var c_fly: Dictionary = tc.moba_context()
+	gv3.complete_transform(MechaController.Mode.ROBOT)
+	var fly_ok: bool = c_fly.form == &"flight" and c_fly.boost == "IMPULSO"
+	# DEFINITIVA: con especial listo y Full Burst al 100 % → toque = especial, mantener = Full Burst.
+	gv3.burst = gv3.burst_max
+	var tap_special: bool = tc._ult_action(false) == &"special" and tc.special_available()
+	var hold_burst: bool = tc._ult_action(true) == &"burst"
+	# Mantener la DEFINITIVA de verdad → estado FullBurst.
+	var up: Vector2 = _btn_pos(tc, &"special")
+	_touch(0, up, true)
+	await _seconds(0.55)
+	_touch(0, up, false)
+	var went_burst: bool = false
+	for i: int in 10:
+		await _frames(1)
+		went_burst = went_burst or gv3.state_machine.current_name() == &"FullBurst"
+	await _seconds(3.0)
+	await _reset_gv3()
+	gv3.burst = 0.0
+	_moba_off()
+	_check("MOBA contextual: Robot/Vehículo/Heli (M-9) y vuelo (GV-3) cambian el abanico; DEFINITIVA: toque = especial, mantener = Full Burst",
+		m9_ok and fly_ok and tap_special and hold_burst and went_burst,
+		"M-9 %s (%s / %s / %s) · vuelo %s · toque especial %s · mantener burst %s · FullBurst %s" % [m9_ok, c_robot, c_jeep, c_heli, fly_ok, tap_special, hold_burst, went_burst])
+
+## Selector de forma: toque cicla; mantener abre el radial y elegir salta directo
+## (encadenando pasos); Kage muestra la fusión como 3.ª opción.
+func _test_moba_form_selector() -> void:
+	await _reset_gv3()
+	var tc := _moba_on()
+	gv3.apply_chassis(_chassis("m9_valkyr"))
+	await _reset_gv3()
+	var opts: Array[int] = tc.form_options()
+	var tp: Vector2 = _btn_pos(tc, &"transform")
+	# Toque: Robot → Vehículo.
+	await _tap_btn(0, tp)
+	for i: int in 150:
+		await _frames(1)
+		if gv3.mode == MechaController.Mode.JET and gv3.state_machine.current_name() != &"Transform":
+			break
+	var tap_ok: bool = gv3.mode == MechaController.Mode.JET
+	await _seconds(0.3)
+	gv3.energy = gv3.max_energy
+	# Mantener: radial → 3.ª forma (helicóptero).
+	tc._layout()
+	tp = _btn_pos(tc, &"transform")
+	_touch(0, tp, true)
+	await _seconds(0.4)
+	var radial_open: bool = tc._form_radial
+	var target: Vector2 = Vector2.ZERO
+	for o: Dictionary in tc.form_radial_positions():
+		if o.form == TouchControls.Form.THIRD:
+			target = o.pos
+	_drag(0, target, target - tp)
+	_touch(0, target, false)
+	for i: int in 200:
+		await _frames(1)
+		if gv3.mode == MechaController.Mode.GUARDIAN and gv3.state_machine.current_name() != &"Transform":
+			break
+	var radial_ok: bool = radial_open and gv3.mode == MechaController.Mode.GUARDIAN
+	await _seconds(0.3)
+	gv3.energy = gv3.max_energy
+	# Radial desde Heli → Vehículo: encadena Heli → Robot → Jeep sin más toques.
+	tc._layout()
+	tp = _btn_pos(tc, &"transform")
+	_touch(0, tp, true)
+	await _seconds(0.4)
+	for o: Dictionary in tc.form_radial_positions():
+		if o.form == TouchControls.Form.VEHICLE:
+			target = o.pos
+	_drag(0, target, target - tp)
+	_touch(0, target, false)
+	for i: int in 300:
+		await _frames(1)
+		gv3.energy = gv3.max_energy
+		if gv3.mode == MechaController.Mode.JET and gv3.state_machine.current_name() != &"Transform":
+			break
+	var chain_ok: bool = gv3.mode == MechaController.Mode.JET and tc.pending_form() == -1
+	# Kage-Pyro: la fusión aparece como opción (no es una forma del ciclo).
+	gv3.apply_chassis(_chassis("kage_pyro"))
+	await _reset_gv3()
+	var kopts: Array[int] = tc.form_options()
+	var kage_ok: bool = kopts.has(TouchControls.Form.FUSION) and tc.next_cycle_form() != TouchControls.Form.FUSION
+	gv3.apply_chassis(_chassis("gv3"))
+	await _reset_gv3()
+	_moba_off()
+	_check("MOBA selector de forma: toque cicla (Robot→Jeep), mantener abre radial (→Heli), salto directo encadenado (Heli→Jeep), fusión del Kage",
+		opts.size() == 3 and tap_ok and radial_ok and chain_ok and kage_ok,
+		"opciones %s · toque %s · radial %s · encadenado %s · Kage %s" % [opts, tap_ok, radial_ok, chain_ok, kopts])
+
+## Purga tocando la Temperatura (solo en ámbar/rojo), fijar tocando al enemigo,
+## cambio de blanco y el indicador sin luces ni sombras.
+func _test_moba_purge_lock_indicator() -> void:
+	await _reset_gv3()
+	_clear_build(gv3.get_node("Build") as BuildManager)
+	var tc := _moba_on()
+	var hud := main.get_node("HUD") as HUD
+	hud.set_touch_layout(true)
+	await _frames(2)
+	var w := _weapons()
+	var hr: Rect2 = hud.heat_touch_rect()
+	# Temperatura baja: tocar no purga.
+	w.heat = 30.0
+	_touch(0, hr.get_center(), true)
+	_touch(0, hr.get_center(), false)
+	await _frames(2)
+	var cold_ok: bool = int(tc.gesture_counts.get(&"hud_purge", 0)) == 0 and w.heat > 25.0 and w.heat <= 30.0
+	# Zona ámbar: tocar purga.
+	w.heat = 90.0
+	_touch(0, hr.get_center(), true)
+	_touch(0, hr.get_center(), false)
+	await _frames(2)
+	var purge_ok: bool = int(tc.gesture_counts.get(&"hud_purge", 0)) == 1 and w.heat < 60.0
+	# Tocar un enemigo en pantalla lo fija.
+	var e1 := _activate("Enemy_Static", Vector3(-78.0, 0.0, 78.0))
+	var e2 := _activate("Enemy_Shooter", Vector3(-71.0, 0.0, 76.0))
+	e2.process_mode = Node.PROCESS_MODE_DISABLED
+	await _frames(6)
+	var cam: Camera3D = gv3.camera_rig.camera
+	var p1: Vector2 = cam.unproject_position(e1.get_aim_point() if e1.has_method(&"get_aim_point") else e1.global_position)
+	_touch(3, p1, true)
+	await _frames(2)
+	_touch(3, p1, false)
+	await _frames(3)
+	var tap_lock: bool = gv3.camera_rig.lock_target == e1 and int(tc.gesture_counts.get(&"tap_lock", 0)) == 1
+	# Botón BLANCO: pasa al otro enemigo.
+	var lp: Vector2 = _btn_pos(tc, &"lock")
+	await _tap_btn(4, lp)
+	await _frames(3)
+	var cycled: bool = gv3.camera_rig.lock_target == e2
+	if is_instance_valid(gv3.camera_rig.lock_target):
+		await _tap(IN.LOCK_ON)
+	# Indicador: sin luces nuevas, sin sombras y sin sombreado.
+	var lights0: int = _count_lights(main)
+	var ind: AimIndicator = tc.aim_indicator
+	var cp: Vector2 = _btn_pos(tc, &"cannon")
+	_touch(5, cp, true)
+	_drag(5, cp + Vector2(0, -200), Vector2(0, -200))
+	await _frames(2)
+	var shown: bool = ind != null and ind.visible
+	_touch(5, cp + Vector2(0, -200), false)
+	await _frames(2)
+	var ind_ok: bool = shown and not ind.visible and _count_lights(main) == lights0 \
+		and ind.cast_shadow == GeometryInstance3D.SHADOW_CASTING_SETTING_OFF and AimIndicator.SHADER_CODE.contains("unshaded")
+	for e: DummyEnemy in [e1, e2]:
+		e.process_mode = Node.PROCESS_MODE_DISABLED
+		e.global_position += Vector3(0.0, -500.0, 0.0)
+	w.heat = 0.0
+	hud.set_touch_layout(false)
+	_moba_off()
+	_check("MOBA: purga tocando la Temperatura (solo ámbar/rojo), fijar tocando al enemigo, cambio de blanco e indicador sin luces/sombras",
+		cold_ok and purge_ok and tap_lock and cycled and ind_ok,
+		"frío %s · purga %s · tocar fija %s (toque en %s) · cambiar blanco %s · indicador %s" % [cold_ok, purge_ok, tap_lock, p1, cycled, ind_ok])
+
+func _count_lights(n: Node) -> int:
+	var c: int = 1 if n is Light3D else 0
+	for ch: Node in n.get_children():
+		c += _count_lights(ch)
+	return c

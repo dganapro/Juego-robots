@@ -114,6 +114,9 @@ var _aim_query: PhysicsRayQueryParameters3D
 # Salva / purga
 var _salvo_cd: float = 0.0
 var _purge_cd: float = 0.0
+var _aim_override_dir: Vector3 = Vector3.FORWARD
+var _aim_override_ticks: int = 0
+var _aim_override_dist: float = 0.0
 var _salvo_left: int = 0
 var _salvo_t: float = 0.0
 var _salvo_target: Node3D = null
@@ -231,6 +234,12 @@ func _cool(delta: float) -> void:
 func _update_aim() -> void:
 	var origin: Vector3 = _mecha.camera_rig.get_aim_origin()
 	var dir: Vector3 = _mecha.camera_rig.get_aim_direction()
+	# Esquema táctil MOBA: apuntado manual (arrastrar y soltar) durante unos ticks.
+	var override: bool = _aim_override_ticks > 0
+	if override:
+		_aim_override_ticks -= 1
+		origin = _mecha.global_position + Vector3.UP * 2.0
+		dir = _aim_override_dir
 	var space := get_world_3d().direct_space_state
 	if _aim_query == null:
 		_aim_query = PhysicsRayQueryParameters3D.create(origin, origin + dir * max_range, CollisionLayers.AIM_MASK, [_mecha.get_rid()])
@@ -239,6 +248,8 @@ func _update_aim() -> void:
 		_aim_query.to = origin + dir * max_range
 	var hit: Dictionary = space.intersect_ray(_aim_query)
 	aim_point = hit.position if not hit.is_empty() else origin + dir * max_range
+	if override and _aim_override_dist > 0.0 and origin.distance_to(aim_point) > _aim_override_dist:
+		aim_point = origin + dir * _aim_override_dist
 
 	# Con fijación: conservar el blanco mientras siga dentro del cono amplio
 	if hard_lock and _is_valid_target(target, origin, dir, hard_lock_cone_deg, hard_lock_range):
@@ -258,6 +269,58 @@ func _update_aim() -> void:
 			best_score = score
 			best = enemy
 	_set_target(best, false)
+
+## Esquema táctil MOBA: apunta hacia 'dir' (horizontal, mundo) durante 'ticks' de
+## física, desde el pecho del mecha. distance > 0 = punto de impacto a esa distancia
+## (salvas de área). No cambia la fijación dura ni la cámara.
+func set_aim_override(dir: Vector3, ticks: int = 10, distance: float = 0.0) -> void:
+	if dir.length() < 0.0001:
+		return
+	_aim_override_dir = dir.normalized()
+	_aim_override_ticks = maxi(ticks, 1)
+	_aim_override_dist = maxf(distance, 0.0)
+
+func has_aim_override() -> bool:
+	return _aim_override_ticks > 0
+
+func aim_override_dir() -> Vector3:
+	return _aim_override_dir
+
+## Fijación dura sobre un enemigo concreto (tocar al enemigo en pantalla).
+func lock_onto(enemy: Node3D) -> bool:
+	if not is_instance_valid(enemy) or (enemy.has_method(&"is_targetable") and not enemy.call(&"is_targetable")):
+		return false
+	_set_target(enemy, true)
+	return true
+
+## Botón de cambio de blanco: sin fijación fija el actual; con fijación pasa al
+## siguiente enemigo válido (por ángulo). Si no hay otro, suelta la fijación.
+func cycle_lock() -> Node3D:
+	if not hard_lock:
+		if target != null:
+			_set_target(target, true)
+		return target
+	var origin: Vector3 = _mecha.camera_rig.get_aim_origin()
+	var dir: Vector3 = _mecha.camera_rig.get_aim_direction()
+	var cands: Array[Node3D] = []
+	for e: Node3D in EnemyRegistry.all(get_tree()):
+		if _is_valid_target(e, origin, dir, hard_lock_cone_deg, hard_lock_range):
+			cands.append(e)
+	cands.sort_custom(func(a: Node3D, b: Node3D) -> bool:
+		return dir.angle_to(_target_point(a) - origin) < dir.angle_to(_target_point(b) - origin))
+	var i: int = cands.find(target)
+	var next: Node3D = null
+	for k: int in range(1, cands.size() + 1):
+		var c: Node3D = cands[(i + k) % cands.size()] if i >= 0 else cands[k - 1]
+		if c != target:
+			next = c
+			break
+	_set_target(next, next != null)
+	return next
+
+## Recarga del cañón (0 = recién disparado, 1 = listo).
+func secondary_ready_ratio() -> float:
+	return 1.0 - clampf(_secondary_cd / maxf(secondary_cooldown * secondary_cooldown_mult, 0.01), 0.0, 1.0)
 
 func _is_valid_target(enemy: Node3D, origin: Vector3, dir: Vector3, cone_deg: float, max_dist: float) -> bool:
 	if not is_instance_valid(enemy):
