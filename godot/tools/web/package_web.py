@@ -20,6 +20,8 @@ ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
 # Uso: package_web.py            → build/web  → build/artifact (página de Claude: wasm en partes)
 #      package_web.py --pages    → build/pwa  → build/pages    (GitHub Pages, app instalable)
 PAGES = "--pages" in sys.argv
+# --beta: nombre de app y caché propios para horda-beta/ (no choca con horda/).
+BETA = "--beta" in sys.argv
 SRC = os.path.join(ROOT, "build", "pwa" if PAGES else "web")
 OUT = os.path.join(ROOT, "build", "pages" if PAGES else "artifact")
 SHELL = os.path.join(os.path.dirname(__file__), "shell.html")
@@ -67,6 +69,14 @@ def main() -> None:
         f.write("window.GV3_PCK_B64=\"" + base64.b64encode(pck).decode("ascii") + "\";\n")
 
     build = datetime.now().strftime("build %Y-%m-%d %H:%M")
+    if PAGES:
+        patch_service_worker(os.path.join(OUT, "index.service.worker.js"), build)
+        if BETA:
+            mp = os.path.join(OUT, "index.manifest.json")
+            man = json.load(open(mp, encoding="utf-8"))
+            man["name"] = "Gaviota BETA"
+            with open(mp, "w", encoding="utf-8") as f:
+                f.write(json.dumps(man, ensure_ascii=False, separators=(",", ":")))
     shell = open(SHELL, encoding="utf-8").read()
     head_extra = ""
     if PAGES:
@@ -80,6 +90,60 @@ def main() -> None:
     print("OK", build, "·", ", ".join(f"{p['file']} {p['size'] / 1048576:.1f} MB" for p in parts))
     for name in sorted(os.listdir(OUT)):
         print("  ", name, os.path.getsize(os.path.join(OUT, name)))
+
+
+# Archivos que se piden SIEMPRE a la red primero (la caché solo sirve sin conexión).
+# index.wasm no cambia entre builds del mismo Godot: se queda cache-first.
+NETWORK_FIRST = ["index.html", "index.js", "index.pck", "index.pck.js"]
+
+
+def patch_service_worker(path: str, build: str) -> None:
+    """Actualización automática del service worker de Godot:
+    · skipWaiting + clients.claim: el SW nuevo toma el control al instante.
+    · Red primero para la página y los archivos pequeños (sin servir un index.html
+      viejo con un .pck nuevo, que dejaba el arranque colgado).
+    · CACHE_VERSION lleva la fecha del build: cada publicación es una caché nueva."""
+    sw = open(path, encoding="utf-8").read()
+    sw, n = re.subn(r"const CACHE_VERSION = '([^']*)';", lambda m: "const CACHE_VERSION = '%s|%s';" % (m.group(1), build.replace("build ", "")), sw)
+    assert n == 1, "CACHE_VERSION no encontrado"
+    if BETA:
+        sw, n = re.subn(r"const CACHE_PREFIX = '[^']*';", "const CACHE_PREFIX = 'Escuadron Gaviota BETA-sw-cache-';", sw)
+        assert n == 1, "CACHE_PREFIX no encontrado"
+    old_install = "event.waitUntil(caches.open(CACHE_NAME).then((cache) => cache.addAll(CACHED_FILES)));"
+    assert old_install in sw, "install no encontrado"
+    sw = sw.replace(old_install, "event.waitUntil(caches.open(CACHE_NAME).then((cache) => cache.addAll(CACHED_FILES)).catch(() => {}).then(() => self.skipWaiting()));")
+    old_activate = "return ('navigationPreload' in self.registration) ? self.registration.navigationPreload.enable() : Promise.resolve();\n\t}));"
+    assert old_activate in sw, "activate no encontrado"
+    sw = sw.replace(old_activate, "return ('navigationPreload' in self.registration) ? self.registration.navigationPreload.enable() : Promise.resolve();\n\t}).then(() => self.clients.claim()));")
+    old_fetch = "\t\t\t\tconst cache = await caches.open(CACHE_NAME);\n"
+    assert old_fetch in sw, "fetch no encontrado"
+    sw = sw.replace(old_fetch, old_fetch + """\t\t\t\t// Red primero: página y archivos pequeños (siempre la última versión publicada).
+\t\t\t\tif (isNavigate || NETWORK_FIRST.includes(local)) {
+\t\t\t\t\ttry {
+\t\t\t\t\t\tlet fresh = await fetch(event.request.url, { cache: 'no-cache', credentials: 'same-origin' });
+\t\t\t\t\t\tif (fresh.ok) {
+\t\t\t\t\t\t\tif (ENSURE_CROSSORIGIN_ISOLATION_HEADERS) {
+\t\t\t\t\t\t\t\tfresh = ensureCrossOriginIsolationHeaders(fresh);
+\t\t\t\t\t\t\t}
+\t\t\t\t\t\t\tcache.put(event.request, fresh.clone());
+\t\t\t\t\t\t\treturn fresh;
+\t\t\t\t\t\t}
+\t\t\t\t\t} catch (e) {
+\t\t\t\t\t\t// Sin conexión: se usa la caché.
+\t\t\t\t\t}
+\t\t\t\t\tconst stale = await cache.match(event.request);
+\t\t\t\t\tif (stale != null) {
+\t\t\t\t\t\treturn ENSURE_CROSSORIGIN_ISOLATION_HEADERS ? ensureCrossOriginIsolationHeaders(stale) : stale;
+\t\t\t\t\t}
+\t\t\t\t\tif (isNavigate) {
+\t\t\t\t\t\treturn caches.match(OFFLINE_URL);
+\t\t\t\t\t}
+\t\t\t\t}
+""", 1)
+    sw = sw.replace("const FULL_CACHE = CACHED_FILES.concat(CACHEABLE_FILES);",
+                    "const FULL_CACHE = CACHED_FILES.concat(CACHEABLE_FILES);\nconst NETWORK_FIRST = %s;" % json.dumps(NETWORK_FIRST), 1)
+    with open(path, "w", encoding="utf-8") as f:
+        f.write(sw)
 
 
 if __name__ == "__main__":
