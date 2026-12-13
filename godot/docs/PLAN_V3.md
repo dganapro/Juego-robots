@@ -643,3 +643,61 @@ Misma rama, ya rebasada sobre `etapa-4.7-kage-planeador` (`f484d27`).
   - `residue` y `ground_ref` también se escriben solo con cambios.
 - **`FX.ground_sparks`**: chispas rasantes desde el pool de emisores, sin luces. Salen al aterrizar fuerte, al derrapar con un vehículo y en Quick Boost en el suelo.
 - **Pruebas**: 74 → 79 (`GODOT_TEST_ONLY=perfiles`): perfiles + Web, detección y persistencia, pool y tope de proyectiles, caché de calor y sobrecarga, chispas.
+
+## Controles táctiles estilo MOBA (Wild Rift)
+Rama `etapa-controles-movil-moba`. Nuevo preset **MOBA**, que es el preset por defecto en instalaciones nuevas. Un `controles.cfg` existente conserva su preset. Clásico, Pro y Zurdo siguen igual.
+
+### Distribución
+| Zona | Control | Gestos |
+|---|---|---|
+| Pulgar izq. | Joystick flotante | Nace donde apoyas el pulgar; el aro se aleja de los bordes de gestos de Android/HyperOS (`TouchLayout.SAFE_EDGE_PX`); empujar al borde = sprint |
+| Pulgar izq. | **TRANSFORMAR** | Toque = siguiente forma del chasis. Mantener 0,3 s o deslizar = selector radial (Robot / Vehículo / 3.ª forma; Kage: FUSIÓN). Elegir una forma lejana encadena los pasos (Heli → Robot → Jeep) |
+| Pulgar der. | **ATAQUE** (grande) | Mantener = disparo primario con fijado suave. A < 6 m de un enemigo, el toque corto da un golpe de espada |
+| | ESPADA (sub-botón) | Combo completo; mantener = pesado cargado (lanzador y remate intactos) |
+| | H1 CAÑÓN | Toque = al blanco · mantener+arrastrar = línea de apuntado |
+| | H2 SALVA / SHURIKEN / S. AÉREA | Toque · arrastrar = círculo de área a distancia variable |
+| | H3 BOOST / TURBO / IMPULSO | Toque = dash hacia el joystick · arrastrar = dash hacia el arrastre · mantener = propulsión/subir |
+| | **DEFINITIVA** | Anillo de recarga del especial + anillo dorado del Full Burst; se tiñe en Berserker o Infierno ninja |
+| | BLANCO | Fija el blanco actual; con un blanco fijado pasa al siguiente |
+| Pantalla | Cancelar | Arrastrar hasta la "X" superior: no lanza nada ni gasta EN ni Temperatura |
+| Pantalla | Cámara | Arrastrar en zona libre = girar · tocar un enemigo = fijarlo |
+| HUD | Temperatura | Tocarla en ámbar o rojo = purga térmica |
+
+- **Prioridades**:
+  - **Auto-espada**: solo se activa con un toque corto del ATAQUE. Si mantienes o arrastras el ATAQUE, o usas cualquier habilidad del abanico, se hace esa acción y no la espada.
+  - **DEFINITIVA**:
+    - Un toque o un arrastre usan el especial del chasis (Berserker, Infierno ninja o la habilidad del vehículo) si está listo.
+    - Si el especial está en recarga y el Full Burst está al 100 %, el toque lanza el Full Burst.
+    - Mantener 0,45 s sin arrastrar lanza el Full Burst directo (si está al 100 %).
+    - En el helicóptero el toque siempre lanza el Full Burst.
+- **Contexto por forma**: las etiquetas y acciones del abanico se recalculan solas en Robot, Vehículo, Vuelo y Heli, y vuelven a Robot al destransformar. Ejemplos: TURBO en el jeep; ARTILLADO como definitiva del jeep; S. AÉREA en vuelo.
+- **Pausa → Ajustes → Táctil**: escala global (0,7 a 1,4) y opacidad. Distribución: Clásico, Pro, Zurdo o MOBA. Los controles se ocultan al usar teclado o mando y vuelven al tocar la pantalla.
+
+### Archivos
+- `scripts/ui/SkillWheelButton.gd` (nuevo): lógica pura del gesto (toque, apuntado, mantener, cancelar). La acción solo se pulsa al soltar.
+- `scripts/ui/AimIndicator.gd` (nuevo): un solo plano sin sombreado ni sombras (línea, cono o círculo por shader). Está oculto salvo mientras se arrastra.
+- `TouchLayout.gd`: preset `MOBA`, anclas "l" (desde la izquierda) y "c" (desde el centro), `ui_scale`, `cancel_zone()` y `safe_edge()`.
+- `TouchControls.gd`: abanico, auto-espada, selector radial, tocar para fijar, purga desde el HUD y joystick seguro.
+- `WeaponSystem.gd`: métodos aditivos `set_aim_override()`, `lock_onto()`, `cycle_lock()` y `secondary_ready_ratio()`.
+- `HUD.gd`: `heat_touch_rect()` y `try_touch_purge()`.
+- `PauseMenu.gd`: deslizadores de escala y opacidad.
+- `Haptics.gd`: patrón `skill`.
+- Las firmas públicas no cambian, y las entradas de teclado y mando tampoco.
+
+### Pruebas (79 → 85, `GODOT_TEST_ONLY=moba`)
+1. Sin solapes, bordes de gestos ni choques con el joystick o la "X" en 2340×1080, 2400×1080, 1920×1080 y tablet 1920×1440, más escala 1,25 en teléfonos. También: MOBA por defecto, respeto de un cfg existente y ajustes en Pausa.
+2. SkillWheel: cancelar sin gasto; toque; mantener+arrastrar con indicador de área; BOOST con toque y con mantener.
+3. Ataque dual: toque a < 6 m = espada; mantener = disparo; lejos = disparo; ESPADA contextual.
+4. Abanico contextual del M-9 (Robot → Jeep → Heli → Robot) y del GV-3 en vuelo; prioridad DEFINITIVA / Full Burst.
+5. Selector de forma: el toque cicla; el radial salta directo, con encadenado Heli → Jeep; la fusión del Kage aparece como opción.
+6. Purga desde la Temperatura (solo en ámbar o rojo), tocar para fijar, cambio de blanco e indicador sin luces.
+- El runner fija Clásico de arranque para las pruebas antiguas, que no se modificaron.
+
+### Guía de prueba en el celular (`horda-beta/`)
+1. Abre `…/horda-beta/` en horizontal. Si ya tenías `controles.cfg`, elige **Pausa → Ajustes → Distribución táctil → MOBA**.
+2. Junto a un zombi, toca ATAQUE: golpe de espada. Mantenlo: dispara.
+3. Arrastra CAÑÓN o SALVA: debe aparecer la línea o el círculo en el suelo. Suelta para lanzar, o arrastra a la "X" para cancelar (la Temperatura no sube).
+4. Toca TRANSFORMAR para ciclar. Mantenlo y desliza hasta HELI o JEEP con el M-9.
+5. Calienta el arma por encima del 75 % y toca la barra de Temperatura: purga.
+6. Toca un zombi en pantalla para fijarlo y usa BLANCO para cambiar.
+7. Prueba **Pausa → Táctil → Escala de los controles** (0,7 a 1,4) y la opacidad.

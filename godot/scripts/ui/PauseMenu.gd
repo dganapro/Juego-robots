@@ -20,6 +20,9 @@ const C_HUD := Color(0.55, 0.92, 1.0)
 const C_DIM := Color(0.55, 0.65, 0.72)
 const C_OK := Color(0.45, 1.0, 0.6)
 
+## Ajustes táctiles del esquema MOBA (pruebas).
+var touch_scale_slider: HSlider
+var touch_opacity_slider: HSlider
 var mecha: MechaController
 var hud: HUD
 var director: WaveDirector
@@ -328,6 +331,11 @@ func _build_settings(area: Control) -> Control:
 	# --- Táctil: joystick, cámara y gestos ---
 	var tac := _tab(tabs, "Táctil")
 	tac.add_theme_constant_override(&"separation", 8)
+	# Esquema MOBA: tamaño y transparencia de todos los botones táctiles.
+	touch_scale_slider = _slider(tac, "Escala de los controles táctiles", tl.ui_scale, 0.7, 1.4, 0.05, func(v: float) -> void:
+		Settings.touch_layout.ui_scale = v, true)
+	touch_opacity_slider = _slider(tac, "Opacidad de los controles táctiles", tl.opacity, 0.25, 1.0, 0.05, func(v: float) -> void:
+		Settings.touch_layout.opacity = v, true)
 	_slider(tac, "Zona muerta del joystick", tl.deadzone, 0.0, 0.4, 0.01, func(v: float) -> void:
 		Settings.touch_layout.deadzone = v, true)
 	_slider(tac, "Sensibilidad del joystick", tl.joy_sensitivity, 0.5, 2.0, 0.1, func(v: float) -> void:

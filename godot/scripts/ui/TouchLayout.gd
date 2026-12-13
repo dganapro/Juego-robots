@@ -5,10 +5,13 @@ extends RefCounted
 ##  · Personalización por botón: posición (normalizada a la pantalla) y tamaño.
 ##  · Opacidad global, joystick (zona muerta, sensibilidad, sprint al borde),
 ##    cámara (sensibilidad X/Y, aceleración, asistencia), gestos y vibración.
+##  · MOBA (por defecto en instalaciones nuevas): botón grande de ataque + abanico
+##    de 4 habilidades con arrastrar para apuntar, transformación con selector radial.
+##  · Escala global de los controles (0,7..1,4).
 ## Se guarda en user://controles.cfg (independiente de settings.cfg).
 
-enum Preset { CLASSIC, PRO, LEFTY }
-const PRESET_NAMES: PackedStringArray = ["Clásico", "Pro (garra)", "Zurdo"]
+enum Preset { CLASSIC, PRO, LEFTY, MOBA }
+const PRESET_NAMES: PackedStringArray = ["Clásico", "Pro (garra)", "Zurdo", "MOBA"]
 const DEFAULT_PATH: String = "user://controles.cfg"
 
 ## Botón → [dx desde el borde, y, radio, ancla_y]. dx/y/radio en unidades de 1080p
@@ -30,9 +33,27 @@ const PRO: Dictionary = {
 	&"transform": [160, 330, 54, "t"], &"descend": [330, 320, 54, "t"], &"guardian": [650, 290, 50, "t"],
 	&"burst": [500, 300, 60, "t"], &"hangar": [500, 450, 48, "t"],
 }
+## MOBA (estilo Wild Rift). Pulgar derecho: ATAQUE grande abajo a la derecha y,
+## en arco a su alrededor, H1 CAÑÓN (izquierda), H2 SALVA (diagonal), H3 BOOST
+## (arriba) y la DEFINITIVA en el extremo superior del arco. ESPADA es un
+## sub-botón pequeño arriba a la derecha del ATAQUE. Pulgar izquierdo: joystick
+## flotante y TRANSFORMAR (5.º elemento "l" = x desde el borde izquierdo; "c" = x
+## desde el centro: HANGAR a la izquierda de la pausa).
+const MOBA: Dictionary = {
+	&"fire": [200, 210, 120, "b"], &"melee": [105, 375, 46, "b"],
+	&"cannon": [446, 167, 62, "b"], &"salvo": [405, 353, 62, "b"], &"boost": [243, 456, 62, "b"],
+	&"special": [388, 563, 70, "b"], &"lock": [130, 560, 46, "b"], &"descend": [520, 400, 50, "b"],
+	&"transform": [150, 460, 58, "b", "l"], &"hangar": [-120, 100, 44, "t", "c"],
+}
+## Ids del abanico de habilidades (arrastrar para apuntar) en MOBA.
+const MOBA_WHEEL: Array[StringName] = [&"cannon", &"salvo", &"boost", &"special"]
+## Margen seguro (px de 1080p) respecto a los bordes de gestos de Android/HyperOS.
+const SAFE_EDGE_PX: float = 40.0
 const PAUSE_SPEC: Array = [0, 70, 40, "t"]
 
-var preset: Preset = Preset.CLASSIC
+var preset: Preset = Preset.MOBA
+## Escala global de todos los controles táctiles (0,7..1,4).
+var ui_scale: float = 1.0
 ## Multiplicador global de opacidad de los botones (0,25..1).
 var opacity: float = 1.0
 ## id → {"p": Vector2 (0..1 de la pantalla), "s": escala 0,6..1,6}
@@ -56,9 +77,12 @@ static func scale_for(viewport: Vector2) -> float:
 func is_lefty() -> bool:
 	return preset == Preset.LEFTY
 
+func is_moba() -> bool:
+	return preset == Preset.MOBA
+
 ## Posición y radio de cada botón (ya con personalización) para un tamaño de pantalla.
 func resolve(viewport: Vector2) -> Dictionary:
-	var out: Dictionary = preset_positions(preset, viewport)
+	var out: Dictionary = preset_positions(preset, viewport, ui_scale)
 	for id: StringName in custom:
 		if not out.has(id):
 			continue
@@ -70,17 +94,20 @@ func resolve(viewport: Vector2) -> Dictionary:
 			e.r = float(e.r) * clampf(float(c.s), 0.6, 1.6)
 	return out
 
-static func preset_positions(p: Preset, viewport: Vector2) -> Dictionary:
-	var k: float = scale_for(viewport)
-	var table: Dictionary = PRO if p == Preset.PRO else CLASSIC
+static func preset_positions(p: Preset, viewport: Vector2, ui: float = 1.0) -> Dictionary:
+	var k: float = scale_for(viewport) * clampf(ui, 0.7, 1.4)
+	var table: Dictionary = MOBA if p == Preset.MOBA else (PRO if p == Preset.PRO else CLASSIC)
 	var out: Dictionary = {}
 	for id: StringName in table:
 		out[id] = _place(table[id], viewport, k, p == Preset.LEFTY)
-	out[&"pause"] = {"pos": Vector2(viewport.x * 0.5, PAUSE_SPEC[1] * k), "r": PAUSE_SPEC[2] * k}
+	var kp: float = scale_for(viewport)
+	out[&"pause"] = {"pos": Vector2(viewport.x * 0.5, PAUSE_SPEC[1] * kp), "r": PAUSE_SPEC[2] * kp}
 	return out
 
 static func _place(spec: Array, viewport: Vector2, k: float, mirror: bool) -> Dictionary:
 	var x: float = viewport.x - float(spec[0]) * k
+	if spec.size() > 4:
+		x = float(spec[0]) * k if spec[4] == "l" else viewport.x * 0.5 + float(spec[0]) * k
 	var y: float = viewport.y - float(spec[1]) * k if spec[3] == "b" else float(spec[1]) * k
 	if mirror:
 		x = viewport.x - x
@@ -89,6 +116,17 @@ static func _place(spec: Array, viewport: Vector2, k: float, mirror: bool) -> Di
 ## Centro de la pista del joystick (dibujo de ayuda y pruebas de solape).
 func joystick_hint(viewport: Vector2) -> Vector2:
 	return Vector2(viewport.x * (0.84 if is_lefty() else 0.16), viewport.y * 0.72)
+
+## Zona "X" para cancelar una habilidad (solo se dibuja mientras se apunta):
+## arriba, entre la pausa y el panel de armas.
+func cancel_zone(viewport: Vector2) -> Dictionary:
+	var k: float = scale_for(viewport)
+	var x: float = viewport.x * 0.62
+	return {"pos": Vector2(viewport.x - x if is_lefty() else x, viewport.y * 0.13), "r": 70.0 * k}
+
+## Margen seguro en píxeles para esta pantalla.
+static func safe_edge(viewport: Vector2) -> float:
+	return SAFE_EDGE_PX * clampf(viewport.y / 1080.0, 0.6, 1.4)
 
 ## Mitad de la pantalla donde nace el joystick flotante.
 func in_joystick_zone(pos: Vector2, viewport: Vector2) -> bool:
@@ -122,6 +160,7 @@ func save(path: String = DEFAULT_PATH) -> Error:
 	var cf := ConfigFile.new()
 	cf.set_value("layout", "preset", int(preset))
 	cf.set_value("layout", "opacity", opacity)
+	cf.set_value("layout", "ui_scale", ui_scale)
 	var c: Dictionary = {}
 	for id: StringName in custom:
 		c[String(id)] = custom[id]
@@ -141,8 +180,9 @@ func load_from(path: String = DEFAULT_PATH) -> bool:
 	var cf := ConfigFile.new()
 	if cf.load(path) != OK:
 		return false
-	preset = clampi(int(cf.get_value("layout", "preset", int(preset))), 0, 2) as Preset
+	preset = clampi(int(cf.get_value("layout", "preset", int(preset))), 0, PRESET_NAMES.size() - 1) as Preset
 	opacity = clampf(float(cf.get_value("layout", "opacity", opacity)), 0.25, 1.0)
+	ui_scale = clampf(float(cf.get_value("layout", "ui_scale", ui_scale)), 0.7, 1.4)
 	custom.clear()
 	var c: Variant = cf.get_value("layout", "custom", {})
 	if c is Dictionary:
@@ -163,6 +203,7 @@ func load_from(path: String = DEFAULT_PATH) -> bool:
 func copy_from(o: TouchLayout) -> void:
 	preset = o.preset
 	opacity = o.opacity
+	ui_scale = o.ui_scale
 	custom = o.custom.duplicate(true)
 	deadzone = o.deadzone
 	joy_sensitivity = o.joy_sensitivity

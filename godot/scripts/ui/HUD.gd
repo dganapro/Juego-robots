@@ -934,6 +934,22 @@ func set_touch_layout(on: bool) -> void:
 		_hint_t = 0.0
 		_hint_panel.visible = false
 
+## Rectángulo táctil del indicador de Temperatura (texto + barra, con margen).
+func heat_touch_rect() -> Rect2:
+	if _heat_bar == null or _heat_label == null:
+		return Rect2()
+	return _heat_label.get_global_rect().merge(_heat_bar.get_global_rect()).grow(18.0)
+
+## Esquema táctil: tocar la Temperatura en zona ámbar/roja ejecuta la purga.
+## true si purgó (el toque no sigue a cámara ni botones).
+func try_touch_purge(screen_pos: Vector2) -> bool:
+	if weapons == null or not weapons.can_purge() or _arms_panel == null or not _arms_panel.is_visible_in_tree():
+		return false
+	if not heat_touch_rect().has_point(screen_pos):
+		return false
+	weapons.thermal_purge()
+	return true
+
 ## Elegir tocando la pantalla (controles táctiles sin emulación de mouse).
 func pick_at(screen_pos: Vector2) -> void:
 	var cards: Array[Node] = _picker_cards.get_children()

@@ -9,8 +9,9 @@ const PATTERNS: Dictionary = {
 	&"break": 55,     # ¡BREAK!
 	&"purge": 90,     # purga térmica
 	&"damage": 35,    # daño recibido
+	&"skill": 10,     # esquema MOBA: tocar/apuntar una habilidad (muy ligero)
 }
-const MIN_GAP_MS: Dictionary = {&"hit": 70, &"break": 150, &"purge": 200, &"damage": 120}
+const MIN_GAP_MS: Dictionary = {&"hit": 70, &"break": 150, &"purge": 200, &"damage": 120, &"skill": 60}
 
 static var enabled: bool = true
 ## Contadores por tipo (pruebas y métricas; también cuentan sin hardware).

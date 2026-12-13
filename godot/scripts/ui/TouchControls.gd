@@ -12,6 +12,10 @@ extends CanvasLayer
 ##  · Distribución: presets Clásico / Pro (garra) / Zurdo y editor (Pausa →
 ##    Ajustes → Controles → Editar botones): arrastrar, tamaño y opacidad.
 ##  · Con un mando conectado (o al usar teclado/mando) los controles se ocultan.
+##  · Preset MOBA (por defecto): ATAQUE grande con espada automática a < 6 m,
+##    abanico de 4 habilidades (SkillWheelButton: toque, mantener+arrastrar para
+##    apuntar con indicador en el suelo, "X" para cancelar), TRANSFORMAR con
+##    selector radial, tocar un enemigo para fijarlo y tocar la Temperatura para purgar.
 ## Pulsa las mismas acciones del Input Map (Input.action_press), así que el
 ## mecha, los estados y las armas no cambian.
 
@@ -32,6 +36,24 @@ const DOUBLE_TAP_DIST_PX: float = 110.0
 const HOLD_TO_CHARGE: float = 0.3
 const SPRINT_EDGE: float = 0.97
 const SPRINT_DELAY: float = 0.25
+# --- Esquema MOBA ---
+## Distancia a la que el ATAQUE pasa a espada (si no se mantiene ni se arrastra).
+const AUTO_MELEE_RANGE: float = 6.0
+## Mantener la DEFINITIVA quieta este tiempo = Full Burst directo (si está al 100 %).
+const ULT_HOLD_S: float = 0.45
+## Mantener TRANSFORMAR este tiempo abre el selector radial de forma.
+const FORM_HOLD_S: float = 0.3
+## Arrastre (px de 1080p) para llegar al 100 % de alcance de una habilidad.
+const WHEEL_DRAG_PX: float = 180.0
+## Formas para el selector (FUSION = fusión ígnea del Kage-Pyro, no es una forma).
+enum Form { ROBOT, VEHICLE, THIRD, FUSION }
+## id → [forma del indicador, alcance (m), ancho/radio (m)]
+const WHEEL_SPEC: Dictionary = {
+	&"cannon": [SkillWheelButton.Shape.LINE, 40.0, 1.6],
+	&"salvo": [SkillWheelButton.Shape.CIRCLE, 26.0, 6.0],
+	&"boost": [SkillWheelButton.Shape.LINE, 12.0, 2.4],
+	&"special": [SkillWheelButton.Shape.CONE, 10.0, 5.0],
+}
 
 var mecha: MechaController
 var hud: HUD
@@ -64,6 +86,22 @@ var _melee_hold: float = -1.0
 var _melee_heavy: bool = false
 var _draw_layer: Control
 var _font: Font
+# --- MOBA ---
+var aim_indicator: AimIndicator
+## Último resultado de una habilidad del abanico (pruebas y depuración).
+var last_wheel: Dictionary = {}
+var _wheels: Dictionary = {}           # id → SkillWheelButton
+var _fire_pending: Dictionary = {}     # índice de toque → ms (ATAQUE a < 6 m: ¿toque = espada?)
+var _ascend_index: int = -1            # dedo que mantiene BOOST = propulsión (subir)
+var _form_index: int = -1
+var _form_start_ms: int = 0
+var _form_start: Vector2 = Vector2.ZERO
+var _form_cur: Vector2 = Vector2.ZERO
+var _form_radial: bool = false
+var _pending_form: int = -1
+var _pending_form_t: float = 0.0
+var _form_step_cd: float = 0.0
+var _joy_bias: Vector2 = Vector2.ZERO  # MOBA: el aro del joystick nace lejos de los bordes de gestos
 # --- Editor ---
 var _edit_bar: PanelContainer
 var _edit_label: Label
@@ -105,6 +143,9 @@ func _bind() -> void:
 			mecha = p as MechaController
 	var root: Node = get_parent()
 	hud = root.find_child("HUD", true, false) as HUD if root != null else null
+	if mecha != null and aim_indicator == null and mecha.get_parent() != null:
+		aim_indicator = AimIndicator.new()
+		mecha.get_parent().add_child(aim_indicator)
 	_connect_haptics()
 	if enabled and not force_enabled and not Input.get_connected_joypads().is_empty():
 		_hide_for_other_input()   # mando ya conectado: tocar la pantalla los vuelve a mostrar
@@ -201,6 +242,9 @@ func layout_for(s: Vector2) -> void:
 		{"id": &"hangar", "action": &"hangar", "label": "HANGAR",
 			"when": func() -> bool: return _hangar_available()},
 	]
+	if _layout_cfg().is_moba():
+		defs = _moba_defs()
+		defs.append({"id": &"pause", "action": &"pause", "label": "II"})
 	_buttons = []
 	for d: Dictionary in defs:
 		var p: Dictionary = P.get(d.id, {})
@@ -369,9 +413,16 @@ func _on_touch(t: InputEventScreenTouch) -> void:
 		if hud != null and hud.is_picker_open():
 			hud.pick_at(t.position)
 			return
+		# Tocar la Temperatura en zona ámbar/roja = purga (sin botón extra).
+		if hud != null and hud.try_touch_purge(t.position):
+			_count(&"hud_purge")
+			_vibrate(&"skill")
+			return
 		var b: Dictionary = _button_at(t.position)
 		if not b.is_empty():
 			_button_touches[t.index] = b.id
+			if _layout_cfg().is_moba() and _moba_press(t.index, t.position, b):
+				return
 			Input.action_press(b.action)
 			if b.id == &"melee":
 				_melee_hold = 0.0
@@ -382,6 +433,10 @@ func _on_touch(t: InputEventScreenTouch) -> void:
 		if _layout_cfg().in_joystick_zone(t.position, s) and _joy_index < 0:
 			_joy_index = t.index
 			_joy_origin = t.position
+			_joy_bias = Vector2.ZERO
+			if _layout_cfg().is_moba():
+				_joy_origin = safe_joystick_origin(t.position, s)
+				_joy_bias = t.position - _joy_origin
 			_joy_pos = t.position
 			_update_joystick()
 		elif _look_index < 0:
@@ -390,6 +445,9 @@ func _on_touch(t: InputEventScreenTouch) -> void:
 		if _button_touches.has(t.index):
 			var id: StringName = _button_touches[t.index]
 			_button_touches.erase(t.index)
+			if _layout_cfg().is_moba() and _moba_release(t.index, id, t.position):
+				_draw_layer.queue_redraw()
+				return
 			for b: Dictionary in _buttons:
 				if b.id == id and not _action_held_by_other(b.action):
 					Input.action_release(b.action)
@@ -418,11 +476,17 @@ func _start_look(index: int, pos: Vector2, on_button: bool) -> void:
 ## Al soltar el dedo de mirar: ¿fue un deslizamiento rápido (boost) o un toque?
 func _end_look(pos: Vector2) -> void:
 	_look_index = -1
-	if _look_on_button or not _layout_cfg().gestures:
+	if _look_on_button:
 		return
 	var now: int = Time.get_ticks_msec()
 	var dur: int = now - _look_start_ms
 	var move: Vector2 = pos - _look_start
+	# MOBA: tocar un enemigo en pantalla lo fija (jefe o blanco concreto).
+	if _layout_cfg().is_moba() and dur <= TAP_MAX_MS and move.length() <= _px(TAP_MAX_MOVE_PX) and tap_lock_at(pos):
+		_last_tap_ms = -100000
+		return
+	if not _layout_cfg().gestures:
+		return
 	if dur <= SWIPE_MAX_MS and move.length() >= _px(SWIPE_MIN_PX):
 		# Deslizar = Quick Boost hacia esa dirección; se deshace el giro de cámara
 		# que hizo el dedo durante el gesto.
@@ -468,6 +532,8 @@ func _action_held_by_other(action: StringName) -> bool:
 	return false
 
 func _on_drag(d: InputEventScreenDrag) -> void:
+	if _layout_cfg().is_moba():
+		_moba_drag(d.index, d.position)
 	if d.index == _joy_index:
 		_joy_pos = d.position
 		_update_joystick()
@@ -512,9 +578,9 @@ func _crosshair_on_target() -> bool:
 func _update_joystick() -> void:
 	var L: TouchLayout = _layout_cfg()
 	var travel: float = joystick_radius / clampf(L.joy_sensitivity, 0.5, 2.0)
-	var v: Vector2 = (_joy_pos - _joy_origin) / travel
+	var v: Vector2 = (_joy_pos - _joy_bias - _joy_origin) / travel
 	if v.length() > 1.0:
-		_joy_origin = _joy_pos - v.normalized() * travel  # el centro sigue al dedo
+		_joy_origin = _joy_pos - _joy_bias - v.normalized() * travel  # el centro sigue al dedo
 		v = v.normalized()
 	var raw: float = v.length()
 	if raw < L.deadzone:
@@ -571,6 +637,7 @@ func _release_everything() -> void:
 	_melee_hold = -1.0
 	_melee_heavy = false
 	_set_sprint(false)
+	_moba_reset()
 
 func _physics_process(_delta: float) -> void:
 	if get_tree().paused:
@@ -581,6 +648,7 @@ func _physics_process(_delta: float) -> void:
 		if int(_pulses[a]) <= 0:
 			_pulses.erase(a)
 			Input.action_release(a)
+	_step_pending_form(_delta)
 	# Boost por deslizamiento: se mantiene la dirección unos ticks y se restaura el joystick.
 	if _boost_ticks > 0:
 		_boost_ticks -= 1
@@ -605,11 +673,13 @@ func _process(delta: float) -> void:
 			_count(&"hold_charge")
 	# Sprint: pulgar en el borde del joystick un instante.
 	if _joy_index >= 0 and _layout_cfg().sprint_edge:
-		var raw: float = (_joy_pos - _joy_origin).length() / (joystick_radius / clampf(_layout_cfg().joy_sensitivity, 0.5, 2.0))
+		var raw: float = (_joy_pos - _joy_bias - _joy_origin).length() / (joystick_radius / clampf(_layout_cfg().joy_sensitivity, 0.5, 2.0))
 		if raw >= SPRINT_EDGE:
 			_joy_edge_t += real_dt
 			if _joy_edge_t >= SPRINT_DELAY and not _sprinting:
 				_set_sprint(true)
+	if _layout_cfg().is_moba():
+		_moba_process()
 	# Asistencia suave: disparando con el dedo, la cámara se acerca al blanco suave.
 	if _button_touches.values().has(&"fire"):
 		_aim_magnet(real_dt)
@@ -824,7 +894,7 @@ func _on_draw() -> void:
 		var dz: float = _layout_cfg().deadzone * travel
 		if dz > 2.0:
 			ci.draw_arc(_joy_origin, dz, 0.0, TAU, 24, Color(jc, 0.25 * op), 1.5, true)
-		var knob: Vector2 = _joy_origin + (_joy_pos - _joy_origin).limit_length(travel)
+		var knob: Vector2 = _joy_origin + (_joy_pos - _joy_bias - _joy_origin).limit_length(travel)
 		ci.draw_circle(knob, travel * 0.42, Color(jc, 0.45 * op))
 		if _sprinting:
 			_text(ci, _joy_origin + Vector2(0, -travel - 18.0), "SPRINT", 18, Color(jc, 0.9 * op))
@@ -837,6 +907,8 @@ func _on_draw() -> void:
 	for b: Dictionary in _buttons:
 		if _button_visible(b):
 			_draw_button(ci, b, held.has(b.id), op)
+	if _layout_cfg().is_moba():
+		_draw_moba_overlay(ci, op)
 
 func _draw_editor() -> void:
 	_layout()
@@ -878,7 +950,8 @@ func _draw_button(ci: Control, b: Dictionary, pressed: bool, op: float) -> void:
 	var w := mecha.get_node_or_null("WeaponSystem") as WeaponSystem if mecha != null else null
 	if b.id == &"salvo" and w != null and not edit_mode:
 		# El botón dice lo que hará: SALVA o PURGA (naranja que late en zona de purga).
-		b.label = w.salvo_label()
+		if not (_layout_cfg().is_moba() and not w.can_purge()):
+			b.label = w.salvo_label()
 		if w.can_purge():
 			col = Color(1.0, 0.5, 0.15) if w.heat_zone() == 1 else Color(1.0, 0.25, 0.2)
 			if not pressed:
@@ -889,6 +962,17 @@ func _draw_button(ci: Control, b: Dictionary, pressed: bool, op: float) -> void:
 		ci.draw_arc(c, r + 6.0 + 4.0 * sin(Time.get_ticks_msec() * 0.008), 0.0, TAU, 40, Color(col, 0.5 * op), 3.0, true)
 	if b.id == &"special" and mecha != null and not edit_mode:
 		ready_ratio = _special_ratio()
+		if _layout_cfg().is_moba():
+			# DEFINITIVA: anillo exterior = carga del Full Burst; dorado y latiendo al 100 %.
+			var br: float = clampf(mecha.burst / maxf(mecha.burst_max, 1.0), 0.0, 1.0)
+			var bc := Color(1.0, 0.85, 0.3)
+			ci.draw_arc(c, r + 7.0, -PI * 0.5, -PI * 0.5 + TAU * br, 40, Color(bc, 0.85 * op), 4.0, true)
+			if br >= 1.0 and not pressed:
+				ci.draw_arc(c, r + 12.0 + 3.0 * sin(Time.get_ticks_msec() * 0.008), 0.0, TAU, 40, Color(bc, 0.5 * op), 3.0, true)
+			if _ult_state_active():
+				col = Color(1.0, 0.35, 0.25)
+	if b.id == &"cannon" and w != null and not edit_mode and _layout_cfg().is_moba():
+		ready_ratio = w.secondary_ready_ratio()
 	if b.id == &"boost" and mecha != null and not edit_mode:
 		ready_ratio = clampf(mecha.energy / maxf(mecha.max_energy, 1.0), 0.0, 1.0)
 		if mecha.energy < mecha.boost_cost():
@@ -982,3 +1066,479 @@ func _text(ci: Control, center: Vector2, text: String, size: int, col: Color) ->
 	var w: float = _font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, size).x
 	ci.draw_string_outline(_font, center + Vector2(-w * 0.5, size * 0.35), text, HORIZONTAL_ALIGNMENT_LEFT, -1, size, 4, Color(0, 0, 0, 0.7 * col.a))
 	ci.draw_string(_font, center + Vector2(-w * 0.5, size * 0.35), text, HORIZONTAL_ALIGNMENT_LEFT, -1, size, col)
+
+# =====================================================================
+# Esquema MOBA (estilo Wild Rift)
+# =====================================================================
+## Botones del preset MOBA. El abanico (wheel) solo pulsa su acción al soltar.
+func _moba_defs() -> Array[Dictionary]:
+	var ctx: Dictionary = moba_context()
+	var no_blade := func() -> bool: return mecha != null and (mecha.mode == MechaController.Mode.JET or mecha.is_heli_form())
+	return [
+		{"id": &"fire", "action": &"fire_primary", "label": "ATAQUE", "hold": true, "look": true},
+		{"id": &"melee", "action": &"melee", "label": "ESPADA",
+			"when": func() -> bool: return not no_blade.call()},
+		{"id": &"cannon", "action": &"fire_secondary", "label": ctx.cannon, "wheel": true},
+		{"id": &"salvo", "action": &"salvo", "label": ctx.salvo, "wheel": true},
+		{"id": &"boost", "action": &"quick_boost", "label": ctx.boost, "wheel": true},
+		{"id": &"special", "action": ctx.ult_action, "label": ctx.ult, "wheel": true},
+		{"id": &"lock", "action": &"lock_on", "label": "BLANCO"},
+		{"id": &"descend", "action": &"descend", "label": "BAJAR", "hold": true,
+			"when": func() -> bool: return mecha != null and mecha.is_flying_form()},
+		{"id": &"transform", "action": &"transform", "label": _form_name(_current_form()),
+			"when": func() -> bool: return form_options().size() > 1},
+		{"id": &"hangar", "action": &"hangar", "label": "HANGAR",
+			"when": func() -> bool: return _hangar_available()},
+	]
+
+## Contexto del abanico según la forma: etiquetas y acción de la DEFINITIVA.
+## form: &"robot" | &"vehicle" | &"flight" | &"heli".
+func moba_context() -> Dictionary:
+	var form: StringName = &"robot"
+	if mecha != null:
+		if mecha.is_heli_form():
+			form = &"heli"
+		elif mecha.is_flying_form():
+			form = &"flight"
+		elif mecha.mode == MechaController.Mode.JET:
+			form = &"vehicle"
+	var w := mecha.get_node_or_null("WeaponSystem") as WeaponSystem if mecha != null else null
+	var salvo: String = w.salvo_name() if w != null else "SALVA"
+	if form == &"flight" or form == &"heli":
+		salvo = "SHURIKEN" if salvo == "SHURIKEN" else "S. AÉREA"
+	var boost: String = {&"robot": "BOOST", &"vehicle": "TURBO", &"flight": "IMPULSO", &"heli": "IMPULSO"}[form]
+	var ult_action: StringName = _ult_action(false)
+	var ult: String = "BURST" if ult_action == &"burst" else _special_short()
+	return {"form": form, "cannon": "CAÑÓN", "salvo": salvo, "boost": boost, "ult": ult, "ult_action": ult_action}
+
+func _wheel(id: StringName) -> SkillWheelButton:
+	if not _wheels.has(id):
+		var spec: Array = WHEEL_SPEC.get(id, [SkillWheelButton.Shape.LINE, 20.0, 2.0])
+		var w := SkillWheelButton.new(id, spec[0], spec[1], spec[2])
+		w.hold_s = ULT_HOLD_S if id == &"special" else 0.3
+		_wheels[id] = w
+	return _wheels[id]
+
+func wheel(id: StringName) -> SkillWheelButton:
+	return _wheel(id)
+
+func _now_ms() -> int:
+	return Time.get_ticks_msec()
+
+## ¿Hay un enemigo a menos de AUTO_MELEE_RANGE y la forma tiene espada?
+func auto_melee_ready() -> bool:
+	if mecha == null or mecha.mode == MechaController.Mode.JET or mecha.is_heli_form():
+		return false
+	if mecha.get_node_or_null("MeleeSystem") == null:
+		return false
+	for e: Node3D in EnemyRegistry.near(get_tree(), mecha.global_position, AUTO_MELEE_RANGE):
+		if not is_instance_valid(e) or (e.has_method(&"is_targetable") and not e.call(&"is_targetable")):
+			continue
+		if e.global_position.distance_to(mecha.global_position) <= AUTO_MELEE_RANGE:
+			return true
+	return false
+
+## Pulsar un botón en MOBA. true = gestionado (no se pulsa la acción todavía).
+func _moba_press(index: int, pos: Vector2, b: Dictionary) -> bool:
+	match b.id:
+		&"fire":
+			if not auto_melee_ready():
+				return false
+			# Cerca: toque corto = espada; mantener o arrastrar = disparo (acción explícita).
+			_fire_pending[index] = _now_ms()
+			if _look_index < 0:
+				_start_look(index, pos, true)
+			return true
+		&"transform":
+			_form_index = index
+			_form_start_ms = _now_ms()
+			_form_start = pos
+			_form_cur = pos
+			_form_radial = false
+			return true
+		&"lock":
+			var ws := mecha.get_node_or_null("WeaponSystem") as WeaponSystem if mecha != null else null
+			if ws != null:
+				ws.cycle_lock()
+				_count(&"lock_cycle")
+			return true
+	if b.get("wheel", false):
+		var w: SkillWheelButton = _wheel(b.id)
+		w.center = b.pos
+		w.radius = b.r
+		w.max_drag_px = _px(WHEEL_DRAG_PX)
+		w.tap_move_px = _px(TAP_MAX_MOVE_PX)
+		w.press(index, pos, _now_ms())
+		_vibrate(&"skill")
+		return true
+	return false
+
+func _moba_drag(index: int, pos: Vector2) -> void:
+	var cz: Dictionary = _layout_cfg().cancel_zone(get_viewport().get_visible_rect().size)
+	for w: SkillWheelButton in _wheels.values():
+		if w.touch_index == index:
+			var was: bool = w.is_aiming()
+			w.drag(index, pos, cz.pos, cz.r)
+			if w.is_aiming() and not was:
+				_vibrate(&"skill")
+				if index == _ascend_index:
+					_stop_ascend()
+	if _fire_pending.has(index) and pos.distance_to(_look_start) > _px(TAP_MAX_MOVE_PX):
+		_commit_fire(index)
+	if index == _form_index:
+		_form_cur = pos
+		if pos.distance_to(_form_start) > _px(TAP_MAX_MOVE_PX):
+			_form_radial = true
+
+func _commit_fire(index: int) -> void:
+	_fire_pending.erase(index)
+	Input.action_press(&"fire_primary")
+	_count(&"fire_explicit")
+
+func _moba_process() -> void:
+	var now: int = _now_ms()
+	for idx: int in _fire_pending.keys():
+		if now - int(_fire_pending[idx]) > TAP_MAX_MS:
+			_commit_fire(idx)
+	var bw: SkillWheelButton = _wheels.get(&"boost")
+	if bw != null and bw.is_held_long(now) and _ascend_index < 0:
+		# Mantener BOOST quieto = propulsión/subir mientras se mantenga.
+		_ascend_index = bw.touch_index
+		Input.action_press(&"jump_ascend")
+		_count(&"hold_ascend")
+	if _form_index >= 0 and not _form_radial and now - _form_start_ms >= int(FORM_HOLD_S * 1000.0):
+		_form_radial = true
+		_vibrate(&"skill")
+	_update_indicator()
+
+func _stop_ascend() -> void:
+	if _ascend_index >= 0:
+		_ascend_index = -1
+		Input.action_release(&"jump_ascend")
+
+## Soltar en MOBA. true = gestionado.
+func _moba_release(index: int, id: StringName, pos: Vector2) -> bool:
+	match id:
+		&"fire":
+			if _fire_pending.has(index):
+				_fire_pending.erase(index)
+				_pulse(&"melee", 3)
+				_count(&"auto_melee")
+				if index == _look_index:
+					_look_index = -1
+				return true
+			return false
+		&"transform":
+			if index == _form_index:
+				var f: int = _radial_pick(pos) if _form_radial else next_cycle_form()
+				_form_index = -1
+				_form_radial = false
+				if f >= 0:
+					request_form(f)
+			return true
+		&"lock":
+			return true
+	if not _wheels.has(id) or (_wheels[id] as SkillWheelButton).touch_index != index:
+		return false
+	var w: SkillWheelButton = _wheels[id]
+	var cz: Dictionary = _layout_cfg().cancel_zone(get_viewport().get_visible_rect().size)
+	var res: Dictionary = w.release(index, pos, _now_ms(), cz.pos, cz.r)
+	if aim_indicator != null:
+		aim_indicator.hide_aim()
+	if index == _ascend_index:
+		_stop_ascend()
+		last_wheel = {"id": id, "result": SkillWheelButton.Result.HOLD, "action": &"jump_ascend"}
+		return true
+	_wheel_fire(id, res)
+	return true
+
+func _wheel_fire(id: StringName, res: Dictionary) -> void:
+	var result: int = res.result
+	last_wheel = {"id": id, "result": result, "action": &""}
+	match result:
+		SkillWheelButton.Result.CANCEL:
+			_count(&"wheel_cancel")
+			return
+		SkillWheelButton.Result.AIM:
+			var dir: Vector3 = SkillWheelButton.screen_to_world(res.dir, mecha.camera_rig.get_yaw_basis()) if mecha != null else Vector3.ZERO
+			last_wheel["world_dir"] = dir
+			_count(&"wheel_aim")
+			_wheel_action(id, true, res.dir, dir, float(res.strength), false)
+		SkillWheelButton.Result.HOLD:
+			_count(&"wheel_hold")
+			_wheel_action(id, false, Vector2.ZERO, Vector3.ZERO, 0.0, true)
+		_:
+			_count(&"wheel_tap")
+			_wheel_action(id, false, Vector2.ZERO, Vector3.ZERO, 0.0, false)
+
+func _wheel_action(id: StringName, aimed: bool, screen_dir: Vector2, dir: Vector3, strength: float, hold: bool) -> void:
+	var ws := mecha.get_node_or_null("WeaponSystem") as WeaponSystem if mecha != null else null
+	var spec: Array = WHEEL_SPEC.get(id, [0, 20.0, 2.0])
+	var action: StringName = &""
+	match id:
+		&"cannon":
+			action = &"fire_secondary"
+			if aimed and ws != null:
+				ws.set_aim_override(dir, 10)
+			_pulse(action, 4)
+		&"salvo":
+			action = &"salvo"
+			if aimed and ws != null:
+				ws.set_aim_override(dir, 16, lerpf(6.0, float(spec[1]), strength))
+			_pulse(action, 2)
+		&"boost":
+			action = &"quick_boost"
+			if aimed:
+				_trigger_boost(screen_dir)   # dash hacia el arrastre
+			else:
+				_pulse(action, 2)            # dash hacia el joystick (o al frente)
+		&"special":
+			action = _ult_action(hold)
+			if aimed and mecha != null:
+				# El especial sale hacia donde se arrastró: el mecha y la cámara miran allí.
+				mecha.camera_rig.yaw = atan2(-dir.x, -dir.z)
+				if ws != null:
+					ws.set_aim_override(dir, 10)
+			_pulse(action, 3)
+	last_wheel["action"] = action
+
+## Acción de la DEFINITIVA. Prioridad:
+##  · Mantener quieta ≥ ULT_HOLD_S → Full Burst (si está al 100 %).
+##  · Toque/arrastre → especial del chasis (Berserker, Infierno ninja, habilidad del
+##    vehículo…) si está listo; si no lo está y el Full Burst está al 100 % → Full Burst.
+##  · Helicóptero (sin especial) → Full Burst.
+func _ult_action(hold: bool) -> StringName:
+	if mecha == null:
+		return &"special"
+	var burst_ok: bool = mecha.can_full_burst()
+	if hold and burst_ok:
+		return &"burst"
+	if special_available():
+		return &"special"
+	if burst_ok or mecha.is_heli_form():
+		return &"burst"
+	return &"special"
+
+func special_available() -> bool:
+	if mecha == null or mecha.is_heli_form():
+		return false
+	if mecha.mode == MechaController.Mode.JET:
+		var ab := mecha.get_node_or_null("VehicleAbility") as VehicleAbility
+		return ab != null and ab.can_use()
+	var m := mecha.get_node_or_null("MeleeSystem") as MeleeSystem
+	return m != null and m.can_special()
+
+## Berserker / Infierno ninja activos: la DEFINITIVA cambia de color.
+func _ult_state_active() -> bool:
+	if mecha == null:
+		return false
+	var m := mecha.get_node_or_null("MeleeSystem") as MeleeSystem
+	if m == null:
+		return false
+	return m.is_berserk() or bool(m.get(&"_inferno_active"))
+
+func _update_indicator() -> void:
+	if aim_indicator == null or mecha == null:
+		return
+	for w: SkillWheelButton in _wheels.values():
+		if w.is_aiming():
+			var v: Vector2 = w.aim_vector()
+			var dir: Vector3 = SkillWheelButton.screen_to_world(v.normalized(), mecha.camera_rig.get_yaw_basis())
+			var length: float = w.range_m
+			if w.shape == SkillWheelButton.Shape.CIRCLE:
+				length = lerpf(6.0, w.range_m, v.length())
+			var col := Color(1.0, 0.3, 0.25, 0.7) if w.over_cancel else Color(0.5, 0.91, 1.0, 0.6)
+			aim_indicator.show_aim(w.shape, mecha.global_position, dir, length, w.area_m, col)
+			return
+	if aim_indicator.visible:
+		aim_indicator.hide_aim()
+
+## Centro del aro del joystick, lejos de los bordes de gestos del sistema.
+func safe_joystick_origin(pos: Vector2, s: Vector2) -> Vector2:
+	var travel: float = joystick_radius / clampf(_layout_cfg().joy_sensitivity, 0.5, 2.0)
+	var m: float = TouchLayout.safe_edge(s) + travel
+	return Vector2(clampf(pos.x, m, s.x - m), clampf(pos.y, m, s.y - m))
+
+## Tocar un enemigo en pantalla lo fija. true si fijó uno.
+func tap_lock_at(pos: Vector2) -> bool:
+	if mecha == null or mecha.camera_rig == null or mecha.camera_rig.camera == null:
+		return false
+	var ws := mecha.get_node_or_null("WeaponSystem") as WeaponSystem
+	if ws == null:
+		return false
+	var cam: Camera3D = mecha.camera_rig.camera
+	var s: Vector2 = get_viewport().get_visible_rect().size
+	var best: Node3D = null
+	var best_d: float = s.y * 0.08
+	for e: Node3D in EnemyRegistry.all(get_tree()):
+		if not is_instance_valid(e) or cam.is_position_behind(e.global_position):
+			continue
+		var p: Vector3 = e.call(&"get_aim_point") if e.has_method(&"get_aim_point") else e.global_position
+		var d: float = cam.unproject_position(p).distance_to(pos)
+		if d < best_d:
+			best_d = d
+			best = e
+	if best != null and ws.lock_onto(best):
+		_count(&"tap_lock")
+		_vibrate(&"skill")
+		return true
+	return false
+
+# --- Selector de forma ---
+func form_options() -> Array[int]:
+	var out: Array[int] = [Form.ROBOT]
+	if mecha == null or mecha.chassis == null:
+		return out
+	if mecha.can_transform and mecha.jet_form != null:
+		out.append(Form.VEHICLE)
+	if mecha.has_guardian():
+		out.append(Form.THIRD)
+	if _has_fusion():
+		out.append(Form.FUSION)
+	return out
+
+func _current_form() -> int:
+	if mecha == null:
+		return Form.ROBOT
+	match mecha.mode:
+		MechaController.Mode.JET:
+			return Form.VEHICLE
+		MechaController.Mode.GUARDIAN:
+			return Form.THIRD
+	return Form.ROBOT
+
+func _form_name(f: int) -> String:
+	if mecha == null or mecha.chassis == null:
+		return "FORMA"
+	match f:
+		Form.VEHICLE:
+			return mecha.chassis.vehicle_name.left(9)
+		Form.THIRD:
+			return _guardian_label()
+		Form.FUSION:
+			var m := mecha.get_node_or_null("MeleeSystem") as MeleeSystem
+			return "FUSIÓN ON" if m != null and m.fusion_active else "FUSIÓN"
+	return "ROBOT"
+
+## Toque rápido: siguiente forma del ciclo (la fusión no es una forma).
+func next_cycle_form() -> int:
+	var cyc: Array[int] = form_options().filter(func(f: int) -> bool: return f != Form.FUSION)
+	if cyc.size() < 2:
+		return -1
+	var i: int = cyc.find(_current_form())
+	return cyc[(i + 1) % cyc.size()]
+
+## Posiciones del mini selector radial (en abanico hacia el centro de la pantalla).
+func form_radial_positions() -> Array[Dictionary]:
+	var out: Array[Dictionary] = []
+	var tb: Dictionary = {}
+	for b: Dictionary in _buttons:
+		if b.id == &"transform":
+			tb = b
+	if tb.is_empty():
+		return out
+	var opts: Array[int] = form_options()
+	var n: int = opts.size()
+	var lefty: bool = _layout_cfg().is_lefty()
+	var r: float = float(tb.r)
+	for i: int in n:
+		var t: float = 0.5 if n == 1 else float(i) / float(n - 1)
+		var a: float = deg_to_rad(lerpf(-100.0, -10.0, t))
+		var v := Vector2(cos(a), sin(a))
+		if lefty:
+			v.x = -v.x
+		out.append({"form": opts[i], "pos": (tb.pos as Vector2) + v * r * 2.3, "r": r * 0.8})
+	return out
+
+func _radial_pick(pos: Vector2) -> int:
+	var best: int = -1
+	var best_d: float = INF
+	for o: Dictionary in form_radial_positions():
+		var d: float = (o.pos as Vector2).distance_to(pos)
+		if d < float(o.r) * 1.5 and d < best_d:
+			best_d = d
+			best = o.form
+	return best
+
+## Pide una forma: Robot / Vehículo / 3.ª forma (o fusión del Kage). Encadena los
+## pasos necesarios (p. ej. Heli → Robot → Jeep) sin más toques.
+func request_form(f: int) -> void:
+	_count(&"form_select")
+	if f == Form.FUSION:
+		if mecha != null and mecha.mode == MechaController.Mode.ROBOT:
+			_pulse(&"guardian", 2)
+		else:
+			_pending_form = Form.ROBOT
+			_pending_form_t = 3.0
+		return
+	if f == _current_form():
+		return
+	_pending_form = f
+	_pending_form_t = 3.0
+	_form_step_cd = 0.0
+
+func pending_form() -> int:
+	return _pending_form
+
+func _step_pending_form(delta: float) -> void:
+	if _pending_form < 0 or mecha == null:
+		return
+	_pending_form_t -= delta
+	_form_step_cd -= delta
+	if _pending_form_t <= 0.0 or _current_form() == _pending_form:
+		_pending_form = -1
+		return
+	if _form_step_cd > 0.0 or mecha.state_machine.current_name() == &"Transform" \
+			or _pulses.has(&"transform") or _pulses.has(&"guardian"):
+		return
+	if _pending_form == Form.THIRD:
+		_pulse(&"guardian", 2)
+	else:
+		_pulse(&"transform", 2)   # Robot ↔ vehículo; desde la 3.ª forma vuelve a Robot
+	_form_step_cd = 0.25
+
+func _moba_reset() -> void:
+	for w: SkillWheelButton in _wheels.values():
+		w.reset()
+	_fire_pending.clear()
+	if _ascend_index >= 0:
+		Input.action_release(&"jump_ascend")
+	_ascend_index = -1
+	_form_index = -1
+	_form_radial = false
+	_joy_bias = Vector2.ZERO
+	if aim_indicator != null:
+		aim_indicator.hide_aim()
+
+func _draw_moba_overlay(ci: Control, op: float) -> void:
+	var s: Vector2 = get_viewport().get_visible_rect().size
+	var aiming: SkillWheelButton = null
+	for w: SkillWheelButton in _wheels.values():
+		if w.is_aiming():
+			aiming = w
+	if aiming != null:
+		# Palanca de apuntado sobre el botón y zona "X" de cancelar.
+		var v: Vector2 = aiming.aim_vector()
+		var knob: Vector2 = aiming.center + v * aiming.radius * 1.6
+		var col := Color(1.0, 0.35, 0.3) if aiming.over_cancel else Color(0.5, 0.91, 1.0)
+		ci.draw_arc(aiming.center, aiming.radius * 1.6, 0.0, TAU, 40, Color(col, 0.35 * op), 2.0, true)
+		ci.draw_line(aiming.center, knob, Color(col, 0.6 * op), 3.0, true)
+		ci.draw_circle(knob, aiming.radius * 0.45, Color(col, 0.55 * op))
+		var cz: Dictionary = _layout_cfg().cancel_zone(s)
+		var cc := Color(1.0, 0.3, 0.25)
+		var cr: float = float(cz.r)
+		ci.draw_circle(cz.pos, cr, Color(cc, (0.45 if aiming.over_cancel else 0.18) * op))
+		ci.draw_arc(cz.pos, cr, 0.0, TAU, 40, Color(cc, 0.9 * op), 3.0, true)
+		var k: float = cr * 0.4
+		ci.draw_line(cz.pos + Vector2(-k, -k), cz.pos + Vector2(k, k), Color(cc, 0.95 * op), 5.0, true)
+		ci.draw_line(cz.pos + Vector2(-k, k), cz.pos + Vector2(k, -k), Color(cc, 0.95 * op), 5.0, true)
+		_text(ci, cz.pos + Vector2(0, cr + 18.0), "CANCELAR", 16, Color(cc, 0.9 * op))
+	if _form_radial and _form_index >= 0:
+		var pick: int = _radial_pick(_form_cur)
+		var cur: int = _current_form()
+		for o: Dictionary in form_radial_positions():
+			var on: bool = o.form == pick
+			var fc := Color(1.0, 0.85, 0.3) if on else (Color(0.45, 1.0, 0.6) if o.form == cur else Color(0.5, 0.91, 1.0))
+			ci.draw_circle(o.pos, o.r, Color(0.02, 0.06, 0.09, 0.8 * op))
+			ci.draw_arc(o.pos, o.r, 0.0, TAU, 32, Color(fc, 0.95 * op), 4.0 if on else 2.0, true)
+			_text(ci, o.pos, _form_name(o.form), int(clampf(float(o.r) * 0.3, 11.0, 18.0)), Color(fc, op))
