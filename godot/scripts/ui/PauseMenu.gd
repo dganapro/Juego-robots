@@ -66,6 +66,8 @@ func _bind() -> void:
 func _process(_delta: float) -> void:
 	if _editing_touch or Engine.get_process_frames() == _edit_end_frame:
 		return
+	if hud != null and hud.is_hangar_screen_open():
+		return   # el hangar usa Esc para volver; la pausa no se abre encima
 	if Input.is_action_just_pressed(InputSetup.PAUSE):
 		toggle()
 
@@ -116,7 +118,7 @@ func restart_wave() -> void:
 func open_hangar() -> void:
 	close()
 	if hud != null:
-		hud._open_hangar()
+		hud.open_hangar_screen()
 
 func quit_game() -> void:
 	Settings.save_settings()
@@ -268,14 +270,23 @@ func _build_settings(area: Control) -> Control:
 			Settings.apply())
 	# --- Gráficos ---
 	var gfx := _tab(tabs, "Gráficos")
-	_option(gfx, "Calidad", ["Baja (sin sombras)", "Media", "Alta"], int(Settings.quality), func(i: int) -> void:
-		Settings.set_quality(i))
+	# Salto visual B: Auto (perfil detectado) + Baja/Media/Alta. En web/móvil se aplica
+	# además el modificador Web (sin MSAA ni destellos, menos props y proyectiles).
+	var det_name: String = String(Settings.PROFILES[int(Settings.detected_quality)].name)
+	_option(gfx, "Calidad", ["Auto (%s · %s)" % [det_name, Settings.detected_reason], "Baja (sin sombras)", "Media", "Alta"],
+		0 if Settings.quality_auto else int(Settings.quality) + 1, func(i: int) -> void:
+			if i == 0:
+				Settings.set_quality_auto()
+			else:
+				Settings.set_quality(i - 1))
+	_check(gfx, "Mostrar FPS, ms y llamadas de dibujo", Settings.show_fps, func(v: bool) -> void:
+		Settings.set_show_fps(v))
 	_check(gfx, "Modelos 3D (.glb) donde existan", Settings.glb_models, func(v: bool) -> void:
 		Settings.glb_models = v
 		Settings.apply()
 		if mecha != null and mecha.chassis != null:
 			mecha.apply_chassis(mecha.chassis))  # reconstruye el mecha con/sin modelos
-	_label(gfx, "Baja: sin sombras ni glow, menos partículas. Media: sombras de 2048. Alta: 4096, SSAO y MSAA (escritorio).", 14, C_DIM).autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_label(gfx, "Baja: sin sombras ni glow, 45 % de props menores y partículas. Media: sombras de 2048, glow, 75 %. Alta: 4096 en 2 cortes, SSAO, MSAA y destellos (escritorio). Web/móvil: sin MSAA ni destellos y algo menos de props.", 14, C_DIM).autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	# --- Audio ---
 	var aud := _tab(tabs, "Audio")
 	_slider(aud, "Volumen general", Settings.master_volume, 0.0, 1.0, 0.05, func(v: float) -> void:

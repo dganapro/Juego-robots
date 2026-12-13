@@ -46,6 +46,11 @@ void fragment() {
 	// Marcas de uso: rozaduras horizontales a altura de mecha y salpicaduras.
 	float scuff = smoothstep(0.78, 0.92, vnoise(vec3(uv.x * 0.6, wpos.y * 4.0, 2.0))) * step(1.0, wpos.y) * (1.0 - step(0.6, an.y));
 	col *= 1.0 - scuff * 0.25;
+	// Polvo sobre cornisas/losas y suciedad acumulada al pie del muro (más alta que el contacto).
+	float dust = top_dust(wnorm, fbm(wpos * 0.6 + vec3(7.0)));
+	col = mix(col, vec3(0.42, 0.39, 0.34), dust * 0.35);
+	float dirt = base_grime(wpos.y, 3.5, wnorm, drip);
+	col = mix(col, stain_color * 0.6, dirt * 0.35);
 	vec3 emit = vec3(0.0);
 	if (windows > 0.0 && an.y < 0.5) {
 		vec2 cell = uv / vec2(3.2, 3.6);
@@ -60,7 +65,7 @@ void fragment() {
 		emit = window_light * window_glow * lit * frame * (0.7 + 0.3 * hash13(vec3(id, 9.0)));
 	}
 	ALBEDO = col;
-	ROUGHNESS = mix(0.9, 0.55, joint * 0.3) - stains * 0.05;
+	ROUGHNESS = clamp(mix(0.9, 0.55, joint * 0.3) - stains * 0.05 + rough_var(wpos) + dust * 0.05, 0.3, 1.0);
 	METALLIC = 0.0;
 	EMISSION = emit;
 }

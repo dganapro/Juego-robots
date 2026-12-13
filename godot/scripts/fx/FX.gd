@@ -225,6 +225,25 @@ static func dust(pos: Vector3, strength: float) -> void:
 	p.damping_min = 4.0
 	p.damping_max = 6.0
 
+## Salto visual B: chispas rasantes de metal contra el asfalto (aterrizaje fuerte,
+## derrape, Quick Boost). 1 emisor del pool, sin luces; la cantidad baja con el
+## perfil (particle_scale) y con la horda (_crowd_scale).
+static var ground_sparks_count: int = 0
+static func ground_sparks(pos: Vector3, dir: Vector3, strength: float) -> void:
+	ground_sparks_count += 1
+	var flat := Vector3(dir.x, 0.0, dir.z)
+	flat = flat.normalized() if flat.length() > 0.01 else Vector3.FORWARD
+	var p := _particles(pos + Vector3.UP * 0.15, int(10 * strength) + 4, 0.45, Color(1.0, 0.72, 0.32), 0.25, 5.0)
+	p.direction = (flat + Vector3.UP * 0.25).normalized()
+	p.spread = 35.0
+	p.initial_velocity_min = 8.0 * strength
+	p.initial_velocity_max = 22.0 * strength
+	p.gravity = Vector3(0.0, -30.0, 0.0)
+	p.damping_min = 2.0
+	p.damping_max = 4.0
+	p.emission_shape = CPUParticles3D.EMISSION_SHAPE_SPHERE
+	p.emission_sphere_radius = 0.6
+
 ## Explosión (enemigo destruido, GV-3 derribado).
 static func explosion(pos: Vector3, radius: float) -> void:
 	var fire := _particles(pos, 40, 0.8, Color(1.0, 0.55, 0.18), snappedf(radius * 0.5, 0.25))
@@ -255,6 +274,8 @@ static func boost_burst(mecha: Node3D, dir: Vector3) -> void:
 	p.emission_shape = CPUParticles3D.EMISSION_SHAPE_SPHERE
 	p.emission_sphere_radius = 1.6
 	dust(mecha.global_position, 0.8)
+	if mecha is CharacterBody3D and (mecha as CharacterBody3D).is_on_floor():   # en el suelo: chispas de los patines
+		ground_sparks(mecha.global_position, -dir, 0.7)
 
 ## Impacto de espada: chispas en abanico perpendiculares al corte.
 static func slash_impact(pos: Vector3, dir: Vector3, color: Color, heavy: bool) -> void:

@@ -11,3 +11,7 @@ shader_parameter/line_color = null
 shader_parameter/road_half_width = null
 shader_parameter/crack_scale = null
 shader_parameter/puddle_amount = null
+shader_parameter/pad_a = null
+shader_parameter/pad_b = null
+shader_parameter/pad_color = null
+shader_parameter/landing_marks = null

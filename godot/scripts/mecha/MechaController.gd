@@ -143,6 +143,8 @@ var touch_sprint: bool = false
 @onready var collision_shape: CollisionShape3D = $CollisionShape3D
 
 var robot_form: Node3D
+## M-9: forma helicóptero (tercer modo) con modelo propio.
+var heli_form: Node3D
 var jet_form: Node3D
 
 var _gravity: float = 9.8
@@ -183,6 +185,8 @@ var _heli_rotor: Node3D
 var _rotor_folded: Node3D
 var _tail_rotor: Node3D
 var _rotor_spin: float = 0.0
+## Kage-Pyro: alas-bufanda del planeador (ondulan en vuelo).
+var _scarf_wings: Array[Node3D] = []
 var _arm_kick: float = 0.0
 var _stagger_pose: float = 0.0
 var _anim_time: float = 0.0
@@ -200,6 +204,16 @@ var _hull_materials: Array[ShaderMaterial] = []
 var _residue: float = 0.0
 var _foot_fx: Dictionary = {}          # cacheado en _bind_visual (antes: find_child por paso)
 var _last_ground_ref: float = INF
+## Salto visual B: Temperatura (0..1) y sobrecarga enviadas al casco. Solo se escribe
+## el uniforme si cambia ≥ HULL_HEAT_STEP o cambia el estado (Berserker / Fusión).
+const HULL_HEAT_STEP: float = 0.02
+var _hull_heat_sent: float = -1.0
+var _hull_over_sent: float = -1.0
+var _hull_heat_now: float = 0.0
+var _residue_sent: float = -1.0
+## Escrituras de uniformes de calor (las pruebas comprueban que no son por frame).
+var hull_heat_writes: int = 0
+var _melee_ref: MeleeSystem
 
 ## Barra de Full Burst (0..burst_max). Se llena al infligir daño (más con la espada).
 var burst: float = 0.0
@@ -224,6 +238,9 @@ func _ready() -> void:
 	_prepare_loop(&"SFX_ThrusterLoop")
 	state_machine.setup(self)
 	state_machine.state_changed.connect(_on_state_changed)
+	var ws := get_node_or_null("WeaponSystem") as WeaponSystem
+	if ws != null and not ws.heat_changed.is_connected(_on_weapon_heat):
+		ws.heat_changed.connect(_on_weapon_heat)
 	if chassis != null:
 		# Con modelos .glb el Visual se arma en ejecución (la escena guarda solo el
 		# fallback procedural): así los materiales compartidos y el culling se aplican.
@@ -396,6 +413,7 @@ func _update_timers(delta: float) -> void:
 		_last_ground_ref = global_position.y
 		for m: ShaderMaterial in _hull_materials:
 			m.set_shader_parameter(&"ground_ref", _last_ground_ref)
+	_sync_hull_overdrive()
 	if _stagger_accum_timer > 0.0:
 		_stagger_accum_timer -= delta
 		if _stagger_accum_timer <= 0.0:
@@ -500,6 +518,7 @@ func _bind_visual() -> void:
 			_pivots[n] = node
 	robot_form = visual.get_node_or_null("RobotForm") as Node3D
 	jet_form = visual.get_node_or_null("JetForm") as Node3D
+	heli_form = visual.get_node_or_null("HeliForm") as Node3D
 	_flames_robot.clear()
 	_flames_jet.clear()
 	if robot_form != null:
@@ -509,6 +528,11 @@ func _bind_visual() -> void:
 	_heli_rotor = visual.find_child("HeliRotor", true, false) as Node3D
 	_rotor_folded = visual.find_child("RotorFolded", true, false) as Node3D
 	_tail_rotor = visual.find_child("TailRotor", true, false) as Node3D
+	_scarf_wings.clear()
+	for wn: String in ["ScarfWing_L", "ScarfWing_R"]:
+		var wnode := visual.find_child(wn, true, false) as Node3D
+		if wnode != null:
+			_scarf_wings.append(wnode)
 	if jet_form != null:
 		for f: Node in jet_form.find_children("Flame*", "Node3D", true, false):
 			_flames_jet.append(f as Node3D)
@@ -522,6 +546,11 @@ func _bind_visual() -> void:
 	_spine_base_y = _pivots[&"Spine"].position.y if _pivots.has(&"Spine") else 4.1
 	_airframe_base_y = _pivots[&"Airframe"].position.y if _pivots.has(&"Airframe") else 3.2
 	_hull_materials.clear()
+	# Materiales nuevos: forzar el próximo envío de calor/sobrecarga/suelo/residuos.
+	_hull_heat_sent = -1.0
+	_hull_over_sent = -1.0
+	_residue_sent = -1.0
+	_last_ground_ref = INF
 	for m: Node in visual.find_children("*", "MeshInstance3D", true, false):
 		var mi := m as MeshInstance3D
 		var mat := mi.material_override as ShaderMaterial
@@ -585,8 +614,12 @@ func complete_transform(to_mode: Mode) -> void:
 
 func _apply_mode_visuals(m: Mode) -> void:
 	if robot_form != null:
-		robot_form.visible = m != Mode.JET
+		robot_form.visible = m != Mode.JET and not (m == Mode.GUARDIAN and heli_form != null)
 		robot_form.scale = Vector3.ONE
+	if heli_form != null:
+		heli_form.visible = m == Mode.GUARDIAN
+		heli_form.scale = Vector3.ONE
+		heli_form.rotation = Vector3.ZERO
 	if jet_form != null:
 		jet_form.visible = m == Mode.JET
 		jet_form.scale = Vector3.ONE
@@ -667,8 +700,44 @@ func add_residue(amount: float) -> void:
 	_update_residue_material()
 
 func _update_residue_material() -> void:
+	# Antes se escribía cada frame mientras se desvanecía; ahora solo con saltos de 1 %.
+	if _residue_sent >= 0.0 and absf(_residue - _residue_sent) < 0.01 and not (_residue == 0.0 and _residue_sent > 0.0):
+		return
+	_residue_sent = _residue
 	for m: ShaderMaterial in _hull_materials:
 		m.set_shader_parameter(&"residue", _residue)
+
+# =====================================================================
+# Salto visual B: Temperatura y sobrecarga en el casco
+# =====================================================================
+func _on_weapon_heat(h: float, _overheated: bool) -> void:
+	_hull_heat_now = clampf(h / 100.0, 0.0, 1.0)
+	_push_hull_heat()
+
+## Berserker (M-9) o Fusión ígnea (Kage): comparación barata por frame, escribe solo al cambiar.
+func _sync_hull_overdrive() -> void:
+	if _melee_ref == null:
+		_melee_ref = get_node_or_null(^"MeleeSystem") as MeleeSystem
+	var ms: MeleeSystem = _melee_ref
+	var over: float = 1.0 if ms != null and (ms.berserk_time > 0.0 or ms.fusion_active) else 0.0
+	if over != _hull_over_sent:
+		_push_hull_heat()
+
+func _push_hull_heat() -> void:
+	if _melee_ref == null:
+		_melee_ref = get_node_or_null(^"MeleeSystem") as MeleeSystem
+	var ms: MeleeSystem = _melee_ref
+	var over: float = 1.0 if ms != null and (ms.berserk_time > 0.0 or ms.fusion_active) else 0.0
+	var heat_jump: bool = _hull_heat_sent < 0.0 or absf(_hull_heat_now - _hull_heat_sent) >= HULL_HEAT_STEP \
+		or (_hull_heat_now == 0.0 and _hull_heat_sent > 0.0) or (_hull_heat_now >= 1.0 and _hull_heat_sent < 1.0)
+	if not heat_jump and over == _hull_over_sent:
+		return
+	_hull_heat_sent = _hull_heat_now
+	_hull_over_sent = over
+	hull_heat_writes += 1
+	for m: ShaderMaterial in _hull_materials:
+		m.set_shader_parameter(&"heat", _hull_heat_now)
+		m.set_shader_parameter(&"overdrive", over)
 
 func _die() -> void:
 	alive = false
@@ -731,6 +800,8 @@ func _detect_landing() -> void:
 			GameFeelManager.add_trauma(clampf(impact * landing_trauma_per_speed * sqrt(mass), 0.0, 0.55))
 			camera_rig.impulse(Vector3(0.0, -clampf(impact * 0.05, 0.2, 1.4) * sqrt(mass), 0.0))
 			FX.dust(global_position, clampf(impact / 25.0, 0.4, 1.6) * sqrt(mass))
+			if impact > 14.0:   # aterrizaje duro: chispas de las plantas del pie
+				FX.ground_sparks(global_position, Vector3(velocity.x, 0.0, velocity.z), clampf(impact / 30.0, 0.5, 1.4))
 	air_time = 0.0 if on_floor else air_time + get_physics_process_delta_time()
 	_was_on_floor = on_floor
 
@@ -780,6 +851,17 @@ func _animate(delta: float) -> void:
 		_animate_jet(delta)
 	if _heli_rotor != null:
 		_animate_rotor(delta)
+	if not _scarf_wings.is_empty() and (mode == Mode.JET or _transforming):
+		# Las cintas de bufanda del jet ondean más rápido cuanto más rápido vuela.
+		var t: float = Time.get_ticks_msec() * 0.001
+		var spd: float = clampf(horizontal_speed() / maxf(flight_speed, 1.0), 0.0, 1.0)
+		for i: int in _scarf_wings.size():
+			var sd: float = -1.0 if i == 0 else 1.0
+			# Cintas que ondean tras el jet: latigazo vertical y lateral.
+			var ph: float = t * (5.0 + 9.0 * spd) + float(i) * 1.3
+			_scarf_wings[i].rotation.z = sd * 0.05 * sin(ph)
+			_scarf_wings[i].rotation.x = 0.14 * sin(ph * 1.3)
+			_scarf_wings[i].rotation.y = sd * 0.12 * sin(ph * 0.8)
 
 ## Forma helicóptero (guardián del M-9): rotor desplegado que acelera al despegar.
 func _animate_rotor(delta: float) -> void:
@@ -790,25 +872,41 @@ func _animate_rotor(delta: float) -> void:
 	var target: float = 24.0 if heli else 0.0
 	_rotor_spin = move_toward(_rotor_spin, target, delta * (30.0 if heli else 40.0))
 	_heli_rotor.rotate_y(_rotor_spin * delta)
+	if heli_form != null and mode == Mode.GUARDIAN and not _transforming:
+		# Cabeceo hacia delante al avanzar y alabeo al girar (lectura de helicóptero).
+		var mv: Vector2 = get_move_input()
+		heli_form.rotation.x = lerpf(heli_form.rotation.x, -0.22 * clampf(-mv.y, -1.0, 1.0), 1.0 - exp(-4.0 * delta))
+		heli_form.rotation.z = lerpf(heli_form.rotation.z, -0.25 * mv.x, 1.0 - exp(-4.0 * delta))
 	if _tail_rotor != null:
 		_tail_rotor.rotate_x(_rotor_spin * 1.6 * delta)
 
 func is_rotor_deployed() -> bool:
-	return _heli_rotor != null and _heli_rotor.visible
+	return _heli_rotor != null and _heli_rotor.is_visible_in_tree()
+
+## true si está en forma helicóptero (M-9): sin espadas, armas del helicóptero.
+func is_heli_form() -> bool:
+	return mode == Mode.GUARDIAN and heli_form != null
+
+## Nodo de modelo de cada forma (el guardián sin modelo propio es el robot).
+func _form_node(m: Mode) -> Node3D:
+	match m:
+		Mode.JET:
+			return jet_form
+		Mode.GUARDIAN:
+			return heli_form if heli_form != null else robot_form
+	return robot_form
 
 func _animate_transform() -> void:
-	if robot_form == null or jet_form == null:
-		return
+	var from: Node3D = _form_node(mode)
+	var to: Node3D = _form_node(_transform_to)
+	if from == null or to == null or from == to:
+		return  # robot ↔ guardián sin modelo propio: solo cambia la pose
 	var t: float = _transform_blend
-	if _transform_to != Mode.JET and mode != Mode.JET:
-		return  # robot ↔ guardián: misma forma, solo cambia la pose
-	var to_jet: bool = _transform_to == Mode.JET
-	var robot_amount: float = 1.0 - t if to_jet else t
-	robot_form.visible = robot_amount > 0.02
-	jet_form.visible = robot_amount < 0.98
-	robot_form.scale = Vector3.ONE * lerpf(0.45, 1.0, robot_amount)
-	jet_form.scale = Vector3.ONE * lerpf(1.0, 0.45, robot_amount)
-	visual.rotation.z = TAU * ease(t, -2.2) * (1.0 if to_jet else -1.0)
+	from.visible = t < 0.98
+	to.visible = t > 0.02
+	from.scale = Vector3.ONE * lerpf(1.0, 0.45, t)
+	to.scale = Vector3.ONE * lerpf(0.45, 1.0, t)
+	visual.rotation.z = TAU * ease(t, -2.2) * (1.0 if _transform_to != Mode.ROBOT else -1.0)
 
 func _animate_robot(delta: float) -> void:
 	var hs: float = horizontal_speed()

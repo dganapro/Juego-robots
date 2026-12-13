@@ -177,23 +177,25 @@ func layout_for(s: Vector2) -> void:
 	var defs: Array[Dictionary] = [
 		{"id": &"fire", "action": &"fire_primary", "label": "DISPARO", "hold": true, "look": true},
 		{"id": &"melee", "action": &"melee", "label": "ESPADA",
-			"when": func() -> bool: return mecha == null or mecha.mode != MechaController.Mode.JET},
+			"when": func() -> bool: return mecha == null or (mecha.mode != MechaController.Mode.JET and not mecha.is_heli_form())},
 		{"id": &"heavy", "action": &"heavy", "label": "PESADO", "hold": true,
-			"when": func() -> bool: return mecha == null or mecha.mode != MechaController.Mode.JET},
+			"when": func() -> bool: return mecha == null or (mecha.mode != MechaController.Mode.JET and not mecha.is_heli_form())},
 		{"id": &"burst", "action": &"burst", "label": "BURST",
 			"when": func() -> bool: return mecha != null and mecha.burst >= mecha.burst_max},
 		{"id": &"pause", "action": &"pause", "label": "II"},
 		{"id": &"boost", "action": &"quick_boost", "label": "BOOST"},
 		{"id": &"jump", "action": &"jump_ascend", "label": "SUBIR" if mecha != null and mecha.is_flying_form() else "SALTO", "hold": true},
 		{"id": &"cannon", "action": &"fire_secondary", "label": "CAÑÓN", "hold": true},
-		{"id": &"special", "action": &"special", "label": _special_short()},
+		{"id": &"special", "action": &"special", "label": _special_short(),
+			"when": func() -> bool: return mecha == null or not mecha.is_heli_form()},
 		{"id": &"lock", "action": &"lock_on", "label": "FIJAR"},
 		{"id": &"transform", "action": &"transform", "label": _transform_label(),
-			"when": func() -> bool: return mecha != null and (mecha.can_transform or _has_fusion())},
+			"when": func() -> bool: return mecha != null and mecha.can_transform},
 		{"id": &"descend", "action": &"descend", "label": "BAJAR", "hold": true,
 			"when": func() -> bool: return mecha != null and mecha.is_flying_form()},
 		{"id": &"guardian", "action": &"guardian", "label": _guardian_label(),
-			"when": func() -> bool: return mecha != null and mecha.has_guardian() and mecha.mode != MechaController.Mode.GUARDIAN},
+			"when": func() -> bool: return mecha != null and ((mecha.has_guardian() and mecha.mode != MechaController.Mode.GUARDIAN)
+				or (_has_fusion() and mecha.mode == MechaController.Mode.ROBOT))},
 		# Etapa 3: salva aérea (con Temperatura ≥ 75 % el mismo botón purga).
 		{"id": &"salvo", "action": &"salvo", "label": "SALVA"},
 		{"id": &"hangar", "action": &"hangar", "label": "HANGAR",
@@ -222,6 +224,9 @@ func _special_short() -> String:
 func _guardian_label() -> String:
 	if mecha == null or mecha.chassis == null:
 		return "GUARDIÁN"
+	if mecha.chassis.fusion_blade:   # Kage-Pyro: el botón del tercer modo es la fusión
+		var m := mecha.get_node_or_null("MeleeSystem") as MeleeSystem
+		return "FUSIÓN ON" if m != null and m.fusion_active else "FUSIÓN"
 	var n: String = mecha.chassis.guardian_name
 	return "HELI" if n == "HELICÓPTERO" else n.left(9)
 
@@ -231,10 +236,7 @@ func _has_fusion() -> bool:
 func _transform_label() -> String:
 	if mecha == null or mecha.chassis == null:
 		return "TRANSF."
-	if mecha.chassis.fusion_blade:
-		var m := mecha.get_node_or_null("MeleeSystem") as MeleeSystem
-		return "FUSIÓN ON" if m != null and m.fusion_active else "FUSIÓN"
-	return "ROBOT" if mecha.mode != MechaController.Mode.ROBOT else mecha.chassis.vehicle_name.left(9)
+	return "ROBOT" if mecha.mode != MechaController.Mode.ROBOT else mecha.chassis.vehicle_name.left(10)
 
 func _hangar_available() -> bool:
 	if hud == null or hud.director == null:
@@ -298,6 +300,9 @@ func _input(event: InputEvent) -> void:
 		if event is InputEventScreenTouch and not event.is_pressed() and _button_touches.has((event as InputEventScreenTouch).index):
 			_button_touches.erase((event as InputEventScreenTouch).index)   # p. ej. el dedo que pulsó II
 		_forward_to_gui(event)
+		return
+	if hud != null and hud.is_hangar_screen_open():
+		_forward_to_gui(event)   # hangar GB4 (al inicio no hay pausa): toques = clics
 		return
 	if not Settings.touch_controls and not (hud != null and hud.is_picker_open()):
 		return

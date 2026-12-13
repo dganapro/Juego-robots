@@ -11,3 +11,6 @@ shader_parameter/rib_frequency = 2.6
 shader_parameter/rib_strength = 0.6
 shader_parameter/rust = null
 shader_parameter/hazard = null
+shader_parameter/grime_color = null
+shader_parameter/grime = null
+shader_parameter/grime_height = null

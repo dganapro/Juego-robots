@@ -152,7 +152,8 @@ func _bind_muzzles() -> void:
 	_reset_recoil()
 	_recoil.clear()
 	_spinners.clear()
-	for n: StringName in [&"Muzzle_Primary", &"Muzzle_PrimaryB", &"Muzzle_Secondary", &"JetMuzzle_L", &"JetMuzzle_R"]:
+	for n: StringName in [&"Muzzle_Primary", &"Muzzle_PrimaryB", &"Muzzle_Secondary", &"JetMuzzle_L", &"JetMuzzle_R",
+			&"HeliMuzzle_L", &"HeliMuzzle_R", &"HeliMuzzle_Cannon"]:
 		var m := _mecha.get_node("Visual").find_child(String(n), true, false) as Node3D
 		if m != null:
 			_muzzles[n] = m
@@ -304,6 +305,11 @@ func _muzzle(primary: bool) -> Node3D:
 	if _mecha.mode == MechaController.Mode.JET:
 		_alternate = not _alternate
 		return _muzzles.get(&"JetMuzzle_L" if _alternate else &"JetMuzzle_R", _mecha) as Node3D
+	if _mecha.is_heli_form() and _muzzles.has(&"HeliMuzzle_L"):
+		if primary:
+			_primary_b = not _primary_b
+			return _muzzles.get(&"HeliMuzzle_R" if _primary_b else &"HeliMuzzle_L", _mecha) as Node3D
+		return _muzzles.get(&"HeliMuzzle_Cannon", _mecha) as Node3D
 	if primary and _dual_primary():
 		_primary_b = not _primary_b   # ráfaga alterna brazo derecho / izquierdo
 		return _muzzles.get(&"Muzzle_PrimaryB" if _primary_b else &"Muzzle_Primary", _mecha) as Node3D
@@ -311,6 +317,8 @@ func _muzzle(primary: bool) -> Node3D:
 
 ## Ranura de retroceso de la última boca primaria usada (robot).
 func _primary_slot() -> StringName:
+	if _mecha.is_heli_form() and _muzzles.has(&"HeliMuzzle_L"):
+		return &"HeliMuzzle_R" if _primary_b else &"HeliMuzzle_L"
 	return &"Muzzle_PrimaryB" if _dual_primary() and _primary_b else &"Muzzle_Primary"
 
 func _fire_primary() -> void:
@@ -348,7 +356,8 @@ func _fire_secondary() -> void:
 	if _mecha.is_vehicle():
 		kick_recoil(&"JetMuzzle_L" if _alternate else &"JetMuzzle_R", "secondary")
 	else:
-		kick_recoil(&"Muzzle_Secondary", "artillery" if _mecha.chassis != null and _mecha.chassis.heavy_artillery else "secondary")
+		kick_recoil(&"HeliMuzzle_Cannon" if _mecha.is_heli_form() and _muzzles.has(&"HeliMuzzle_Cannon") else &"Muzzle_Secondary",
+			"artillery" if _mecha.chassis != null and _mecha.chassis.heavy_artillery else "secondary")
 	_fire_missiles()
 	_mecha.play_sfx(&"SFX_FireHeavy", 0.05)
 	_mecha.notify_fire(true)
@@ -508,6 +517,10 @@ func _launch_salvo_missile(i: int) -> void:
 	FX.muzzle_flash(origin, dir, Color(1.0, 0.7, 0.35), false)
 
 func _salvo_origin() -> Node3D:
+	if _mecha.is_heli_form():
+		var hp := _mecha.get_node("Visual").find_child("HeliSalvoOrigin", true, false) as Node3D
+		if hp != null:
+			return hp
 	if _salvo_pod == null or not is_instance_valid(_salvo_pod):
 		_salvo_pod = _mecha.get_node("Visual").find_child("SalvoOrigin", true, false) as Node3D
 	return _salvo_pod

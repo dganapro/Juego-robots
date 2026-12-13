@@ -104,6 +104,26 @@ func _run() -> void:
 	await _test_m9_forms()
 	await _test_m9_weapons()
 	await _test_m9_berserker()
+	# --- Etapa 4.6: hangar estilo GB4 ---
+	await _test_hangar_layout()
+	await _test_hangar_start_flow()
+	await _test_hangar_between_waves()
+	# --- Etapa 4.7: planeador kunai y helicóptero real del M-9 ---
+	await _test_kage_glider()
+	await _test_m9_heli_form()
+	# --- Salto visual · Fase A: entorno, shaders e iluminación ---
+	await _test_arena_collision_unchanged()
+	await _test_arena_multimesh_data()
+	await _test_arena_industrial_budget()
+	await _test_arena_no_new_lights()
+	await _test_arena_environment()
+	await _test_stressbench_metrics()
+	# --- Salto visual · Fase B: perfiles, optimización y pulido del mecha ---
+	await _test_quality_profiles()
+	await _test_quality_detect_and_persist()
+	await _test_projectile_pool_cap()
+	await _test_hull_heat_cache()
+	await _test_ground_sparks()
 
 	_finish()
 
@@ -132,6 +152,27 @@ func _run_only(group: String) -> void:
 			await _test_m9_forms()
 			await _test_m9_weapons()
 			await _test_m9_berserker()
+		"hangar":
+			await _test_hangar_layout()
+			await _test_hangar_start_flow()
+			await _test_hangar_between_waves()
+		"planeador":
+			await _test_kage_glider()
+			await _test_m9_heli_form()
+			await _test_kage_fusion()
+		"visual":
+			await _test_arena_collision_unchanged()
+			await _test_arena_multimesh_data()
+			await _test_arena_industrial_budget()
+			await _test_arena_no_new_lights()
+			await _test_arena_environment()
+			await _test_stressbench_metrics()
+		"perfiles":
+			await _test_quality_profiles()
+			await _test_quality_detect_and_persist()
+			await _test_projectile_pool_cap()
+			await _test_hull_heat_cache()
+			await _test_ground_sparks()
 
 # ---------------------------------------------------------------------
 func _gfm() -> Node:
@@ -2235,6 +2276,26 @@ func _test_touch_pad_and_haptics() -> void:
 func _mesh_count(n: Node) -> int:
 	return n.find_children("*", "MeshInstance3D", true, false).size()
 
+## Mallas que se dibujan en la forma más cargada (solo se ve una forma a la vez;
+## las piezas ocultas en reposo, como los escapes del Berserker, no cuentan).
+func _form_mesh_max(visual: Node) -> int:
+	var best: int = 0
+	for fname: String in ["RobotForm", "JetForm", "HeliForm"]:
+		var f: Node = visual.get_node_or_null(fname)
+		if f != null:
+			best = maxi(best, _drawn_meshes(f))
+	return best
+
+func _drawn_meshes(n: Node) -> int:
+	var c: int = 0
+	for ch: Node in n.get_children():
+		if ch is Node3D and not (ch as Node3D).visible and ch.name != "RobotForm" and ch.name != "JetForm" and ch.name != "HeliForm":
+			continue
+		if ch is MeshInstance3D:
+			c += 1
+		c += _drawn_meshes(ch)
+	return c
+
 func _light_count(n: Node) -> int:
 	return n.find_children("*", "Light3D", true, false).size()
 
@@ -2244,18 +2305,18 @@ func _test_kage_identity() -> void:
 	await _reset_gv3()
 	var budget: int = 0
 	for id: String in ["gv3", "sr5", "titan_v", "titan01", "ignis01"]:
-		budget = maxi(budget, _mesh_count(ChassisBuilder.build_visual(_chassis(id))))
+		budget = maxi(budget, _form_mesh_max(ChassisBuilder.build_visual(_chassis(id))))
 	var kc := _chassis("kage_pyro")
 	gv3.apply_chassis(kc)
 	await _frames(5)
-	var meshes: int = _mesh_count(gv3.visual)
+	var meshes: int = _form_mesh_max(gv3.visual)
 	var lights: int = _light_count(gv3.visual)
 	var st: Dictionary = (gv3.get_node("Build") as BuildManager).load_state()
 	var gv := _chassis("gv3")
 	var stats_ok: bool = gv3.walk_speed > float(gv.stats.get("walk_speed", 17.0)) and gv3.max_health < 1200.0 \
 		and kc.base_mass < gv.base_mass and kc.base_mass > _chassis("sr5").base_mass \
 		and is_equal_approx(float(st.mass_limit), 68.0) and is_equal_approx(float(st.en_capacity), 75.0) \
-		and not gv3.can_transform and kc.fusion_blade and kc.salvo_kind == ChassisData.SalvoKind.SHURIKENS
+		and gv3.can_transform and kc.vehicle == ChassisData.Vehicle.KUNAI_GLIDER and kc.fusion_blade and kc.salvo_kind == ChassisData.SalvoKind.SHURIKENS
 	var rig_ok: bool = gv3.get_pivot(&"Spine") != null and gv3.get_pivot(&"Elbow_L") != null \
 		and (gv3.get_node("WeaponSystem") as WeaponSystem)._muzzles.has(&"Muzzle_Primary") \
 		and gv3.visual.find_child("Saya", true, false) != null and gv3.visual.find_child("Scarf_A", true, false) != null
@@ -2263,7 +2324,7 @@ func _test_kage_identity() -> void:
 	var in_hangar: bool = (main.get_node("HUD") as HUD)._chassis_list.any(func(c: ChassisData) -> bool: return c.id == &"kage_pyro")
 	gv3.apply_chassis(_chassis("gv3"))
 	await _frames(3)
-	_check("Kage-Pyro: ligero y ágil (masa 33 t, límite 68, EN 75), modelo procedural ≤ presupuesto de mallas y sin luces, en el hangar",
+	_check("Kage-Pyro: ligero y ágil (masa 33 t, límite 68, EN 75), jet sombra, modelo ≤ presupuesto de mallas por forma y sin luces, en el hangar",
 		stats_ok and rig_ok and melee_ok and meshes <= budget and lights == 0 and in_hangar,
 		"stats %s · rig %s · katana %s · mallas %d (máx. %d) · luces %d · hangar %s" % [stats_ok, rig_ok, melee_ok, meshes, budget, lights, in_hangar])
 
@@ -2274,6 +2335,7 @@ func _shurikens() -> Array:
 func _test_kage_shurikens() -> void:
 	await _reset_gv3(Vector3(20.0, 0.0, 100.0))
 	gv3.apply_chassis(_chassis("kage_pyro"))
+	_clear_build(gv3.get_node("Build") as BuildManager)   # piezas de pruebas anteriores alteran heat_mult
 	await _frames(5)
 	var w := gv3.get_node("WeaponSystem") as WeaponSystem
 	w.heat = 0.0
@@ -2328,6 +2390,7 @@ func _test_kage_shurikens() -> void:
 func _test_kage_fusion() -> void:
 	await _reset_gv3(Vector3(-80.0, 0.0, 95.0))
 	gv3.apply_chassis(_chassis("kage_pyro"))
+	_clear_build(gv3.get_node("Build") as BuildManager)   # piezas de pruebas anteriores alteran heat_mult
 	await _frames(5)
 	var w := gv3.get_node("WeaponSystem") as WeaponSystem
 	var m := _melee()
@@ -2340,9 +2403,9 @@ func _test_kage_fusion() -> void:
 	await _seconds(0.6)
 	var d_off: float = 9000.0 - e.health
 	await _seconds(0.5)
-	# Transformar = fusión (sigue en robot).
+	# C (tercer modo) = fusión (sigue en robot).
 	w.heat = 0.0
-	await _tap(IN.TRANSFORM)
+	await _tap(IN.GUARDIAN)
 	await _frames(3)
 	var on_ok: bool = m.fusion_active and gv3.mode == MechaController.Mode.ROBOT
 	var reach_ok: bool = is_equal_approx(m.reach(m.data.combo[0]), m.data.combo[0].reach * m.melee_reach_mult * MeleeSystem.FUSION_REACH)
@@ -2350,7 +2413,7 @@ func _test_kage_fusion() -> void:
 	tc._layout()
 	var label_ok: bool = false
 	for b: Dictionary in tc._buttons:
-		if b.id == &"transform":
+		if b.id == &"guardian":
 			label_ok = String(b.label) == "FUSIÓN ON" and tc._button_visible(b)
 	e.health = 9000.0
 	await _tap(IN.MELEE)
@@ -2362,7 +2425,7 @@ func _test_kage_fusion() -> void:
 	w.add_heat(100.0)
 	await _frames(3)
 	var off_ok: bool = not m.fusion_active
-	await _tap(IN.TRANSFORM)
+	await _tap(IN.GUARDIAN)
 	await _frames(3)
 	var blocked_ok: bool = not m.fusion_active
 	var stats := main.find_child("MatchStats", true, false) as MatchStats
@@ -2372,7 +2435,7 @@ func _test_kage_fusion() -> void:
 	w.overheated = false
 	gv3.apply_chassis(_chassis("gv3"))
 	await _frames(3)
-	_check("Kage-Pyro: fusión ígnea con Transformar (×daño y alcance, sube Temperatura, se apaga al sobrecalentar) y métricas",
+	_check("Kage-Pyro: fusión ígnea con C (×daño y alcance, sube Temperatura, se apaga al sobrecalentar) y métricas",
 		on_ok and reach_ok and label_ok and dmg_ok and heat_ok and off_ok and blocked_ok and stats_ok,
 		"encendida %s · alcance %s · botón %s · daño %d → %d · calor %s · se apaga %s · bloqueada %s · métricas %s" % [on_ok, reach_ok, label_ok, int(d_off), int(d_on), heat_ok, off_ok, blocked_ok, stats_ok])
 
@@ -2381,6 +2444,7 @@ func _test_kage_fusion() -> void:
 func _test_kage_inferno() -> void:
 	await _reset_gv3(Vector3(20.0, 0.0, 100.0))
 	gv3.apply_chassis(_chassis("kage_pyro"))
+	_clear_build(gv3.get_node("Build") as BuildManager)   # piezas de pruebas anteriores alteran heat_mult
 	gv3.max_health = 99999.0
 	gv3.health = 99999.0
 	await _frames(5)
@@ -2438,7 +2502,7 @@ func _test_m9_identity() -> void:
 	await _reset_gv3()
 	var budget: int = 0
 	for id: String in ["gv3", "sr5", "titan_v", "titan01", "ignis01"]:
-		budget = maxi(budget, _mesh_count(ChassisBuilder.build_visual(_chassis(id))))
+		budget = maxi(budget, _form_mesh_max(ChassisBuilder.build_visual(_chassis(id))))
 	var mc := _chassis("m9_valkyr")
 	await _m9()
 	var st: Dictionary = (gv3.get_node("Build") as BuildManager).load_state()
@@ -2450,7 +2514,7 @@ func _test_m9_identity() -> void:
 		and gv3.visual.find_child("HeliRotor", true, false) != null and gv3.visual.find_child("Wheel_FL", true, false) != null
 	var mark := gv3.visual.find_child("UnitMark_R", true, false) as Label3D
 	var mark_ok: bool = mark != null and mark.text.contains("VALKYR")
-	var meshes: int = _mesh_count(gv3.visual)
+	var meshes: int = _form_mesh_max(gv3.visual)
 	var lights: int = _light_count(gv3.visual)
 	var blades_ok: bool = _melee().data.dual_wield and _melee().data.special == MeleeData.Special.BERSERKER
 	var hud := main.get_node("HUD") as HUD
@@ -2630,3 +2694,590 @@ func _test_m9_berserker() -> void:
 	_check("M-9 Valkyr: Modo Berserker (×velocidad y daño, escapes y calor), contrapeso al terminar (calor y lentitud) y métricas",
 		on_ok and dmg_ok and hud_ok and cool_ok and recovered and stats_ok,
 		"activo %s · daño %d → %d · HUD %s · contrapeso %s · recupera %s · métricas %s" % [on_ok, int(d_off), int(d_on), hud_ok, cool_ok, recovered, stats_ok])
+
+
+# =====================================================================
+# Etapa 4.6 · Hangar estilo Gundam Breaker 4
+# =====================================================================
+func _hs() -> HangarScreen:
+	return (main.get_node("HUD") as HUD).hangar_screen
+
+## Lista, visor, formas, ficha y botón ELEGIR sin solapes ni fuera de pantalla.
+func _test_hangar_layout() -> void:
+	var hs := _hs()
+	var problems: Array = []
+	for sz: Vector2 in [Vector2(2340, 1080), Vector2(2400, 1080), Vector2(1920, 1440), Vector2(1920, 1080)]:
+		for pr: Array in hs.layout_problems(sz):
+			problems.append([sz, pr])
+	hs._layout()
+	_check("Hangar GB4: lista, visor 3D, formas y ficha sin solapes en 19,5:9, 20:9, tablet y 16:9",
+		problems.is_empty(), "problemas %s" % [problems])
+
+## Al inicio: se abre sin pausar, muestra el modelo 3D de cada mecha y sus formas,
+## la ficha con peso/EN con tus piezas y habilidades; ELEGIR → carga → chasis
+## aplicado, visor destruido y la horda empieza.
+func _test_hangar_start_flow() -> void:
+	await _reset_gv3()
+	var hud := main.get_node("HUD") as HUD
+	var d := main.get_node("WaveDirector") as WaveDirector
+	var hs := _hs()
+	if hud.is_picker_open():
+		hud._close_picker()
+	d.phase = WaveDirector.Phase.IDLE
+	var first_done: bool = hud._first_hangar_done
+	hud._first_hangar_done = false
+	hud.open_hangar_screen()
+	await _frames(3)
+	var open_ok: bool = hs.is_open() and hs.viewer_alive() and not get_tree().paused and hs._rows.size() == hud._chassis_list.size() \
+		and hud.is_picker_open() and not hs.can_cancel
+	# Teclado / mando: ui_down cambia de mecha.
+	var sel0: int = hs.selected
+	Input.action_press(&"ui_down")
+	await _frames(2)
+	Input.action_release(&"ui_down")
+	await _frames(1)
+	var nav_ok: bool = hs.selected == wrapi(sel0 + 1, 0, hs.chassis_list.size())
+	# Modelo y formas.
+	var ki: int = hs.chassis_list.find(_chassis_in(hs, &"kage_pyro"))
+	hs._select(ki)
+	await _frames(2)
+	var kage_model: bool = is_instance_valid(hs.preview_model()) and hs.preview_model().find_child("Saya", true, false) != null
+	hs._set_form(HangarScreen.Form.VEHICLE)   # el Kage muestra su planeador kunai
+	var kjf := hs.preview_model().get_node_or_null("JetForm") as Node3D
+	var no_vehicle_ok: bool = hs.current_form() == HangarScreen.Form.VEHICLE and kjf != null and kjf.visible \
+		and kjf.find_child("ScarfWing_L", true, false) != null
+	hs._set_form(HangarScreen.Form.THIRD)   # sin tercera forma → sigue en vehículo
+	no_vehicle_ok = no_vehicle_ok and hs.current_form() == HangarScreen.Form.VEHICLE
+	var mi: int = hs.chassis_list.find(_chassis_in(hs, &"m9_valkyr"))
+	hs._select(mi)
+	hs._set_form(HangarScreen.Form.THIRD)
+	await _frames(2)
+	var rotor := hs.preview_model().find_child("HeliRotor", true, false) as Node3D
+	var hform := hs.preview_model().get_node_or_null("HeliForm") as Node3D
+	var heli_ok: bool = hs.current_form() == HangarScreen.Form.THIRD and rotor != null and rotor.is_visible_in_tree() \
+		and hform != null and hform.visible and not (hs.preview_model().get_node("RobotForm") as Node3D).visible
+	hs._set_form(HangarScreen.Form.VEHICLE)
+	await _frames(1)
+	var jf := hs.preview_model().get_node_or_null("JetForm") as Node3D
+	var jeep_ok: bool = jf != null and jf.visible
+	# Girar arrastrando.
+	var y0: float = hs.preview_yaw()
+	hs._on_view_input(_mouse_button(true))
+	hs._on_view_input(_mouse_motion(Vector2(120, 0)))
+	hs._on_view_input(_mouse_button(false))
+	var rot_ok: bool = absf(hs.preview_yaw() - y0) > 1.0
+	# Ficha: peso con TUS piezas (LoadModel) y habilidades.
+	var c: ChassisData = hs.selected_chassis()
+	var st: Dictionary = hs.load_state_for(c)
+	var expect: Dictionary = LoadModel.compute(c, (gv3.get_node("Build") as BuildManager).equipped.values())
+	var text: String = ""
+	for n: Node in hs._info_box.get_children():
+		if n is Label:
+			text += (n as Label).text + "\n"
+	var info_ok: bool = is_equal_approx(float(st.mass), float(expect.mass)) and text.contains("Con tus piezas") \
+		and text.contains("MODO BERSERKER") and text.contains("HELICÓPTERO") and text.contains("Miniguns")
+	# PAUSA no se abre encima del hangar.
+	var pm := main.get_node("PauseMenu") as PauseMenu
+	await _tap(IN.PAUSE)
+	await _frames(2)
+	var no_pause: bool = not pm.is_open()
+	# ELEGIR → pantalla de carga → chasis aplicado, visor liberado, horda en marcha.
+	hs.confirm()
+	await _frames(2)
+	var loading_ok: bool = hs.is_loading() and hs._loading.visible and hs._loading_label.text.contains("M-9 VALKYR")
+	await _seconds(HangarScreen.LOAD_TIME + 0.3)
+	var applied: bool = gv3.chassis.id == &"m9_valkyr" and not hs.is_open() and not hs.viewer_alive() \
+		and hs.find_children("*", "SubViewport", true, false).is_empty() and d.is_running()
+	d.phase = WaveDirector.Phase.IDLE
+	hud._first_hangar_done = first_done or true
+	gv3.apply_chassis(_chassis("gv3"))
+	await _frames(3)
+	_check("Hangar GB4 (inicio): modelo 3D y formas (jeep/helicóptero), giro, ficha con peso de tus piezas y habilidades, carga y visor liberado",
+		open_ok and nav_ok and kage_model and no_vehicle_ok and heli_ok and jeep_ok and rot_ok and info_ok and no_pause and loading_ok and applied,
+		"abre %s · mando %s · modelo %s · planeador %s · heli %s · jeep %s · giro %s · ficha %s · sin pausa encima %s · carga %s · aplicado/liberado %s" % [open_ok, nav_ok, kage_model, no_vehicle_ok, heli_ok, jeep_ok, rot_ok, info_ok, no_pause, loading_ok, applied])
+
+func _chassis_in(hs: HangarScreen, id: StringName) -> ChassisData:
+	for c: ChassisData in hs.chassis_list:
+		if c.id == id:
+			return c
+	return null
+
+func _mouse_button(pressed: bool) -> InputEventMouseButton:
+	var e := InputEventMouseButton.new()
+	e.button_index = MOUSE_BUTTON_LEFT
+	e.pressed = pressed
+	return e
+
+func _mouse_motion(rel: Vector2) -> InputEventMouseMotion:
+	var e := InputEventMouseMotion.new()
+	e.relative = rel
+	e.button_mask = MOUSE_BUTTON_MASK_LEFT
+	return e
+
+## Entre oleadas: pausa el árbol (temporizador de la oleada y métricas congelados),
+## se puede volver sin elegir, y al elegir se conservan las piezas y se reanuda.
+func _test_hangar_between_waves() -> void:
+	await _reset_gv3()
+	var hud := main.get_node("HUD") as HUD
+	var d := main.get_node("WaveDirector") as WaveDirector
+	var hs := _hs()
+	var stats := main.find_child("MatchStats", true, false) as MatchStats
+	if hud.is_picker_open():
+		hud._close_picker()
+	hud._first_hangar_done = true
+	d.start()
+	await _frames(5)
+	var t0: float = d.time_left()
+	var play0: float = stats.play_time
+	var build := gv3.get_node("Build") as BuildManager
+	_clear_build(build)
+	build.equip(load("res://data/parts/head_commander.tres") as PartData)
+	var parts0: int = build.equipped.size()
+	hud.open_hangar_screen()
+	await _frames(30)
+	var paused_ok: bool = hs.is_open() and get_tree().paused and hs.can_cancel and is_equal_approx(d.time_left(), t0) \
+		and is_equal_approx(stats.play_time, play0)
+	# Volver sin elegir.
+	hs.close()
+	await _frames(3)
+	var back_ok: bool = not hs.is_open() and not get_tree().paused and not hs.viewer_alive() and gv3.chassis.id == &"gv3" and d.is_running()
+	# Elegir otro: se aplica, se conservan piezas y se reanuda.
+	hud.open_hangar_screen()
+	await _frames(3)
+	hs._select(hs.chassis_list.find(_chassis_in(hs, &"kage_pyro")))
+	hs.confirm()
+	for i: int in 600:
+		await get_tree().process_frame
+		if not hs.is_open():
+			break
+	var chosen_ok: bool = gv3.chassis.id == &"kage_pyro" and not get_tree().paused and build.equipped.size() == parts0 and d.is_running()
+	d.phase = WaveDirector.Phase.IDLE
+	_clear_build(build)
+	gv3.apply_chassis(_chassis("gv3"))
+	await _frames(3)
+	_check("Hangar GB4 (entre oleadas): pausa con temporizador y métricas congelados, volver sin elegir, elegir conserva piezas y reanuda",
+		paused_ok and back_ok and chosen_ok,
+		"pausa/congelado %s (temporizador %.2f s) · volver %s · elegir %s (chasis %s, piezas %d→%d, pausa %s)" % [paused_ok, t0, back_ok, chosen_ok, gv3.chassis.id, parts0, build.equipped.size(), get_tree().paused])
+
+
+# =====================================================================
+# Etapa 4.7 · Planeador kunai (Kage-Pyro) y helicóptero real (M-9)
+# =====================================================================
+## Q = planeador (vuela, rápido, alas que ondulan), C no transforma ahí, y la
+## picada de shurikens baja hacia la mira soltando abanicos y remonta sola.
+func _test_kage_glider() -> void:
+	await _reset_gv3(Vector3(20.0, 0.0, 100.0))
+	gv3.apply_chassis(_chassis("kage_pyro"))
+	_clear_build(gv3.get_node("Build") as BuildManager)   # piezas de pruebas anteriores alteran heat_mult
+	gv3.max_health = 99999.0
+	gv3.health = 99999.0
+	await _frames(5)
+	await _tap(IN.TRANSFORM)
+	await _seconds(gv3.transform_duration + 0.2)
+	var fly_ok: bool = gv3.mode == MechaController.Mode.JET and gv3.vehicle_flies() and gv3.state_machine.current_name() == &"FlightMode" \
+		and gv3.jet_form.visible and not gv3.robot_form.visible
+	var wing := gv3.visual.find_child("ScarfWing_L", true, false) as Node3D
+	var w0: float = wing.rotation.z
+	Input.action_press(IN.MOVE_FORWARD)
+	await _seconds(1.5)
+	var speed: float = gv3.horizontal_speed()
+	Input.action_release(IN.MOVE_FORWARD)
+	var wave_ok: bool = absf(wing.rotation.z - w0) > 0.001
+	var fast_ok: bool = speed > gv3.walk_speed * 1.5
+	# C en el planeador no hace nada (la fusión es del robot).
+	await _tap(IN.GUARDIAN)
+	await _frames(3)
+	var c_ok: bool = gv3.mode == MechaController.Mode.JET and not _melee().fusion_active
+	# Picada de shurikens desde altura.
+	gv3.global_position.y = 30.0
+	gv3.velocity = Vector3.ZERO
+	gv3.energy = gv3.max_energy
+	var w := gv3.get_node("WeaponSystem") as WeaponSystem
+	w.heat = 0.0
+	var ab := gv3.get_node("VehicleAbility") as VehicleAbility
+	ab.cooldown = 0.0
+	var shots: Array[int] = [0]
+	var cb := func(n: int) -> void: shots[0] += n
+	ab.dive_shurikens.connect(cb)
+	var y0: float = gv3.global_position.y
+	await _tap(IN.SPECIAL)
+	await _seconds(0.35)
+	var diving: bool = ab.is_active() and gv3.global_position.y < y0 - 3.0
+	var heat_ok: bool = w.heat >= VehicleAbility.DIVE_HEAT * 0.7
+	await _seconds(VehicleAbility.DIVE_TIME)
+	ab.dive_shurikens.disconnect(cb)
+	var pulled_up: bool = not ab.is_active() and gv3.global_position.y > 3.0
+	var stats := main.find_child("MatchStats", true, false) as MatchStats
+	var stats_ok: bool = stats != null and float(stats.abilities.get("picadas", 0.0)) >= 1.0 and float(stats.abilities.get("shurikens_picada", 0.0)) >= 6.0
+	var dive_ok: bool = diving and shots[0] >= 6 and heat_ok and pulled_up and stats_ok
+	await _tap(IN.TRANSFORM)
+	await _seconds(gv3.transform_duration + 0.4)
+	var back_ok: bool = gv3.mode == MechaController.Mode.ROBOT
+	gv3.apply_chassis(_chassis("gv3"))
+	w.heat = 0.0
+	await _frames(3)
+	_check("Kage-Pyro: jet sombra supersónico (Q, vuela rápido, cintas de bufanda que ondean), C sin efecto en vuelo y picada de shurikens que remonta",
+		fly_ok and fast_ok and wave_ok and c_ok and dive_ok and back_ok,
+		"vuela %s · velocidad %.1f m/s %s · alas %s · C %s · picada %s (baja %s, shurikens %d, calor %s, remonta %s, métricas %s) · vuelve %s" % [fly_ok, speed, fast_ok, wave_ok, c_ok, dive_ok, diving, shots[0], heat_ok, pulled_up, stats_ok, back_ok])
+
+## El helicóptero del M-9 es una forma propia (no el robot con hélices): se ve el
+## modelo de helicóptero, dispara desde las alas, sin espadas, y vuelve a robot.
+func _test_m9_heli_form() -> void:
+	await _reset_gv3(Vector3(20.0, 0.0, 100.0))
+	await _m9()
+	await _tap(IN.GUARDIAN)
+	await _seconds(gv3.transform_duration * 0.5)
+	var mid_ok: bool = gv3.heli_form.visible   # durante la transformación ya aparece
+	await _seconds(gv3.transform_duration * 0.5 + 0.2)
+	var form_ok: bool = gv3.mode == MechaController.Mode.GUARDIAN and gv3.is_heli_form() and gv3.heli_form.visible \
+		and not gv3.robot_form.visible and gv3.is_rotor_deployed()
+	# Sin espadas en helicóptero.
+	await _tap(IN.MELEE)
+	await _frames(4)
+	var no_melee: bool = gv3.state_machine.current_name() != &"MeleeAttack"
+	# Armas desde las alas del helicóptero.
+	var w := gv3.get_node("WeaponSystem") as WeaponSystem
+	w.heat = 0.0
+	Input.action_press(IN.FIRE_PRIMARY)
+	await _frames(6)
+	Input.action_release(IN.FIRE_PRIMARY)
+	var heli_guns: bool = String(w._primary_slot()).begins_with("HeliMuzzle")
+	w._secondary_cd = 0.0
+	var peak: float = 0.0
+	await _tap(IN.FIRE_SECONDARY)
+	for i: int in 12:
+		await _frames(1)
+		peak = maxf(peak, w.recoil_offset(&"HeliMuzzle_Cannon"))
+	var origin_ok: bool = w._salvo_origin() != null and w._salvo_origin().name == "HeliSalvoOrigin"
+	var tc := _tc()
+	tc._layout()
+	var touch_ok: bool = true
+	for b: Dictionary in tc._buttons:
+		if b.id == &"melee" or b.id == &"heavy" or b.id == &"special":
+			touch_ok = touch_ok and not tc._button_visible(b)
+	await _tap(IN.TRANSFORM)
+	await _seconds(gv3.transform_duration + 0.4)
+	var back_ok: bool = gv3.mode == MechaController.Mode.ROBOT and gv3.robot_form.visible and not gv3.heli_form.visible
+	gv3.apply_chassis(_chassis("gv3"))
+	w.heat = 0.0
+	await _frames(3)
+	_check("M-9 Valkyr: se transforma en helicóptero real (modelo propio con rotor), dispara desde las alas, sin espadas y vuelve a robot",
+		mid_ok and form_ok and no_melee and heli_guns and peak > 0.1 and origin_ok and touch_ok and back_ok,
+		"aparece en la transformación %s · forma %s · sin espadas %s · miniguns de ala %s · artillería %.2f · misiles del ala %s · táctil %s · vuelve %s" % [mid_ok, form_ok, no_melee, heli_guns, peak, origin_ok, touch_ok, back_ok])
+# =====================================================================
+# Salto visual · Fase A
+# =====================================================================
+## Huella de la arena original (etapa 4.6): 70 colisiones + marcadores con sus capas,
+## posiciones, giros y tamaños. La decoración nueva no puede tocar nada de esto.
+const ARENA_FINGERPRINT: String = "70:393ac584e10ce2a7939663ff24c2f472"
+
+func _arena() -> Node3D:
+	return main.get_node("Arena") as Node3D
+
+static func _arena_fingerprint(arena: Node) -> String:
+	var lines: PackedStringArray = []
+	for b: Node in arena.find_children("*", "CollisionObject3D", true, false):
+		var co := b as CollisionObject3D
+		var t: Transform3D = co.global_transform
+		var line := "%s|%d|%d|%.2f,%.2f,%.2f|%.2f,%.2f,%.2f" % [arena.get_path_to(co), co.collision_layer, co.collision_mask, t.origin.x, t.origin.y, t.origin.z, t.basis.get_euler().x, t.basis.get_euler().y, t.basis.get_euler().z]
+		for cs: Node in co.get_children():
+			if cs is CollisionShape3D and (cs as CollisionShape3D).shape is BoxShape3D:
+				var sz: Vector3 = ((cs as CollisionShape3D).shape as BoxShape3D).size
+				line += "|%.2f,%.2f,%.2f" % [sz.x, sz.y, sz.z]
+		lines.append(line)
+	for m: Node in arena.find_children("*", "Marker3D", true, false):
+		var p: Vector3 = (m as Marker3D).global_position
+		lines.append("%s|%.2f,%.2f,%.2f" % [arena.get_path_to(m), p.x, p.y, p.z])
+	lines.sort()
+	return "%d:%s" % [lines.size(), "\n".join(lines).md5_text()]
+
+## Colisiones (capa 1), puntos de aparición y patrullas idénticos a la arena anterior,
+## y ningún cuerpo físico dentro de la decoración.
+func _test_arena_collision_unchanged() -> void:
+	var arena := _arena()
+	var fp: String = _arena_fingerprint(arena)
+	var decor: Node = arena.get_node("Decor")
+	var decor_bodies: int = decor.find_children("*", "CollisionObject3D", true, false).size()
+	_check("Visual: colisiones y spawns sin cambios", fp == ARENA_FINGERPRINT and decor_bodies == 0,
+		"huella %s (esperada %s), cuerpos en Decor %d" % [fp, ARENA_FINGERPRINT, decor_bodies])
+
+## Cada familia industrial = 1 nodo con 1 superficie (1 llamada de dibujo); ≤ 3 con
+## sombra; 8 familias = tope de +12 llamadas (8 + sombras de 2 familias grandes).
+func _test_arena_industrial_budget() -> void:
+	var ind: Node = _arena().get_node("Decor/Industrial")
+	var names: PackedStringArray = []
+	var multi_surface: PackedStringArray = []
+	var shadow_casters: int = 0
+	var instances: int = 0
+	for c: Node in ind.get_children():
+		names.append(String(c.name))
+		var gi := c as GeometryInstance3D
+		var mesh: Mesh = (c as MultiMeshInstance3D).multimesh.mesh if c is MultiMeshInstance3D else (c as MeshInstance3D).mesh
+		if mesh == null or mesh.get_surface_count() != 1:
+			multi_surface.append(String(c.name))
+		if gi.cast_shadow != GeometryInstance3D.SHADOW_CASTING_SETTING_OFF:
+			shadow_casters += 1
+		instances += (c as MultiMeshInstance3D).multimesh.instance_count if c is MultiMeshInstance3D else 1
+	var expected: PackedStringArray = ArenaBuilder.INDUSTRIAL_FAMILIES
+	var same: bool = names.size() == expected.size()
+	for n: String in expected:
+		same = same and names.has(n)
+	# Los contrafuertes pasaron de 36 mallas sueltas a 1 MultiMesh.
+	var buttress := _arena().get_node_or_null("Geometry/Walls/Buttresses") as MultiMeshInstance3D
+	var loose: int = _arena().get_node("Geometry/Walls").find_children("Buttress*", "MeshInstance3D", false, false).size()
+	var ok: bool = same and multi_surface.is_empty() and shadow_casters <= 3 and instances >= 300 \
+		and buttress != null and buttress.multimesh.instance_count == 36 and loose == 0
+	_check("Visual: presupuesto de props industriales", ok,
+		"familias %s, multi-superficie %s, con sombra %d, instancias %d, contrafuertes %s, sueltos %d" % [
+			names, multi_surface, shadow_casters, instances, buttress.multimesh.instance_count if buttress else -1, loose])
+
+## Regla innegociable: la arena solo tiene el sol; balizas y farolas son emisivas.
+func _test_arena_no_new_lights() -> void:
+	var arena := _arena()
+	var lights: Array[Node] = arena.find_children("*", "Light3D", true, false)
+	var omni_spot: int = 0
+	for l: Node in lights:
+		if l is OmniLight3D or l is SpotLight3D:
+			omni_spot += 1
+	var beacon := arena.get_node("Decor/Industrial/Beacons") as MultiMeshInstance3D
+	var mat := beacon.material_override as StandardMaterial3D
+	_check("Visual: sin luces dinámicas nuevas", lights.size() == 1 and lights[0] is DirectionalLight3D and omni_spot == 0
+		and mat != null and mat.emission_enabled, "luces %d (omni/spot %d), balizas emisivas %s" % [lights.size(), omni_spot, mat != null and mat.emission_enabled])
+
+## ACES + glow solo HDR + niebla exponencial (vale en Compatibility/web) y Settings ya
+## no pisa la niebla de altura con 0.018: Bajo la apaga, Alto restaura la de la escena.
+func _test_arena_environment() -> void:
+	var arena := _arena()
+	var env: Environment = (arena.get_node("WorldEnvironment") as WorldEnvironment).environment
+	var sun := arena.get_node("Sun") as DirectionalLight3D
+	var elev: float = -sun.rotation_degrees.x
+	var base: float = float(env.get_meta(&"fog_height_base", -1.0))
+	var prev: int = Settings.quality
+	Settings.set_quality(Settings.Quality.LOW)
+	var low_fog: float = env.fog_height_density
+	Settings.set_quality(Settings.Quality.HIGH)
+	var high_fog: float = env.fog_height_density
+	Settings.set_quality(prev)
+	var far_mat := load("res://art/env/m_asphalt_far.tres") as ShaderMaterial
+	var ok: bool = env.tonemap_mode == Environment.TONE_MAPPER_ACES and env.glow_bloom == 0.0 and env.glow_hdr_threshold >= 1.0 \
+		and env.fog_mode == Environment.FOG_MODE_EXPONENTIAL and elev >= 25.0 and elev <= 35.0 \
+		and base > 0.0 and low_fog == 0.0 and is_equal_approx(high_fog, base) \
+		and far_mat != null and float(far_mat.get_shader_parameter(&"landing_marks")) == 0.0
+	_check("Visual: entorno cinematográfico y niebla por perfil", ok,
+		"ACES %s, bloom %.2f, umbral %.2f, niebla modo %d, sol %.0f°, altura base %.4f bajo %.4f alto %.4f" % [
+			env.tonemap_mode == Environment.TONE_MAPPER_ACES, env.glow_bloom, env.glow_hdr_threshold, env.fog_mode, elev, base, low_fog, high_fog])
+
+## StressBench: la escena carga y el resumen calcula bien FPS medio, 1 % bajo,
+## percentiles y llamadas de dibujo (datos sintéticos: 99 frames de 10 ms + 1 de 50 ms).
+func _test_stressbench_metrics() -> void:
+	var scene := load("res://tools/bench/StressBench.tscn") as PackedScene
+	var ms := PackedFloat32Array()
+	var dc := PackedInt32Array()
+	for i: int in 99:
+		ms.append(10.0)
+		dc.append(100)
+	ms.append(50.0)
+	dc.append(200)
+	var bench_script: GDScript = load("res://tools/bench/StressBench.gd")
+	var r: Dictionary = bench_script.summarize(ms, dc, dc, dc)
+	var ok: bool = scene != null and r.frames == 100 and absf(r.ms_avg - 10.4) < 0.01 and absf(r.fps_avg - 96.15) < 0.1 \
+		and absf(r.fps_1low - 20.0) < 0.01 and absf(r.ms_p99 - 10.0) < 0.01 and r.draw_max == 200 and absf(r.draw_avg - 101.0) < 0.01
+	_check("Visual: StressBench mide FPS, 1 % bajo, percentiles y draw calls", ok, "%s" % [r])
+
+## Regresión: todos los MultiMesh de la arena llevan sus transformaciones en la escena
+## (antes la .tscn generada en headless no tenía buffer y la decoración era invisible).
+func _test_arena_multimesh_data() -> void:
+	var bad: PackedStringArray = []
+	var total: int = 0
+	var degenerate: int = 0
+	for n: Node in _arena().find_children("*", "MultiMeshInstance3D", true, false):
+		var f := n as MultiMeshFill
+		if f == null or f.xforms.size() != f.multimesh.instance_count or f.xforms.is_empty():
+			bad.append(String(n.name))
+			continue
+		total += f.xforms.size()
+		for t: Transform3D in f.xforms:
+			if absf(t.basis.determinant()) < 1e-6:
+				degenerate += 1
+	_check("Visual: MultiMesh de la arena con datos (no colapsados)", bad.is_empty() and degenerate == 0 and total >= 700,
+		"sin datos %s · instancias %d · degeneradas %d" % [bad, total, degenerate])
+
+# =====================================================================
+# Salto visual · Fase B
+# =====================================================================
+func _mm(name: String) -> MultiMesh:
+	return (_arena().find_child(name, true, false) as MultiMeshInstance3D).multimesh
+
+## Cada perfil aplica sombras, SSAO, glow, niebla, partículas, destellos, tope de
+## proyectiles y densidad de props; el modificador web quita MSAA/destellos y aclara.
+func _test_quality_profiles() -> void:
+	var prev_q: int = Settings.quality
+	var prev_auto: bool = Settings.quality_auto
+	var sun := _arena().get_node("Sun") as DirectionalLight3D
+	var env: Environment = (_arena().get_node("WorldEnvironment") as WorldEnvironment).environment
+	var barrels: MultiMesh = _mm("Barrels")
+	var wall: MultiMesh = _mm("WallModules")
+	var bad: PackedStringArray = []
+	for q: int in 3:
+		Settings.set_quality(q)
+		var pr: Dictionary = Settings.PROFILES[q]
+		var want_vis: int = -1 if float(pr.decor) >= 0.999 else int(barrels.instance_count * float(pr.decor))
+		var ok: bool = sun.shadow_enabled == pr.shadows and env.ssao_enabled == pr.ssao and env.glow_enabled == pr.glow \
+			and (env.fog_height_density > 0.0) == pr.height_fog and is_equal_approx(FX.particle_scale, pr.particles) \
+			and FX.lights_enabled == pr.lights and Projectile.max_live_player == pr.proj[0] and Projectile.max_live_enemy == pr.proj[1] \
+			and barrels.visible_instance_count == want_vis and wall.visible_instance_count == -1 \
+			and (get_tree().root.msaa_3d != Viewport.MSAA_DISABLED) == pr.msaa
+		if not ok:
+			bad.append("%s(sombra %s ssao %s glow %s part %.2f luces %s proj %d/%d bidones %d)" % [pr.name, sun.shadow_enabled, env.ssao_enabled,
+				env.glow_enabled, FX.particle_scale, FX.lights_enabled, Projectile.max_live_player, Projectile.max_live_enemy, barrels.visible_instance_count])
+	# Modificador web/móvil sobre Alto.
+	Settings.force_web_profile = true
+	Settings.set_quality(Settings.Quality.HIGH)
+	var web_ok: bool = get_tree().root.msaa_3d == Viewport.MSAA_DISABLED and not FX.lights_enabled \
+		and Projectile.max_live_player == int(140 * 0.75) and barrels.visible_instance_count == int(barrels.instance_count * 0.8) \
+		and String(Settings.profile().name).ends_with("Web")
+	Settings.force_web_profile = false
+	Settings.quality_auto = prev_auto
+	Settings.quality = prev_q as Settings.Quality
+	Settings.apply()
+	_check("Fase B: perfiles Bajo/Medio/Alto + modificador Web aplican todo", bad.is_empty() and web_ok,
+		"fallos %s · web %s" % [bad, web_ok])
+
+## Detección: dedicada → Alto, integrada/web/móvil → Medio, software → Bajo; Auto y
+## la calidad manual se guardan, y un archivo viejo con calidad guardada no pasa a Auto.
+func _test_quality_detect_and_persist() -> void:
+	var cases: Array = [
+		[false, false, false, RenderingDevice.DEVICE_TYPE_DISCRETE_GPU, "NVIDIA GeForce RTX 3050 Laptop GPU", Settings.Quality.HIGH],
+		[false, false, false, RenderingDevice.DEVICE_TYPE_INTEGRATED_GPU, "Intel(R) Iris(R) Xe Graphics", Settings.Quality.MEDIUM],
+		[false, false, false, RenderingDevice.DEVICE_TYPE_OTHER, "AMD Radeon RX 6600M", Settings.Quality.HIGH],
+		[false, false, false, RenderingDevice.DEVICE_TYPE_OTHER, "AMD Radeon(TM) Graphics", Settings.Quality.MEDIUM],
+		[true, true, false, RenderingDevice.DEVICE_TYPE_OTHER, "Adreno (TM) 740", Settings.Quality.MEDIUM],
+		[false, false, true, RenderingDevice.DEVICE_TYPE_INTEGRATED_GPU, "Mali-G78", Settings.Quality.MEDIUM],
+		[false, false, false, RenderingDevice.DEVICE_TYPE_OTHER, "llvmpipe (LLVM 15.0.7, 256 bits)", Settings.Quality.LOW],
+	]
+	var wrong: Array = []
+	for c: Array in cases:
+		var r: Dictionary = Settings.classify(c[0], c[1], c[2], c[3], c[4])
+		if r.quality != c[5]:
+			wrong.append([c[4], r])
+	var real_path: String = Settings.file_path
+	var prev_q: int = Settings.quality
+	var prev_auto: bool = Settings.quality_auto
+	var prev_fps: bool = Settings.show_fps
+	Settings.file_path = "user://settings_test_b.cfg"
+	Settings.quality = Settings.Quality.LOW
+	Settings.quality_auto = false
+	Settings.show_fps = true
+	Settings.save_settings()
+	Settings.quality_auto = true
+	Settings.show_fps = false
+	var manual_ok: bool = Settings.load_settings() and not Settings.quality_auto and Settings.quality == Settings.Quality.LOW and Settings.show_fps
+	# Archivo de una versión anterior: tiene calidad pero no la clave quality_auto.
+	var cf := ConfigFile.new()
+	cf.set_value("graphics", "quality", 2)
+	cf.save(Settings.file_path)
+	Settings.quality_auto = true
+	var legacy_ok: bool = Settings.load_settings() and not Settings.quality_auto and Settings.quality == Settings.Quality.HIGH
+	DirAccess.remove_absolute(ProjectSettings.globalize_path(Settings.file_path))
+	Settings.file_path = real_path
+	Settings.quality = prev_q as Settings.Quality
+	Settings.quality_auto = prev_auto
+	Settings.show_fps = prev_fps
+	Settings.apply()
+	_check("Fase B: detección de perfil por GPU/plataforma y Auto persistente", wrong.is_empty() and manual_ok and legacy_ok,
+		"errores %s · manual %s · archivo antiguo %s" % [wrong, manual_ok, legacy_ok])
+
+## Tope estricto por bando (recicla el más viejo) y reutilización de nodos: 100 disparos
+## con tope 20 dejan ≤ 20 vivos y, tras volver al pool, la segunda ráfaga casi no crea nodos.
+func _test_projectile_pool_cap() -> void:
+	await _reset_gv3()
+	Projectile.clear_all()
+	await _frames(2)
+	var prev_cap: int = Projectile.max_live_player
+	Projectile.max_live_player = 20
+	var created0: int = Projectile.created_total
+	var max_live: int = 0
+	for i: int in 60:
+		Projectile.fire(gv3, gv3.global_position + Vector3(0.0, 12.0, 0.0), Vector3.UP, 40.0, {"lifetime": 3.0})
+		max_live = maxi(max_live, Projectile.live_count(false))
+	var active_nodes: int = FX._root().get_children().filter(func(n: Node) -> bool: return n is Projectile and (n as Projectile)._active).size()
+	var created1: int = Projectile.created_total
+	await _frames(3)   # los reciclados salen del árbol y quedan listos para reutilizar
+	var recycled0: int = Projectile.recycled_total
+	for i: int in 40:
+		Projectile.fire(gv3, gv3.global_position + Vector3(0.0, 12.0, 0.0), Vector3.UP, 40.0, {"lifetime": 3.0})
+	var created2: int = Projectile.created_total
+	# Enemigos: grupo enemy_projectiles limpio al liberar.
+	var e: Node3D = main.get_node_or_null("Enemies/Enemy_Shooter") as Node3D
+	if e == null:
+		e = gv3
+	for i: int in 5:
+		Projectile.fire(e as CollisionObject3D, gv3.global_position + Vector3(0.0, 30.0, 0.0), Vector3.UP, 30.0,
+			{"mask": CollisionLayers.ENEMY_PROJECTILE_MASK, "lifetime": 3.0})
+	var grp: int = get_tree().get_nodes_in_group(&"enemy_projectiles").size()
+	Projectile.clear_all()
+	await _frames(2)
+	var grp_after: int = get_tree().get_nodes_in_group(&"enemy_projectiles").size()
+	Projectile.max_live_player = prev_cap
+	var ok: bool = max_live <= 20 and active_nodes <= 20 and created1 - created0 <= 20 + 1 \
+		and Projectile.recycled_total - recycled0 >= 15 and created2 - created1 <= 5 and grp == 5 and grp_after == 0
+	_check("Fase B: proyectiles con tope por bando y pool (sin new/queue_free por disparo)", ok,
+		"vivos máx %d · nodos activos %d · creados 1.ª ráfaga %d · reutilizados %d · creados 2.ª %d · grupo enemigo %d→%d" % [
+			max_live, active_nodes, created1 - created0, Projectile.recycled_total - recycled0, created2 - created1, grp, grp_after])
+
+## Temperatura → casco: 0→100 en pasos de 0,5 escribe ~50 veces (no 200), parado no
+## escribe, y la sobrecarga (Fusión/Berserker) cambia el uniforme al instante.
+func _test_hull_heat_cache() -> void:
+	await _reset_gv3()
+	var w := _weapons()
+	w.heat = 0.0
+	w.heat_changed.emit(0.0, false)
+	await _frames(5)
+	var mat: ShaderMaterial = gv3._hull_materials[0]
+	var w0: int = gv3.hull_heat_writes
+	for i: int in 201:
+		w.heat_changed.emit(i * 0.5, false)
+	var ramp_writes: int = gv3.hull_heat_writes - w0
+	var heat_top: float = float(mat.get_shader_parameter(&"heat"))
+	w.heat_changed.emit(0.0, false)
+	w.heat = 0.0
+	await _frames(5)
+	var w1: int = gv3.hull_heat_writes
+	await _frames(30)
+	var idle_writes: int = gv3.hull_heat_writes - w1
+	var ms := gv3.get_node("MeleeSystem") as MeleeSystem
+	ms.berserk_time = 5.0
+	await _frames(2)
+	var over_on: float = float(mat.get_shader_parameter(&"overdrive"))
+	ms.berserk_time = 0.0
+	ms.berserk_cooldown = 0.0
+	gv3.move_speed_multiplier = 1.0
+	await _frames(2)
+	var over_off: float = float(mat.get_shader_parameter(&"overdrive"))
+	var resp: float = float(_find_role_mat("joint").get_shader_parameter(&"heat_response")) if _find_role_mat("joint") != null else -1.0
+	w.heat = 0.0
+	_check("Fase B: calor del arma → casco con caché (umbral 2 %) y sobrecarga", ramp_writes >= 40 and ramp_writes <= 55
+		and is_equal_approx(heat_top, 1.0) and idle_writes == 0 and over_on == 1.0 and over_off == 0.0 and resp >= 0.99,
+		"escrituras 0→100: %d · calor final %.2f · en reposo %d · sobrecarga %.0f→%.0f · respuesta rejillas %.2f" % [
+			ramp_writes, heat_top, idle_writes, over_on, over_off, resp])
+
+func _find_role_mat(role: String) -> ShaderMaterial:
+	for m: ShaderMaterial in gv3._hull_materials:
+		if String(m.get_meta("role", "")) == role:
+			return m
+	return null
+
+## Chispas rasantes: aterrizaje duro las dispara y salen del pool de emisores (sin luces).
+func _test_ground_sparks() -> void:
+	await _reset_gv3(Vector3(-80.0, 30.0, 95.0))
+	var c0: int = FX.ground_sparks_count
+	var emitters0: int = FX._emitters.size()
+	var lights0: int = get_tree().root.find_children("*", "OmniLight3D", true, false).size()
+	gv3.velocity = Vector3(0.0, -45.0, 0.0)
+	await _seconds(1.5)
+	var fired: bool = FX.ground_sparks_count > c0
+	FX.ground_sparks(gv3.global_position, Vector3.FORWARD, 1.0)
+	var lights1: int = get_tree().root.find_children("*", "OmniLight3D", true, false).size()
+	_check("Fase B: chispas rasantes al aterrizar fuerte, desde el pool y sin luces", fired and FX._emitters.size() <= FX.MAX_EMITTERS
+		and lights1 <= lights0, "disparadas %s · emisores %d→%d (máx %d) · luces %d→%d" % [fired, emitters0, FX._emitters.size(), FX.MAX_EMITTERS, lights0, lights1])
+

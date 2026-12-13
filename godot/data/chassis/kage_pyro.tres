@@ -8,7 +8,7 @@ script = ExtResource("2_5rf07")
 id = &"kage_pyro"
 display_name = "Kage-Pyro Shinobi-07"
 role = "Ninja ígneo · sigilo y velocidad"
-description = "Ligero y muy ágil. Katana con FUSIÓN ÍGNEA (transformar: más daño y ruptura, sube la Temperatura). Salva de shurikens. Especial: Infierno ninja, asalto que deja un rastro de fuego."
+description = "Ligero y muy ágil. Se transforma en JET SOMBRA supersónico (Q) con picada de shurikens. Katana con FUSIÓN ÍGNEA (C: más daño y ruptura, sube la Temperatura). Especial: Infierno ninja, rastro de fuego."
 style = 5
 height = 7.8
 radius = 1.8
@@ -21,19 +21,29 @@ stats = {
 "boost_energy_cost": 13.0,
 "boost_iframes": 0.24,
 "energy_regen": 38.0,
+"flight_acceleration": 58.0,
+"flight_bank_deg": 52.0,
+"flight_speed": 76.0,
 "ground_acceleration": 82.0,
 "hover_energy_per_sec": 22.0,
 "jump_velocity": 18.5,
 "max_energy": 115.0,
 "max_health": 900.0,
+"primary_rate_jet": 12.0,
 "salvo_cooldown": 4.5,
 "stagger_threshold": 95.0,
 "turn_speed": 13.5,
 "walk_speed": 21.0
 }
 armor = 0.04
+can_transform = true
 model_set = &"kage_pyro"
-vehicle_name = ""
+vehicle = 7
+vehicle_name = "JET SOMBRA"
+vehicle_special = 6
+vehicle_special_name = "Picada de shurikens"
+vehicle_special_energy = 25.0
+vehicle_special_damage = 30.0
 melee = ExtResource("1_rqmn8")
 melee_affinity = 1.3
 gun_affinity = 0.85

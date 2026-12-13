@@ -92,6 +92,8 @@ func _skid_fx(delta: float) -> void:
 	_dust_t = 0.12
 	var heavy: float = clampf(mecha.mass, 1.0, 2.5)
 	FX.dust(mecha.global_position - fwd * 3.5, 0.6 + 0.3 * heavy)
+	if lateral > 11.0 or spinning:   # derrape fuerte: chispas rasantes hacia fuera de la curva
+		FX.ground_sparks(mecha.global_position - fwd * 3.0, h - fwd * h.dot(fwd), clampf(lateral / 20.0, 0.5, 1.2) * heavy * 0.7)
 	if lateral > 14.0 or spinning:
 		mecha.camera_rig.add_trauma(0.03 * heavy)
 

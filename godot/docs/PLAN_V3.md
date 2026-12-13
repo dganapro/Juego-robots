@@ -496,3 +496,150 @@ Rama `etapa-m9-valkyr`, encima de Kage-Pyro. Militar pesado-táctico: masa 58 t,
   - M-9: Q = jeep, C = helicóptero, R = Berserker.
 - **`TestRunner.tscn` (F6)**: debe terminar con «Fallos: 0 de 63». Para correr un solo grupo: `GODOT_TEST_ONLY=tactil|kage|m9`.
 - **Celular**: https://dganapro.github.io/Juego-robots/horda-beta/ (build de esta rama).
+
+## Etapa 4.6 — Hangar estilo Gundam Breaker 4
+Rama `etapa-4.6-hangar-gb4`, encima de `etapa-m9-valkyr`.
+- **`HangarScreen`** (nuevo, lo crea el HUD): a la izquierda la lista de mechas; en el centro el modelo 3D real girando sobre una plataforma; a la derecha la ficha.
+  - El modelo se gira arrastrando y tiene botones ROBOT / vehículo / tercera forma (jeep y HELICÓPTERO del M-9, con rotor desplegado).
+  - La ficha muestra barras de rendimiento, peso y EN con TUS piezas (LoadModel), armas y habilidades.
+- **Al elegir**: pantalla «CARGANDO · NOMBRE» de 0,75 s. El chasis se aplica a mitad de la carga y se conservan las mejoras y las piezas.
+- **Cuándo aparece**:
+  - Al inicio: sin pausa y hay que elegir un mecha.
+  - Con HANGAR entre oleadas: pausa el árbol (temporizador de `WaveDirector`, `MatchStats` y pools congelados), se puede VOLVER sin elegir y se reanuda al salir.
+- **Visor**: `SubViewport` con mundo propio, iluminado solo con ambiente y glow (sin luces). Se crea al abrir y se destruye al cerrar, sin `hide()`. En el perfil móvil va a media resolución (`stretch_shrink = 2`) sin glow; el texto mantiene su tamaño.
+- **Entrada**: toques (convertidos en clics), ratón, teclado y mando (`ui_*`), y las teclas 1–9.
+  - La pausa no se abre encima del hangar.
+  - Las cartas antiguas (`_open_hangar`) quedan solo como selección rápida para las pruebas antiguas y para las mejoras.
+- **Archivos**: `scripts/ui/HangarScreen.gd` (nuevo), `HUD.gd` (`open_hangar_screen`, `is_hangar_screen_open`, `touch_layout_active`), `PauseMenu.gd`, `TouchControls.gd`, `tools/snap_hangar.tscn` (captura).
+- **Pruebas**: 63 → 66 (sin solapes, flujo de inicio y flujo entre oleadas).
+
+## Etapa 4.7 — Planeador kunai (Kage-Pyro) y helicóptero real (M-9)
+Rama `etapa-4.7-kage-planeador`, encima de 4.6.
+
+### Kage-Pyro
+- **Transformación (Q / L3):** pasa a **planeador kunai** (`Vehicle.KUNAI_GLIDER`, forma voladora).
+  - El cuerpo tiene forma de kunai, con punta roja y anilla.
+  - Las dos tiras de la bufanda funcionan como alas largas (pivotes `ScarfWing_*`) que ondulan más rápido cuanto más rápido vuela.
+  - Lleva lanzadores de kunai bajo las alas.
+  - Vuelo: 64 m/s, aceleración 52 y alabeo de 48°.
+- **Picada de shurikens** (R en el planeador): picado hacia la mira (siempre hacia abajo) que suelta abanicos de 3 shurikens al suelo cada 0,12 s y remonta solo al final o cerca del suelo. Cuesta 25 de EN y 15 de Temperatura, y recarga en 6 s.
+- **Fusión ígnea:** pasa a **C** (LB+L3); el botón táctil del tercer modo dice FUSIÓN. Solo se activa en robot.
+
+### M-9 Valkyr
+- **Helicóptero real:** el tercer modo es una forma propia (`HeliForm`), no el robot con hélices. Tiene:
+  - fuselaje y cabina;
+  - alas cortas con miniguns (`HeliMuzzle_L/R`), caja de misiles (`HeliSalvoOrigin`) y artillería (`HeliMuzzle_Cannon`);
+  - rotor principal de 4 palas, cola con rotor y patines con ruedas.
+- **Comportamiento en vuelo:** cabecea al avanzar y se inclina al girar. En helicóptero no hay espadas ni especial; se usan miniguns, artillería y misiles.
+- **Transformación:** las formas se encogen y se cruzan, igual que robot ↔ vehículo.
+- **Menos llamadas de dibujo:** el robot del M-9 pasa de 117 a 82 mallas visibles.
+
+### Pruebas y archivos
+- **Pruebas:** el presupuesto de mallas ahora se mide por forma visible. Antes sumaba todas las formas ocultas.
+- **Archivos:** `ChassisData.gd`, `DataBuilder.gd`, `ChassisBuilder.gd` (`_build_glider`, `_build_heli`), `MechaController.gd` (`heli_form`, transformación genérica, alas), `MechaState.gd`, `VehicleAbility.gd` (`SHURIKEN_DIVE`), `WeaponSystem.gd`, `TouchControls.gd`, `HUD.gd`, `HangarScreen.gd`, `MatchStats.gd`.
+- **Total:** de 66 a 68 pruebas.
+
+### Ajuste 12-12: jet sombra supersónico
+La forma vehículo del Kage-Pyro deja de ser un planeador y pasa a ser un **JET SOMBRA**. Es un diseño original inspirado en los reactores de reconocimiento supersónicos:
+- Fuselaje largo y plano con «chines», morro afilado y ala delta.
+- Dos góndolas de motor con conos de admisión y escapes ámbar.
+- Derivas gemelas inclinadas hacia dentro.
+- Negro mate con filetes rojos.
+- Dos cintas de bufanda que ondean tras las derivas.
+
+Cambios de valores:
+- Vuelo: 64 → 76 m/s; aceleración 52 → 58; alabeo 48° → 52°.
+- 77 mallas en la forma más cargada.
+
+El enum interno sigue siendo `Vehicle.KUNAI_GLIDER`; el nombre visible pasa a «JET SOMBRA». Solo se reconstruye `horda-beta/`.
+
+## Salto visual · Fase A — Entorno, shaders e iluminación
+Rama `etapa-salto-visual-optimizacion`, encima de `etapa-4.6-hangar-gb4` (PR #4 sin fusionar).
+- **Bug grave corregido (existía desde v3)**:
+  - `build_scenes_cli` corre en `--headless`. El servidor de render "dummy" no guarda el buffer de los MultiMesh, así que `Arena.tscn` salía sin transformaciones.
+  - Resultado: en el juego **nunca se dibujaron** el skyline, los escombros, las farolas, los bordillos, los cráteres ni los bordes de cobertura.
+  - Solución: `scripts/core/MultiMeshFill.gd` guarda las transformaciones como `@export` y rellena el MultiMesh en `_ready` (una sola vez; `@tool` para verlo en el editor).
+- **Props industriales a escala humana** (`ArenaBuilder`, nodo `Decor/Industrial`). Son 8 familias, sin colisión; cada familia es 1 malla con 1 superficie, o sea 1 llamada de dibujo.
+  - `WallModules`: pasarela a 16 m con baranda, rodapié, ménsulas, escalera de servicio y 2 tuberías con abrazaderas. Son 32 tramos de 30 m y proyectan sombra.
+  - `IBeams`: vigas en I de 12 m apoyadas en las ruinas y apiladas. Proyectan sombra.
+  - `Barrels`: bidones de 0,9 m, algunos volcados o apilados.
+  - `Bollards`: bolardos con franjas de peligro.
+  - `MiniJersey`: barreras jersey de 0,85 m.
+  - `HazardMarks`: marcos de peligro en el suelo y franja a pie de muro.
+  - `Backdrop`: silos con anillos, tubería y cintas, más torres de celosía, horneados en 1 malla.
+  - `Beacons`: balizas rojas emisivas, sin luces.
+- **Contrafuertes**: pasaron de 36 `MeshInstance3D` a 1 MultiMesh (compensa el coste de las sombras del sol más bajo).
+- **Shaders** (`art/env/`):
+  - `env_common`: `planar_uv` (triplanar barato), `rough_var` (rugosidad procedural), `base_grime` y `top_dust`.
+  - Asfalto: triplanar en caras inclinadas, grietas de ~3 m (antes eran losas de 8 m), 2 marcas de aterrizaje gastadas con quemadura de tobera y rugosidad variable.
+  - Acero: suciedad que sube desde el suelo, polvo en caras superiores y rugosidad variable. **Corrección**: las UV se escalan con la instancia, así las franjas ya no se estiran en cajas MultiMesh escaladas.
+  - Hormigón: polvo en cornisas, suciedad al pie y rugosidad variable.
+  - Skyline: material propio más oscuro (`m_concrete_far`).
+- **Iluminación** (`ArenaBuilder._environment`):
+  - Sol a 30°, más cálido; relleno de cielo frío.
+  - Glow solo HDR (`bloom 0`, umbral 1.25).
+  - SSAO más definido.
+  - Niebla exponencial gris acero (la de profundidad no se aplica en Compatibility/web) y niebla de altura 0.006.
+  - `Settings` ya no fuerza la niebla de altura a 0.018, que lavaba la arena de beige: respeta la de la escena y la apaga en Bajo.
+- **StressBench** (`tools/bench/StressBench.tscn`): horda + piloto automático determinista, 4 s de calentamiento y 20 s de medición. Mide FPS medio, 1 % bajo, ms medio/p95/p99, llamadas de dibujo, primitivas, objetos y memoria. Muestra los resultados en pantalla, en la consola y en `user://bench/stressbench.csv`.
+  - Escritorio: F6, o `-- --bench --quality=low|medium|high`.
+  - Celular: `horda-beta/?bench=1&quality=medium`.
+- **Herramienta de captura** `tools/snap_arena.gd`: 6 vistas, con las llamadas de dibujo y primitivas por vista. Acepta `build` (construir en vivo) y el nombre de una familia a ocultar, para medir su coste.
+- **Llamadas de dibujo por vista** (Compatibility, 1280×720; dependen de la escena, no de la GPU):
+
+  | Vista | Antes (juego real, decoración invisible) | Antes (decoración visible) | Fase A |
+  |---|---|---|---|
+  | Avenida | 195 | 210 | 197 |
+  | Plataformas | 111 | 126 | 116 |
+  | Aterrizaje | 111 | 126 | 115 |
+  | Muro | 45 | 53 | 69 |
+  | Pasarela | 49 | 60 | 63 |
+  | Aérea | 179 | 192 | 160 |
+
+  - Los props nuevos cuestan entre +10 y +12 por vista (medido ocultando la familia).
+  - En "Muro" y "Pasarela" el resto viene de las sombras del sol a 30°.
+  - Triángulos nuevos: unos 42 k.
+  - `index.pck` web: 1,62 → 2,08 MB.
+- **Pruebas**: 66 → 72 (`GODOT_TEST_ONLY=visual`): colisiones y spawns idénticos por huella; MultiMesh con datos; presupuesto de familias (1 superficie, ≤ 3 con sombra); sin luces nuevas; entorno y niebla por perfil; métricas de StressBench.
+- **Pendiente**: FPS y ms reales con StressBench en la HP Pavilion y en el celular. La VM no tiene GPU, así que esas cifras no se miden aquí.
+
+## Salto visual · Fase B — Perfiles, optimización y pulido del mecha
+Misma rama, ya rebasada sobre `etapa-4.7-kage-planeador` (`f484d27`).
+- **Perfiles** (`Settings.PROFILES`). La prueba existente fija que Bajo no tiene sombras.
+
+  | | Bajo | Medio | Alto |
+  |---|---|---|---|
+  | Sombras | no | 2048, 130 m | 4096, 2 cortes, 180 m |
+  | SSAO | no | no | sí |
+  | Glow | no | sí | sí |
+  | Niebla de altura | no | sí | sí |
+  | MSAA | no | no | 2× |
+  | Destellos de luz | no | no | sí |
+  | Partículas | 45 % | 75 % | 100 % |
+  | Props menores | 45 % | 75 % | 100 % |
+  | Tope de proyectiles (jugador/enemigos) | 80/50 | 110/70 | 140/90 |
+
+  - **Web/móvil**: modificador sobre el perfil elegido. Sin MSAA ni destellos, partículas ×0,8, props ×0,8 y topes ×0,75.
+- **Auto** (por defecto). `Settings.classify()` decide el perfil:
+  - GPU dedicada → Alto.
+  - GPU integrada, web o móvil → Medio.
+  - Render por software → Bajo.
+  - En Compatibility se decide por el nombre del adaptador.
+  - Se guarda `quality_auto`. Un archivo antiguo con calidad guardada respeta la elegida.
+- **Densidad**: bidones, bolardos, jersey pequeñas, vigas y escombros se aclaran con `visible_instance_count`, sin recrear nada ni tocar colisiones. `ArenaBuilder` mezcla su orden para que el corte sea parejo; los bidones apilados van al final, así nunca queda uno flotando.
+- **Pausa → Gráficos**: Calidad «Auto (perfil · motivo)», Baja, Media o Alta. Casilla «Mostrar FPS, ms y llamadas de dibujo», que pone un contador en la esquina y se ve también en pausa.
+- **`Projectile`**:
+  - Pool de nodos (antes, `new()` + `MeshInstance3D.new()` + `queue_free()` por disparo).
+  - Tope estricto por bando: en el tope, el más viejo se reutiliza en el acto.
+  - Los reciclados salen del árbol al final del frame.
+  - `MeleeSystem` devuelve al pool los proyectiles que borra.
+  - La firma de `fire()` no cambia.
+- **Casco** (`mecha_hull.gdshader`):
+  - Uniforms `heat`, `overdrive` y `heat_response` por rol: rejillas 1,0, placas oscuras 0,7, secundario 0,35, blindaje 0,2.
+  - Juntas y biseles al rojo desde ~35 % de Temperatura.
+  - En Berserker o Fusión, las costuras se tiñen de rojo fundido y laten más rápido.
+- **`MechaController`**:
+  - `heat_changed` está conectado y solo escribe si cambia ≥ 2 % o cambia la sobrecarga: de 0 a 100 son ~47 escrituras en vez de una por frame.
+  - `residue` y `ground_ref` también se escriben solo con cambios.
+- **`FX.ground_sparks`**: chispas rasantes desde el pool de emisores, sin luces. Salen al aterrizar fuerte, al derrapar con un vehículo y en Quick Boost en el suelo.
+- **Pruebas**: 74 → 79 (`GODOT_TEST_ONLY=perfiles`): perfiles + Web, detección y persistencia, pool y tope de proyectiles, caché de calor y sobrecarga, chispas.

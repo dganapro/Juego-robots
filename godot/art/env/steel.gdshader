@@ -10,6 +10,9 @@ uniform float rib_frequency = 2.2;
 uniform float rib_strength : hint_range(0.0, 1.0) = 0.35;
 uniform float rust : hint_range(0.0, 1.0) = 0.35;
 uniform float hazard : hint_range(0.0, 1.0) = 0.0;
+uniform vec3 grime_color : source_color = vec3(0.12, 0.1, 0.085);
+uniform float grime : hint_range(0.0, 1.0) = 0.55;
+uniform float grime_height = 2.2;
 
 varying vec3 wpos;
 varying vec3 lpos;
@@ -17,7 +20,9 @@ varying vec3 lnorm;
 
 void vertex() {
 	wpos = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
-	lpos = VERTEX;
+	// Escala del objeto/instancia (MultiMesh escalado): el patrón mantiene su tamaño
+	// real en metros en vez de estirarse con la caja unitaria.
+	lpos = VERTEX * vec3(length(MODEL_MATRIX[0].xyz), length(MODEL_MATRIX[1].xyz), length(MODEL_MATRIX[2].xyz));
 	lnorm = NORMAL;
 }
 
@@ -47,7 +52,12 @@ void fragment() {
 	float contact = (1.0 - smoothstep(0.0, 1.8, wpos.y)) * step(an.y, 0.6);
 	col *= 1.0 - contact * 0.4;
 	col *= 1.0 + edge * 0.1;
+	// Suciedad que sube desde el suelo (con escurrimientos) y polvo en caras superiores.
+	float gn = fbm(vec3(uv.x * 0.8, wpos.y * 0.5, 5.0));
+	float dirt = base_grime(wpos.y, grime_height, lnorm, gn) * grime;
+	float dust = top_dust(normalize(lnorm), fbm(wpos * 0.7 + vec3(11.0))) * grime * (1.0 - hazard * 0.5);
+	col = mix(col, grime_color, clamp(dirt * 0.75 + dust * 0.45, 0.0, 0.9));
 	ALBEDO = col;
-	METALLIC = clamp(mix(0.15, 0.9, scratch + edge * 0.4 * (1.0 - r)), 0.0, 1.0);
-	ROUGHNESS = clamp(mix(0.55, 0.85, r) - scratch * 0.3, 0.1, 1.0);
+	METALLIC = clamp(mix(0.15, 0.9, scratch + edge * 0.4 * (1.0 - r)) * (1.0 - dirt * 0.6), 0.0, 1.0);
+	ROUGHNESS = clamp(mix(0.55, 0.85, r) - scratch * 0.3 + rough_var(wpos) + (dirt + dust) * 0.2, 0.1, 1.0);
 }

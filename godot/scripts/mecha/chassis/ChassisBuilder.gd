@@ -103,6 +103,15 @@ func _build(data: ChassisData) -> Node3D:
 				_build_meteor(jet)
 			ChassisData.Vehicle.JEEP:
 				_build_jeep(jet)
+			ChassisData.Vehicle.KUNAI_GLIDER:
+				_build_glider(jet)
+	# M-9: el tercer modo es un HELICÓPTERO de verdad (forma propia, no el robot con hélices).
+	if data.guardian_mode and data.style == ChassisData.Style.M9:
+		var heli := Node3D.new()
+		heli.name = "HeliForm"
+		heli.visible = false
+		visual.add_child(heli)
+		_build_heli(heli)
 	var anchors := _group(visual, "Anchors")
 	_marker(anchors, "CameraTarget", Vector3(0.0, data.height * 0.78, 0.0))
 	_marker(anchors, "LockOnCenter", Vector3(0.0, data.height * 0.56, 0.0))
@@ -524,14 +533,12 @@ func _build_m9(rig: Node3D) -> void:
 	# Pecho angular: placas reactivas en X y bandas de aviso
 	for cs: float in [-1.0, 1.0]:
 		_box(k.spine, "ReactivePlate", Vector3(1.1, 0.75, 0.18), Vector3(0.75 * cs, 1.45, -1.05), "secondary")
-		_box(k.spine, "XBrace", Vector3(1.1, 0.1, 0.06), Vector3(0.75 * cs, 1.45, -1.16), "dark", Vector3(0.0, 0.0, 34.0 * cs))
 	_box(k.spine, "Hazard", Vector3(0.5, 0.5, 0.1), Vector3(0.9, 0.95, -1.06), "accent", Vector3(0.0, 0.0, 45.0))
 	_box(k.spine, "Collar", Vector3(2.4, 0.4, 1.6), Vector3(0.0, 2.3, 0.05), "dark")
 	_box(k.pelvis, "Codpiece", Vector3(0.9, 0.8, 0.5), Vector3(0.0, -0.25, -0.9), "secondary")
 	# Cabeza: casco con visera, antenas y sensor
 	_box(k.neck, "HelmetBrim", Vector3(1.1, 0.14, 1.2), Vector3(0.0, 0.85, -0.1), "primary")
 	_box(k.neck, "Antenna_L", Vector3(0.06, 0.9, 0.06), Vector3(-0.4, 1.2, 0.2), "dark")
-	_box(k.neck, "Antenna_R", Vector3(0.06, 0.7, 0.06), Vector3(0.4, 1.1, 0.25), "dark")
 	_box(k.neck, "Sensor", Vector3(0.22, 0.22, 0.1), Vector3(0.0, 0.95, -0.5), "glow")
 	# Escapes térmicos del Berserker (ocultos en reposo; los muestra el MeleeSystem)
 	var vents: Array = [[k.spine, Vector3(-0.7, 2.0, -0.6)], [k.spine, Vector3(0.7, 2.0, -0.6)],
@@ -544,7 +551,6 @@ func _build_m9(rig: Node3D) -> void:
 		var side: float = -1.0 if s == "L" else 1.0
 		var sh: Node3D = k["shoulder_" + s]
 		_box(sh, "ShoulderArmor", Vector3(1.4, 1.1, 1.6), Vector3(0.35 * side, 0.25, 0.0), "primary")
-		_box(sh, "ShoulderStripe", Vector3(1.42, 0.16, 1.62), Vector3(0.35 * side, -0.15, 0.0), "accent")
 		var vb2 := _box(sh, "BerserkVent_S" + s, Vector3(0.14, 0.4, 0.7), Vector3(1.08 * side, 0.3, 0.2), "glow")
 		vb2.visible = false
 		_marker(sh, "VentFX_S" + s, Vector3(1.2 * side, 0.3, 0.2))
@@ -562,29 +568,17 @@ func _build_m9(rig: Node3D) -> void:
 		sh.add_child(tag)
 		# Ruedas todoterreno: pantorrillas y cintura (se ven en robot y en jeep)
 		_cyl(k["knee_" + s], "LegWheel", 0.62, 0.5, Vector3(0.82 * side, -0.9, 0.35), "tire", Vector3(0.0, 0.0, 90.0))
-		_cyl(k["knee_" + s], "LegHub", 0.3, 0.56, Vector3(0.82 * side, -0.9, 0.35), "accent", Vector3(0.0, 0.0, 90.0))
 		_cyl(k.pelvis, "HipWheel_" + s, 0.55, 0.45, Vector3(1.55 * side, -0.1, 0.2), "tire", Vector3(0.0, 0.0, 90.0))
 		_box(k["knee_" + s], "Shock", Vector3(0.18, 1.0, 0.18), Vector3(0.6 * side, -0.4, 0.55), "joint")
-		_box(k["ankle_" + s], "Toe", Vector3(1.3, 0.3, 0.55), Vector3(0.0, -0.25, -1.45), "dark")
 		_box(k["hip_" + s], "ThighPlate", Vector3(1.2, 0.9, 0.3), Vector3(0.0, -0.7, -0.68), "secondary")
 	# Espalda: turbina, rotor plegado (alas) y rotor de cola
 	_cyl(k.pack, "Turbine", 0.55, 1.4, Vector3(0.0, 0.5, 0.75), "joint", Vector3(90.0, 0.0, 0.0))
-	_cyl(k.pack, "TurbineIntake", 0.45, 0.2, Vector3(0.0, 0.5, 1.48), "dark", Vector3(90.0, 0.0, 0.0))
 	_cyl(k.pack, "RotorMast", 0.16, 1.1, Vector3(0.0, 1.4, 0.3), "dark")
 	var folded := _pivot(k.pack, "RotorFolded", Vector3(0.0, 1.9, 0.3))
-	for i: int in 4:
-		var ang: float = -30.0 + i * 20.0
-		_box(folded, "FoldedBlade_%d" % i, Vector3(0.32, 0.08, 5.2), Vector3(0.35 + i * 0.25, -1.6 - i * 0.1, 1.4), "dark", Vector3(62.0 + i * 4.0, ang, 0.0))
-	var rotor := _pivot(k.pack, "HeliRotor", Vector3(0.0, 2.0, 0.3))
-	rotor.visible = false
-	_cyl(rotor, "RotorHub", 0.35, 0.3, Vector3.ZERO, "dark")
-	for i: int in 4:
-		var blade := _box(rotor, "RotorBlade_%d" % i, Vector3(0.45, 0.08, 4.4), Vector3.ZERO, "dark")
-		blade.position = Vector3(sin(TAU * i / 4.0), 0.0, cos(TAU * i / 4.0)) * 2.3
-		blade.rotation = Vector3(0.0, TAU * i / 4.0, 0.0)
-	var tail := _pivot(k.pack, "TailRotor", Vector3(0.0, 0.3, 1.7))
 	for i: int in 2:
-		_box(tail, "TailBlade_%d" % i, Vector3(0.08, 1.4, 0.2), Vector3.ZERO, "dark", Vector3(0.0, 0.0, 90.0 * i))
+		var ang: float = -20.0 + i * 40.0
+		_box(folded, "FoldedBlade_%d" % i, Vector3(0.32, 0.08, 5.2), Vector3(0.35 + i * 0.25, -1.6 - i * 0.1, 1.4), "dark", Vector3(62.0 + i * 4.0, ang, 0.0))
+	_box(k.pack, "TailStub", Vector3(0.4, 0.4, 0.8), Vector3(0.0, 0.3, 1.6), "dark")
 	for s2: String in ["L", "R"]:
 		var sd: float = -1.0 if s2 == "L" else 1.0
 		_cyl(k.pack, "Thruster_" + s2, 0.32, 0.6, Vector3(0.75 * sd, -0.6, 0.6), "joint", Vector3(90.0, 0.0, 0.0))
@@ -592,17 +586,13 @@ func _build_m9(rig: Node3D) -> void:
 	# Hombro izquierdo: caja de misiles con 8 bocas
 	var pod := _pivot(k.shoulder_L, "MissilePod", Vector3(-0.35, 1.35, 0.1))
 	_box(pod, "PodBox", Vector3(1.3, 1.1, 1.5), Vector3.ZERO, "primary")
-	for r: int in 2:
-		for c: int in 2:
-			_cyl(pod, "Tube_%d%d" % [r, c], 0.2, 0.12, Vector3(-0.3 + c * 0.6, 0.22 - r * 0.45, -0.76), "dark", Vector3(90.0, 0.0, 0.0))
+	_box(pod, "TubeFace", Vector3(1.0, 0.8, 0.1), Vector3(0.0, 0.0, -0.78), "dark")
 	_marker(pod, "SalvoOrigin", Vector3(0.0, 0.3, -0.2))
 	# Hombro derecho: artillería articulada con amortiguadores (la patada mueve este soporte)
 	var art := _pivot(k.spine, "ArtilleryMount", Vector3(1.45, 2.65, 0.25))
 	_box(art, "ArtilleryCradle", Vector3(0.9, 0.7, 1.4), Vector3.ZERO, "dark")
 	_cyl(art, "Cannon", 0.28, 4.6, Vector3(0.0, 0.1, -2.6), "dark", Vector3(90.0, 0.0, 0.0))
 	_cyl(art, "MuzzleBrake", 0.38, 0.5, Vector3(0.0, 0.1, -4.9), "joint", Vector3(90.0, 0.0, 0.0))
-	for sd2: float in [-1.0, 1.0]:
-		_cyl(art, "Damper", 0.1, 1.4, Vector3(0.36 * sd2, -0.15, -0.9), "accent", Vector3(90.0, 0.0, 0.0))
 	_marker(art, "Muzzle_Secondary", Vector3(0.0, 0.1, -5.2))
 	# Miniguns en ambos antebrazos con cinta de munición (Muzzle_Primary / Muzzle_PrimaryB)
 	for s3: String in ["R", "L"]:
@@ -610,12 +600,120 @@ func _build_m9(rig: Node3D) -> void:
 		var mount: Node3D = k["mount_" + s3]
 		_box(mount, "Rifle", Vector3(0.7, 0.5, 0.7), Vector3(0.0, -0.35, -0.1), "dark")
 		var spin := _pivot(mount, "MinigunBarrels_" + s3, Vector3(0.0, -1.2, -0.1))
-		for b: int in 6:
-			var a: float = TAU * b / 6.0
+		for b: int in 3:
+			var a: float = TAU * b / 3.0
 			_cyl(spin, "Barrel_%d" % b, 0.06, 1.8, Vector3(cos(a) * 0.17, 0.0, sin(a) * 0.17), "joint")
 		_cyl(spin, "BarrelRing", 0.26, 0.12, Vector3(0.0, -0.75, 0.0), "dark")
 		_box(mount, "AmmoBelt", Vector3(0.18, 0.9, 0.5), Vector3(0.45 * sd3, -0.2, 0.35), "accent", Vector3(20.0, 0.0, 0.0))
 		_marker(mount, "Muzzle_Primary" if s3 == "R" else "Muzzle_PrimaryB", Vector3(0.0, -2.2, -0.1))
+
+## Kage-Pyro · Jet sombra (diseño original inspirado en los reactores de
+## reconocimiento supersónicos): fuselaje largo y plano con «chines» que se
+## funden en un ala delta, morro afilado, dos góndolas de motor a media ala con
+## conos de admisión y escapes ámbar, derivas gemelas inclinadas hacia dentro,
+## negro mate con filetes rojos. Dos cintas de bufanda (pivotes "ScarfWing_*")
+## ondean detrás de las derivas. Sin luces.
+func _build_glider(jet: Node3D) -> void:
+	var f := _pivot(jet, "Airframe", Vector3(0.0, 3.0, 0.0))
+	# Fuselaje, morro y cabina
+	_box(f, "Fuselage", Vector3(1.3, 0.6, 9.6), Vector3(0.0, 0.0, -0.6), "dark")
+	_box(f, "Nose", Vector3(0.85, 0.42, 4.2), Vector3(0.0, -0.04, -7.4), "dark", Vector3(3.0, 0.0, 0.0))
+	_box(f, "NoseTip", Vector3(0.36, 0.26, 2.0), Vector3(0.0, -0.12, -10.2), "accent", Vector3(4.0, 45.0, 0.0))
+	_box(f, "Canopy", Vector3(0.6, 0.32, 1.6), Vector3(0.0, 0.42, -5.4), "glass", Vector3(-6.0, 0.0, 0.0))
+	_box(f, "SpineLine", Vector3(0.12, 0.62, 7.5), Vector3(0.0, 0.03, -2.0), "accent")
+	for side: int in [-1, 1]:
+		var s: String = "L" if side < 0 else "R"
+		# «Chines»: aletas finas a lo largo del morro que se abren hacia el ala
+		_box(f, "Chine_" + s, Vector3(1.0, 0.07, 6.6), Vector3(0.9 * side, -0.05, -4.6), "dark", Vector3(0.0, -5.0 * side, 0.0))
+		_box(f, "ChineEdge_" + s, Vector3(0.1, 0.09, 6.4), Vector3(1.38 * side, -0.05, -4.4), "accent", Vector3(0.0, -5.0 * side, 0.0))
+		# Ala delta: tramo interior ancho + tramo exterior barrido
+		_box(f, "WingInner_" + s, Vector3(3.6, 0.12, 5.4), Vector3(2.3 * side, -0.08, 2.0), "dark")
+		_box(f, "WingOuter_" + s, Vector3(2.6, 0.1, 3.0), Vector3(4.9 * side, -0.1, 3.0), "dark", Vector3(0.0, -24.0 * side, 0.0))
+		_box(f, "WingEdge_" + s, Vector3(3.8, 0.12, 0.12), Vector3(4.2 * side, -0.08, 0.3), "accent", Vector3(0.0, -36.0 * side, 0.0))
+		# Góndola de motor con cono de admisión y escape incandescente
+		_cyl(f, "Nacelle_" + s, 0.72, 7.4, Vector3(2.6 * side, 0.0, 1.4), "joint", Vector3(90.0, 0.0, 0.0))
+		# Cono de admisión escalonado (base oscura y punta roja)
+		_cyl(f, "Spike_" + s, 0.42, 0.9, Vector3(2.6 * side, 0.0, -2.6), "dark", Vector3(90.0, 0.0, 0.0))
+		_cyl(f, "SpikeTip_" + s, 0.18, 1.0, Vector3(2.6 * side, 0.0, -3.5), "accent", Vector3(90.0, 0.0, 0.0))
+		_cyl(f, "Exhaust_" + s, 0.58, 0.25, Vector3(2.6 * side, 0.0, 5.15), "glow", Vector3(90.0, 0.0, 0.0))
+		_marker(f, "JetThrusterFX_" + s, Vector3(2.6 * side, 0.0, 5.4))
+		# Derivas gemelas inclinadas hacia dentro sobre las góndolas
+		_box(f, "Tail_" + s, Vector3(0.12, 2.1, 1.9), Vector3(2.45 * side, 1.25, 3.9), "dark", Vector3(-18.0, 0.0, 15.0 * side))
+		# Cinta de bufanda que ondea tras la deriva
+		var w := _pivot(f, "ScarfWing_" + s, Vector3(2.2 * side, 2.1, 4.6))
+		_box(w, "ScarfWingA", Vector3(0.32, 0.05, 3.4), Vector3(0.0, 0.0, 1.7), "accent")
+		_box(w, "ScarfWingTip", Vector3(0.34, 0.06, 0.5), Vector3(0.0, 0.0, 3.5), "glow")
+		# Lanzadores de kunai bajo el fuselaje
+		var mount := _marker(f, "JetWeaponMount_" + s, Vector3(1.0 * side, -0.45, -2.2))
+		_box(mount, "JetGun", Vector3(0.2, 0.2, 1.4), Vector3(0.0, 0.0, -0.4), "dark")
+		_marker(mount, "JetMuzzle_" + s, Vector3(0.0, 0.0, -1.2))
+
+## M-9 · Helicóptero de asalto: fuselaje angular verde oliva, cabina, alas
+## cortas con miniguns (HeliMuzzle_L/R), caja de misiles en el ala izquierda
+## (HeliSalvoOrigin), artillería en el ala derecha (HeliMuzzle_Cannon), rotor
+## principal de 4 palas (HeliRotor), cola con rotor (TailRotor) y patines con ruedas.
+func _build_heli(heli: Node3D) -> void:
+	var b := _pivot(heli, "HeliBody", Vector3(0.0, 3.4, 0.0))
+	_box(b, "Fuselage", Vector3(2.8, 2.3, 5.6), Vector3(0.0, 0.0, 0.2), "primary")
+	_box(b, "Cockpit", Vector3(2.2, 1.5, 2.4), Vector3(0.0, 0.25, -3.4), "glass", Vector3(14.0, 0.0, 0.0))
+	_box(b, "Nose", Vector3(1.8, 1.2, 1.4), Vector3(0.0, -0.4, -4.6), "primary", Vector3(18.0, 0.0, 0.0))
+	_box(b, "Sensor", Vector3(0.5, 0.5, 0.5), Vector3(0.0, -1.0, -4.9), "glow")
+	_box(b, "EngineHump", Vector3(2.0, 0.9, 3.4), Vector3(0.0, 1.5, 0.6), "secondary")
+	_box(b, "Hazard", Vector3(2.85, 0.3, 0.5), Vector3(0.0, 0.6, -1.6), "accent")
+	for sd: float in [-1.0, 1.0]:
+		_cyl(b, "Intake", 0.45, 0.9, Vector3(1.05 * sd, 1.5, -0.6), "dark", Vector3(90.0, 0.0, 0.0))
+		_box(b, "Plate", Vector3(0.15, 1.4, 2.4), Vector3(1.45 * sd, 0.0, 0.4), "secondary")
+	# Alas cortas con armas
+	_box(b, "StubWings", Vector3(7.2, 0.25, 1.6), Vector3(0.0, -0.4, 0.6), "primary")
+	for sd2: float in [-1.0, 1.0]:
+		var sn: String = "L" if sd2 < 0.0 else "R"
+		var gm := _pivot(b, "HeliGun_" + sn, Vector3(3.2 * sd2, -0.95, 0.3))
+		for i: int in 4:
+			var a: float = TAU * i / 4.0
+			_cyl(gm, "HeliBarrel_%d" % i, 0.07, 2.0, Vector3(cos(a) * 0.14, sin(a) * 0.14, -1.0), "joint", Vector3(90.0, 0.0, 0.0))
+		_box(gm, "HeliGunBody", Vector3(0.5, 0.5, 0.9), Vector3(0.0, 0.0, 0.2), "dark")
+		_marker(gm, "HeliMuzzle_" + sn, Vector3(0.0, 0.0, -2.1))
+	var pod := _pivot(b, "HeliPod", Vector3(-2.2, -0.2, 0.5))
+	_box(pod, "HeliPodBox", Vector3(1.0, 0.9, 1.5), Vector3.ZERO, "primary")
+	for r: int in 2:
+		for c: int in 2:
+			_cyl(pod, "HeliTube_%d%d" % [r, c], 0.17, 0.1, Vector3(-0.22 + c * 0.44, 0.2 - r * 0.4, -0.78), "dark", Vector3(90.0, 0.0, 0.0))
+	_marker(pod, "HeliSalvoOrigin", Vector3(0.0, 0.3, -0.4))
+	var art := _pivot(b, "HeliArtillery", Vector3(2.2, -0.15, 0.4))
+	_box(art, "HeliArtCradle", Vector3(0.8, 0.7, 1.2), Vector3.ZERO, "dark")
+	_cyl(art, "HeliCannon", 0.24, 3.6, Vector3(0.0, 0.0, -2.2), "dark", Vector3(90.0, 0.0, 0.0))
+	_marker(art, "HeliMuzzle_Cannon", Vector3(0.0, 0.0, -4.1))
+	# Cola y rotor de cola
+	_box(b, "TailBoom", Vector3(0.9, 0.9, 6.2), Vector3(0.0, 0.7, 5.8), "primary")
+	_box(b, "TailFin", Vector3(0.18, 2.2, 1.4), Vector3(0.0, 1.8, 8.6), "primary", Vector3(-15.0, 0.0, 0.0))
+	_box(b, "TailStab", Vector3(2.6, 0.15, 0.9), Vector3(0.0, 0.9, 8.2), "secondary")
+	var tail := _pivot(b, "TailRotor", Vector3(0.35, 1.9, 8.8))
+	for i: int in 2:
+		_box(tail, "TailBlade_%d" % i, Vector3(0.08, 2.2, 0.28), Vector3.ZERO, "dark", Vector3(90.0 * i, 0.0, 0.0))
+	var mark := Label3D.new()
+	mark.name = "HeliMark"
+	mark.text = "M-9"
+	mark.font_size = 64
+	mark.pixel_size = 0.008
+	mark.shaded = false
+	mark.modulate = Color(0.9, 0.9, 0.82)
+	mark.position = Vector3(-0.12, 1.8, 8.6)
+	mark.rotation_degrees = Vector3(0.0, -90.0, 0.0)
+	b.add_child(mark)
+	# Rotor principal
+	_cyl(b, "Mast", 0.22, 1.0, Vector3(0.0, 2.3, 0.4), "dark")
+	var rotor := _pivot(b, "HeliRotor", Vector3(0.0, 2.85, 0.4))
+	_cyl(rotor, "RotorHub", 0.45, 0.35, Vector3.ZERO, "dark")
+	for i: int in 4:
+		var bl := _box(rotor, "RotorBlade_%d" % i, Vector3(0.55, 0.08, 5.6), Vector3.ZERO, "dark")
+		bl.position = Vector3(sin(TAU * i / 4.0), 0.0, cos(TAU * i / 4.0)) * 3.0
+		bl.rotation = Vector3(0.0, TAU * i / 4.0, 0.0)
+	# Patines con ruedas
+	for sd3: float in [-1.0, 1.0]:
+		_box(b, "Skid", Vector3(0.22, 0.22, 5.2), Vector3(1.3 * sd3, -2.25, 0.0), "dark")
+		_box(b, "SkidStrutF", Vector3(0.16, 1.1, 0.16), Vector3(1.2 * sd3, -1.7, -1.4), "joint")
+		_box(b, "SkidStrutB", Vector3(0.16, 1.1, 0.16), Vector3(1.2 * sd3, -1.7, 1.4), "joint")
+		_cyl(b, "SkidWheel", 0.42, 0.3, Vector3(1.55 * sd3, -2.25, 1.9), "tire", Vector3(0.0, 0.0, 90.0))
 
 ## M-9 · Jeep de guerra: chasis bajo con 4 ruedas todoterreno de suspensión
 ## reforzada, capó angular, barra antivuelco con miniguns gemelas y rotor plegado.
@@ -855,6 +953,8 @@ func _make_materials() -> void:
 		# Costuras de energía en las placas oscuras/secundarias (acento Mobile Suit).
 		m.set_shader_parameter(&"energy_amount", {"dark": 0.8, "secondary": 0.45}.get(role, 0.0))
 		m.set_shader_parameter(&"rim_amount", 0.12 if role == "joint" else 0.28)
+		# Respuesta al calor por rol: rejillas/articulaciones (joint) > placas oscuras > blindaje pintado.
+		m.set_shader_parameter(&"heat_response", {"joint": 1.0, "dark": 0.7, "secondary": 0.35}.get(role, 0.2))
 		_m[role] = m
 	var glow := StandardMaterial3D.new()
 	glow.albedo_color = _data.color_glow.darkened(0.6)
