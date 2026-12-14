@@ -701,3 +701,14 @@ Rama `etapa-controles-movil-moba`. Nuevo preset **MOBA**, que es el preset por d
 5. Calienta el arma por encima del 75 % y toca la barra de Temperatura: purga.
 6. Toca un zombi en pantalla para fijarlo y usa BLANCO para cambiar.
 7. Prueba **Pausa → Táctil → Escala de los controles** (0,7 a 1,4) y la opacidad.
+
+### Ajuste: dash, correr y golpe pesado (rama `etapa-controles-dash-sprint`)
+| Control | Antes | Ahora |
+|---|---|---|
+| BOOST táctil | Toque = dash · mantener = subir | Toque simple: nada · **dos toques = dash** · **mantener = correr** (robot y vehículo de tierra) · en vuelo, mantener = subir · arrastrar = dash dirigido |
+| Shift / B (mando) | Toque = dash | **Mantener = correr** · **dos toques (< 0,3 s) = dash** |
+| ATAQUE cerca (< 6 m) | Mantener = ráfaga | Toque = combo de espada · **mantener = golpe pesado cargado** (lejos, mantener sigue siendo ráfaga) |
+| Botón vertical (MOBA) | BAJAR solo en vuelo | **SALTO** en tierra · BAJAR en vuelo |
+- Transformación sin cambios: un toque cicla; mantener abre el selector radial (mechas con dos transformaciones: GV-3 y M-9).
+- `quick_boost` queda sin tecla propia (lo pulsa `MechaInput` al detectar el doble toque); `sprint` = Shift / B. `sprint_factor()` vale en robot y vehículo de tierra.
+- Pruebas: 85 → 87 (`_test_sprint_dash_keys`, `_test_moba_jump_button`). Dos pruebas MOBA de la etapa anterior se ajustaron al nuevo comportamiento pedido (BOOST y ATAQUE mantenido).

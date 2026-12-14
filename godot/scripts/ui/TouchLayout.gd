@@ -42,7 +42,7 @@ const PRO: Dictionary = {
 const MOBA: Dictionary = {
 	&"fire": [200, 210, 120, "b"], &"melee": [105, 375, 46, "b"],
 	&"cannon": [446, 167, 62, "b"], &"salvo": [405, 353, 62, "b"], &"boost": [243, 456, 62, "b"],
-	&"special": [388, 563, 70, "b"], &"lock": [130, 560, 46, "b"], &"descend": [520, 400, 50, "b"],
+	&"special": [388, 563, 70, "b"], &"lock": [130, 560, 46, "b"], &"vertical": [520, 400, 50, "b"],
 	&"transform": [150, 460, 58, "b", "l"], &"hangar": [-120, 100, 44, "t", "c"],
 }
 ## Ids del abanico de habilidades (arrastrar para apuntar) en MOBA.
