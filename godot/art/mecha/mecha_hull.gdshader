@@ -33,9 +33,22 @@ uniform float overdrive : hint_range(0.0, 1.0) = 0.0;
 uniform float heat_response : hint_range(0.0, 1.0) = 0.3;
 uniform vec3 heat_color : source_color = vec3(1.0, 0.36, 0.08);
 
+// Etapa Modelos M1: material de casco ÚNICO para piezas fusionadas por pivote
+// (MeshMerge). CUSTOM0 = posición local de la pieza + rol, CUSTOM1 = normal local.
+// Tabla por rol (0 primary, 1 secondary, 2 dark, 3 accent, 4 joint):
+//   role_colors · role_params = (metálico, rugosidad, mult. de desgaste, energía)
+//   role_params2 = (rim, respuesta al calor)
+uniform bool use_role_table = false;
+uniform vec4 role_colors[5] : source_color;
+uniform vec4 role_params[5];
+uniform vec4 role_params2[5];
+
 varying vec3 wpos;
 varying vec3 lpos;
 varying vec3 lnorm;
+varying vec3 v_col;
+varying vec4 v_par;
+varying vec2 v_par2;
 
 float hash(vec3 p) {
 	p = fract(p * 0.3183099 + 0.1);
@@ -55,8 +68,20 @@ float vnoise(vec3 x) {
 
 void vertex() {
 	wpos = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
-	lpos = VERTEX;
-	lnorm = NORMAL;
+	if (use_role_table) {
+		lpos = CUSTOM0.xyz;
+		lnorm = CUSTOM1.xyz;
+		int r = clamp(int(CUSTOM0.w + 0.5), 0, 4);
+		v_col = role_colors[r].rgb;
+		v_par = role_params[r];
+		v_par2 = role_params2[r].xy;
+	} else {
+		lpos = VERTEX;
+		lnorm = NORMAL;
+		v_col = base_color;
+		v_par = vec4(metallic_value, roughness_value, 1.0, energy_amount);
+		v_par2 = vec2(rim_amount, heat_response);
+	}
 }
 
 void fragment() {
@@ -73,14 +98,14 @@ void fragment() {
 	vec3 cell_id = floor(vec3(pp + 0.5, dot(an, vec3(1.0, 2.0, 3.0))));
 	float panel_r = hash(cell_id + vec3(5.0));
 	// Costuras de energía: solo algunas juntas, con pulso lento.
-	float energy_seam = seam * step(0.86, hash(cell_id + vec3(17.0))) * energy_amount;
+	float energy_seam = seam * step(0.86, hash(cell_id + vec3(17.0))) * v_par.w;
 
 	// Desgaste de bordes: los biseles de BevelMesh vienen pintados en COLOR (rojo).
 	// Mallas sin color (cilindros) llegan como blanco → 0 desgaste.
 	float edge = COLOR.r * (1.0 - COLOR.g);
-	float worn = clamp(smoothstep(0.35, 0.75, edge * (0.55 + 0.9 * n1)) * wear * 1.6, 0.0, 1.0);
+	float worn = clamp(smoothstep(0.35, 0.75, edge * (0.55 + 0.9 * n1)) * (wear * v_par.z) * 1.6, 0.0, 1.0);
 
-	vec3 col = base_color * (0.9 + 0.2 * n2) * (1.0 - panel_variation * 0.12 + panel_variation * 0.24 * panel_r);
+	vec3 col = v_col * (0.9 + 0.2 * n2) * (1.0 - panel_variation * 0.12 + panel_variation * 0.24 * panel_r);
 	col *= 1.0 - seam * panel_depth;
 	// Los biseles atrapan la luz: un poco más claros incluso sin desgaste.
 	col *= 1.0 + edge * 0.12;
@@ -101,17 +126,17 @@ void fragment() {
 	// Costuras de energía; en sobrecarga se tiñen de rojo fundido y laten más rápido.
 	vec3 seam_col = mix(energy_color, vec3(1.0, 0.22, 0.05), overdrive);
 	float pulse = 0.7 + 0.3 * sin(TIME * mix(2.5, 7.0, overdrive) + panel_r * 6.28);
-	vec3 emit = seam_col * (energy_seam * (1.0 + overdrive * 1.5) + seam * overdrive * heat_response * 0.5) * pulse * 2.5;
+	vec3 emit = seam_col * (energy_seam * (1.0 + overdrive * 1.5) + seam * overdrive * v_par2.y * 0.5) * pulse * 2.5;
 	// Calor: las juntas y biseles de las piezas que responden se ponen al rojo
 	// desde ~35 % de Temperatura (el glow HDR solo recoge los valores altos).
-	float hot = smoothstep(0.35, 1.0, heat) * heat_response;
+	float hot = smoothstep(0.35, 1.0, heat) * v_par2.y;
 	emit += heat_color * hot * (seam * 1.8 + edge * 0.7) * (0.85 + 0.15 * sin(TIME * 9.0 + panel_r * 6.28)) * 2.2;
 	EMISSION = emit;
-	RIM = rim_amount;
+	RIM = v_par2.x;
 	RIM_TINT = 0.4;
 	// El metal caliente pierde brillo especular (óxido térmico leve).
 	float heat_dull = hot * 0.15;
-	METALLIC = clamp(mix(metallic_value + (panel_r - 0.5) * panel_variation * 0.3, 0.95, worn) * (1.0 - gm * 0.6) * (1.0 - rmask * 0.7), 0.0, 1.0);
-	ROUGHNESS = clamp(mix(mix(roughness_value + (panel_r - 0.5) * panel_variation * 0.25, 0.28, worn), 0.9, clamp(gm, 0.0, 1.0)) * (1.0 - rmask * 0.55) + seam * 0.15 + heat_dull, 0.04, 1.0);
+	METALLIC = clamp(mix(v_par.x + (panel_r - 0.5) * panel_variation * 0.3, 0.95, worn) * (1.0 - gm * 0.6) * (1.0 - rmask * 0.7), 0.0, 1.0);
+	ROUGHNESS = clamp(mix(mix(v_par.y + (panel_r - 0.5) * panel_variation * 0.25, 0.28, worn), 0.9, clamp(gm, 0.0, 1.0)) * (1.0 - rmask * 0.55) + seam * 0.15 + heat_dull, 0.04, 1.0);
 	SPECULAR = 0.5;
 }

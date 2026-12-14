@@ -21,6 +21,17 @@ const HULL_SHADER_PATH: String = "res://art/mecha/mecha_hull.gdshader"
 
 var _m: Dictionary = {}
 var _data: ChassisData
+## Etapa Modelos: chasis con piezas HullMesh (piloto: GV-3). El resto sigue con cajas.
+var _v2: bool = false
+
+## Piezas que el código o las pruebas buscan por nombre (o animan, ocultan o giran):
+## no se fusionan. Se compara por prefijo.
+const MERGE_KEEP_PREFIXES: PackedStringArray = ["Scarf", "Wheel", "Flame", "BerserkVent", "HeliRotor", "RotorFolded",
+	"TailRotor", "Vane", "UnitMark", "Model_"]
+## Nombres exactos: cañones con retroceso propio (WeaponSystem.BARREL_NAMES) y piezas que buscan las pruebas.
+const MERGE_KEEP_NAMES: PackedStringArray = ["Rifle", "Cannon", "JetGun", "Visor", "Saya", "Core"]
+## Interruptor global (pruebas/bench): fusionar piezas estáticas por pivote.
+static var merge_enabled: bool = true
 
 static func build_visual(data: ChassisData) -> Node3D:
 	var b := ChassisBuilder.new()
@@ -41,9 +52,36 @@ static func restyle(visual: Node3D, data: ChassisData) -> void:
 			continue
 		seen[sm] = true
 		var role: String = String(sm.get_meta("role", "primary"))
+		if role == "merged":
+			_fill_role_table(sm, data)
+			continue
 		sm.set_shader_parameter(&"base_color", _role_color(data, role))
 		sm.set_shader_parameter(&"wear", data.wear * (0.5 if role == "accent" else 1.0))
 		sm.set_shader_parameter(&"grime", data.grime)
+
+## Rol → (metálico, rugosidad, multiplicador de desgaste, energía) y (rim, calor).
+const ROLE_DEFS: Dictionary = {
+	"primary": [0.45, 0.4, 1.0, 0.0, 0.28, 0.2],
+	"secondary": [0.6, 0.36, 1.0, 0.45, 0.28, 0.35],
+	"dark": [0.55, 0.45, 0.8, 0.8, 0.28, 0.7],
+	"accent": [0.35, 0.38, 0.5, 0.0, 0.28, 0.2],
+	"joint": [0.85, 0.3, 0.6, 0.0, 0.12, 1.0],
+}
+
+static func _fill_role_table(m: ShaderMaterial, data: ChassisData) -> void:
+	var cols: Array[Color] = []
+	var par: Array[Vector4] = []
+	var par2: Array[Vector4] = []
+	for role: String in ["primary", "secondary", "dark", "accent", "joint"]:
+		var d: Array = ROLE_DEFS[role]
+		cols.append(_role_color(data, role))
+		par.append(Vector4(d[0], d[1], d[2], d[3]))
+		par2.append(Vector4(d[4], d[5], 0.0, 0.0))
+	m.set_shader_parameter(&"role_colors", cols)
+	m.set_shader_parameter(&"role_params", par)
+	m.set_shader_parameter(&"role_params2", par2)
+	m.set_shader_parameter(&"wear", data.wear)
+	m.set_shader_parameter(&"grime", data.grime)
 
 static func _role_color(data: ChassisData, role: String) -> Color:
 	match role:
@@ -59,6 +97,7 @@ static func _role_color(data: ChassisData, role: String) -> Color:
 
 func _build(data: ChassisData) -> Node3D:
 	_data = data
+	_v2 = data.style == ChassisData.Style.GV3
 	_make_materials()
 	var visual := Node3D.new()
 	visual.name = "Visual"
@@ -122,7 +161,32 @@ func _build(data: ChassisData) -> Node3D:
 			_flame(mk, 1.4 if marker_name.begins_with("Jet") else 1.0)
 	if data.model_set != &"" and ModelLibrary.enabled:
 		_apply_models(visual)
+	if merge_enabled:
+		_merge(visual)
 	return visual
+
+# =====================================================================
+# Etapa Modelos M1: fusión de piezas estáticas por pivote (menos draw calls)
+# =====================================================================
+func _merge(visual: Node3D) -> void:
+	var glb: bool = visual.has_meta(&"glb_slots") and not (visual.get_meta(&"glb_slots") as PackedStringArray).is_empty()
+	var key: String = "" if glb else "%s_%d_%d_%d" % [_data.id, _data.style, _data.vehicle, int(_data.guardian_mode)]
+	var pieces: int = MeshMerge.merge_tree(visual, ChassisBuilder._role_index, _m["hull"], ChassisBuilder._keep_piece, key)
+	visual.set_meta(&"merged_pieces", pieces)
+
+static func _role_index(mat: Material) -> int:
+	if mat is ShaderMaterial and mat.has_meta("role"):
+		return int(MeshMerge.ROLE_INDEX.get(String(mat.get_meta("role")), -1))
+	return -1
+
+static func _keep_piece(mi: MeshInstance3D) -> bool:
+	var n: String = String(mi.name)
+	if MERGE_KEEP_NAMES.has(n):
+		return true
+	for pre: String in MERGE_KEEP_PREFIXES:
+		if n.begins_with(pre):
+			return true
+	return false
 
 # =====================================================================
 # Modelos .glb modulares (con fallback procedural por pieza)
@@ -198,45 +262,51 @@ func _design_height() -> float:
 func _skeleton(rig: Node3D, p: Dictionary) -> Dictionary:
 	var out: Dictionary = {}
 	var pelvis := _pivot(rig, "Pelvis", Vector3(0.0, p.hip_y, 0.0))
-	_box(pelvis, "PelvisBlock", p.pelvis, Vector3.ZERO, "dark")
+	_part(pelvis, "PelvisBlock", p.pelvis, Vector3.ZERO, "dark", Vector3.ZERO, {"bottom": Vector2(0.72, 0.85)})
 	out.pelvis = pelvis
 	for side: int in [-1, 1]:
 		var s: String = "L" if side < 0 else "R"
 		var hip := _pivot(pelvis, "Hip_" + s, Vector3(p.hip_x * side, -0.2, 0.0))
-		_cyl(hip, "HipJoint", p.thigh.x * 0.45, 0.6, Vector3.ZERO, "joint", Vector3(0.0, 0.0, 90.0))
-		_box(hip, "Thigh", p.thigh, Vector3(0.0, -p.thigh_len * 0.5, 0.0), "primary")
+		_joint(hip, "HipJoint", p.thigh.x * 0.45, 0.6, Vector3.ZERO, Vector3(0.0, 0.0, 90.0))
+		_part(hip, "Thigh", p.thigh, Vector3(0.0, -p.thigh_len * 0.5, 0.0), "primary", Vector3.ZERO, {"bottom": Vector2(0.8, 0.86)})
 		var knee := _pivot(hip, "Knee_" + s, Vector3(0.0, -p.thigh_len, 0.0))
-		_cyl(knee, "KneeJoint", p.shin.x * 0.38, p.shin.x * 0.85, Vector3.ZERO, "joint", Vector3(0.0, 0.0, 90.0))
-		_box(knee, "Shin", p.shin, Vector3(0.0, -p.shin_len * 0.5, 0.06), "primary")
+		_joint(knee, "KneeJoint", p.shin.x * 0.38, p.shin.x * 0.85, Vector3.ZERO, Vector3(0.0, 0.0, 90.0))
+		_part(knee, "Shin", p.shin, Vector3(0.0, -p.shin_len * 0.5, 0.06), "primary", Vector3.ZERO, {"top": Vector2(0.8, 0.82)})
 		var ankle := _pivot(knee, "Ankle_" + s, Vector3(0.0, -p.shin_len, 0.0))
-		_box(ankle, "Foot", p.foot, Vector3(0.0, -p.foot.y * 0.5, -p.foot.z * 0.15), "dark")
+		_part(ankle, "Foot", p.foot, Vector3(0.0, -p.foot.y * 0.5, -p.foot.z * 0.15), "dark", Vector3.ZERO, {"top": Vector2(0.82, 0.8), "front": 0.6})
 		_marker(ankle, "FootFX_" + s, Vector3(0.0, -p.foot.y, 0.0))
+		if _v2:
+			# Hidráulica de rodilla: vástago en el muslo y camisa en la pantorrilla (telescópico).
+			_cyl(hip, "PistonRod", 0.07, p.thigh_len * 0.7, Vector3(0.0, -p.thigh_len * 0.62, p.thigh.z * 0.56), "joint")
+			_cyl(knee, "PistonSleeve", 0.12, p.shin_len * 0.42, Vector3(0.0, -p.shin_len * 0.22, p.shin.z * 0.6), "dark")
+			_part(hip, "ThighSidePanel", Vector3(0.1, p.thigh.y * 0.62, p.thigh.z * 0.62), Vector3(p.thigh.x * 0.48 * side, -p.thigh_len * 0.5, 0.0), "secondary", Vector3.ZERO, {"bottom": Vector2(1.0, 0.7)})
+			_part(ankle, "AnkleArmor", Vector3(p.foot.x * 0.8, p.foot.y * 1.4, p.foot.z * 0.32), Vector3(0.0, 0.05, p.foot.z * 0.2), "primary", Vector3.ZERO, {"top": Vector2(0.75, 0.7)})
 		out["hip_" + s] = hip
 		out["knee_" + s] = knee
 		out["ankle_" + s] = ankle
 	var spine := _pivot(rig, "Spine", Vector3(0.0, p.spine_y, 0.0))
-	_box(spine, "Waist", p.waist, Vector3(0.0, p.waist.y * 0.4, 0.0), "joint")
-	_box(spine, "Chest", p.chest, Vector3(0.0, p.chest_y, 0.0), "primary")
+	_part(spine, "Waist", p.waist, Vector3(0.0, p.waist.y * 0.4, 0.0), "joint", Vector3.ZERO, {"bottom": Vector2(0.82, 0.86)})
+	_part(spine, "Chest", p.chest, Vector3(0.0, p.chest_y, 0.0), "primary", Vector3.ZERO, {"bottom": Vector2(0.74, 0.82), "top": Vector2(1.0, 0.92), "shift": Vector2(0.0, -0.08)})
 	# Tomas de aire del pecho y escotilla de cabina.
 	for cs: float in [-1.0, 1.0]:
 		_box(spine, "ChestVent", Vector3(p.chest.x * 0.18, p.chest.y * 0.28, 0.1), Vector3(p.chest.x * 0.3 * cs, p.chest_y + p.chest.y * 0.12, -p.chest.z * 0.52), "dark")
 	_box(spine, "Hatch", Vector3(p.chest.x * 0.26, p.chest.y * 0.36, 0.08), Vector3(0.0, p.chest_y - p.chest.y * 0.18, -p.chest.z * 0.52), "secondary")
 	out.spine = spine
 	var neck := _pivot(spine, "Neck", Vector3(0.0, p.neck_y, 0.0))
-	_box(neck, "Head", p.head, Vector3(0.0, p.head.y * 0.55, 0.0), "primary")
+	_part(neck, "Head", p.head, Vector3(0.0, p.head.y * 0.55, 0.0), "primary", Vector3.ZERO, {"top": Vector2(0.78, 0.84)})
 	_box(neck, "Visor", Vector3(p.head.x * 0.8, p.head.y * 0.22, 0.08), Vector3(0.0, p.head.y * 0.62, -p.head.z * 0.52), "glow")
 	# Rostro de Mobile Suit: careta inferior, mejillas con rejilla y ceja sobre el visor.
-	_box(neck, "Faceplate", Vector3(p.head.x * 0.62, p.head.y * 0.32, 0.16), Vector3(0.0, p.head.y * 0.28, -p.head.z * 0.5), "secondary")
+	_part(neck, "Faceplate", Vector3(p.head.x * 0.62, p.head.y * 0.32, 0.16), Vector3(0.0, p.head.y * 0.28, -p.head.z * 0.5), "secondary", Vector3.ZERO, {"bottom": Vector2(0.55, 1.0)})
 	_box(neck, "Brow", Vector3(p.head.x * 0.92, p.head.y * 0.12, p.head.z * 0.3), Vector3(0.0, p.head.y * 0.82, -p.head.z * 0.38), "primary")
 	for hs: float in [-1.0, 1.0]:
 		_box(neck, "Cheek", Vector3(0.1, p.head.y * 0.45, p.head.z * 0.6), Vector3(p.head.x * 0.52 * hs, p.head.y * 0.45, -p.head.z * 0.05), "dark")
 	out.neck = neck
 	var pack := _pivot(spine, "Backpack", Vector3(0.0, p.chest_y, p.chest.z * 0.5 + p.pack.z * 0.4))
-	_box(pack, "PackBody", p.pack, Vector3.ZERO, "dark")
+	_part(pack, "PackBody", p.pack, Vector3.ZERO, "dark", Vector3.ZERO, {"top": Vector2(0.86, 0.8), "bottom": Vector2(0.94, 0.9)})
 	# Mochila: núcleo de energía y toberas verniers (lectura de propulsores).
 	_box(pack, "PackCore", Vector3(p.pack.x * 0.18, p.pack.y * 0.28, 0.06), Vector3(0.0, 0.1, p.pack.z * 0.52), "glow")
 	for vs: float in [-1.0, 1.0]:
-		_cyl(pack, "Vernier", 0.18, 0.4, Vector3(p.pack.x * 0.42 * vs, p.pack.y * 0.42, p.pack.z * 0.45), "joint", Vector3(90.0, 0.0, 0.0))
+		_nozzle(pack, "Vernier", 0.18, 0.4, Vector3(p.pack.x * 0.42 * vs, p.pack.y * 0.42, p.pack.z * 0.45), Vector3(90.0, 0.0, 0.0))
 	# Faldones frontales y laterales (silueta clásica de Mobile Suit).
 	for fs: float in [-1.0, 1.0]:
 		_box(pelvis, "FrontSkirt", Vector3(p.pelvis.x * 0.36, p.pelvis.y * 1.1, 0.22), Vector3(p.pelvis.x * 0.25 * fs, -p.pelvis.y * 0.35, -p.pelvis.z * 0.56), "primary", Vector3(-12.0, 0.0, 0.0))
@@ -245,12 +315,17 @@ func _skeleton(rig: Node3D, p: Dictionary) -> Dictionary:
 	for side: int in [-1, 1]:
 		var s: String = "L" if side < 0 else "R"
 		var shoulder := _pivot(spine, "Shoulder_" + s, Vector3(p.shoulder_x * side, p.shoulder_y, 0.0))
-		_cyl(shoulder, "ShoulderJoint", p.upper.x * 0.55, 0.5, Vector3.ZERO, "joint", Vector3(0.0, 0.0, 90.0))
-		_box(shoulder, "UpperArm", p.upper, Vector3(0.0, -p.upper_len * 0.5, 0.0), "primary")
+		_joint(shoulder, "ShoulderJoint", p.upper.x * 0.55, 0.5, Vector3.ZERO, Vector3(0.0, 0.0, 90.0))
+		_part(shoulder, "UpperArm", p.upper, Vector3(0.0, -p.upper_len * 0.5, 0.0), "primary", Vector3.ZERO, {"bottom": Vector2(0.86, 0.9)})
 		var elbow := _pivot(shoulder, "Elbow_" + s, Vector3(0.0, -p.upper_len, 0.0))
-		_cyl(elbow, "ElbowJoint", p.forearm.x * 0.38, p.forearm.x * 0.75, Vector3.ZERO, "joint", Vector3(0.0, 0.0, 90.0))
-		_box(elbow, "Forearm", p.forearm, Vector3(0.0, -p.forearm_len * 0.5, -0.05), "primary")
+		_joint(elbow, "ElbowJoint", p.forearm.x * 0.38, p.forearm.x * 0.75, Vector3.ZERO, Vector3(0.0, 0.0, 90.0))
+		_part(elbow, "Forearm", p.forearm, Vector3(0.0, -p.forearm_len * 0.5, -0.05), "primary", Vector3.ZERO, {"top": Vector2(0.8, 0.84)})
 		_box(elbow, "Hand", Vector3(0.6, 0.5, 0.6) * p.get("hand_scale", 1.0), Vector3(0.0, -p.forearm_len - 0.2, 0.0), "dark")
+		if _v2:
+			_cyl(shoulder, "ArmPiston", 0.06, p.upper_len * 0.6, Vector3(0.0, -p.upper_len * 0.55, p.upper.z * 0.56), "joint")
+			_cyl(elbow, "ArmSleeve", 0.1, p.forearm_len * 0.35, Vector3(0.0, -p.forearm_len * 0.2, p.forearm.z * 0.55), "dark")
+			for g: int in 3:
+				_box(elbow, "WristFin", Vector3(0.08, p.forearm.y * 0.3, p.forearm.z * 0.5), Vector3((p.forearm.x * 0.5 + 0.02) * side, -p.forearm_len * (0.45 + 0.13 * float(g)), 0.0), "dark")
 		var mount := _marker(elbow, "WeaponMount_" + s, Vector3(0.6 * side * p.get("hand_scale", 1.0), -p.forearm_len * 0.55, -0.35))
 		out["shoulder_" + s] = shoulder
 		out["elbow_" + s] = elbow
@@ -279,22 +354,36 @@ func _build_gv3(rig: Node3D) -> void:
 		"chest": Vector3(3.0, 1.4, 1.9), "chest_y": 1.45, "neck_y": 2.45, "head": Vector3(0.95, 0.75, 1.05),
 		"pack": Vector3(2.0, 1.6, 0.9), "shoulder_x": 2.15, "shoulder_y": 1.75,
 		"upper": Vector3(0.75, 1.4, 0.8), "upper_len": 1.6, "forearm": Vector3(0.95, 1.35, 1.05), "forearm_len": 1.35})
-	_box(k.pelvis, "Codpiece", Vector3(1.0, 0.8, 0.5), Vector3(0.0, -0.2, -0.85), "accent")
+	_part(k.pelvis, "Codpiece", Vector3(1.0, 0.8, 0.5), Vector3(0.0, -0.2, -0.85), "accent", Vector3.ZERO, {"bottom": Vector2(0.45, 0.8)})
 	for s: String in ["L", "R"]:
 		var side: float = -1.0 if s == "L" else 1.0
-		_box(k["hip_" + s], "ThighArmor", Vector3(1.1, 0.9, 0.3), Vector3(0.0, -0.7, -0.62), "accent")
-		_box(k["knee_" + s], "KneeGuard", Vector3(0.95, 0.7, 0.45), Vector3(0.0, 0.05, -0.6), "primary")
-		_box(k["knee_" + s], "CalfThruster", Vector3(0.7, 0.9, 0.5), Vector3(0.0, -0.6, 0.85), "joint")
-		_box(k["ankle_" + s], "Toe", Vector3(1.1, 0.25, 0.5), Vector3(0.0, -0.22, -1.45), "accent")
-		_box(k["shoulder_" + s], "ShoulderPad", Vector3(1.25, 1.05, 1.55), Vector3(0.3 * side, 0.2, 0.0), "accent")
-		_box(k.pack, "FoldedWing_" + s, Vector3(0.2, 2.2, 1.3), Vector3(1.15 * side, 0.4, 0.35), "primary", Vector3(0.0, 0.0, -14.0 * side))
-		_cyl(k.pack, "Thruster_" + s, 0.32, 0.7, Vector3(0.55 * side, -0.45, 0.6), "joint", Vector3(90.0, 0.0, 0.0))
+		_part(k["hip_" + s], "ThighArmor", Vector3(1.1, 0.9, 0.3), Vector3(0.0, -0.7, -0.62), "accent", Vector3(-4.0, 0.0, 0.0), {"bottom": Vector2(0.7, 1.0)})
+		_part(k["knee_" + s], "KneeGuard", Vector3(0.95, 0.8, 0.5), Vector3(0.0, 0.05, -0.62), "primary", Vector3(-10.0, 0.0, 0.0), {"top": Vector2(0.55, 0.6), "front": 0.75})
+		_part(k["knee_" + s], "CalfThruster", Vector3(0.7, 0.9, 0.5), Vector3(0.0, -0.6, 0.85), "joint", Vector3.ZERO, {"top": Vector2(0.8, 0.7)})
+		_part(k["ankle_" + s], "Toe", Vector3(1.1, 0.25, 0.5), Vector3(0.0, -0.22, -1.45), "accent", Vector3.ZERO, {"top": Vector2(0.8, 0.6), "front": 0.5})
+		_part(k["shoulder_" + s], "ShoulderPad", Vector3(1.25, 1.05, 1.55), Vector3(0.3 * side, 0.2, 0.0), "accent", Vector3(0.0, 0.0, -6.0 * side), {"top": Vector2(0.72, 0.8), "shift": Vector2(0.12 * side, 0.0)})
+		if _v2:
+			# Hombrera en capas: canto inferior, rejilla lateral y remate superior.
+			_part(k["shoulder_" + s], "ShoulderRim", Vector3(1.32, 0.18, 1.62), Vector3(0.3 * side, -0.38, 0.0), "dark", Vector3(0.0, 0.0, -6.0 * side), {"top": Vector2(0.96, 0.96)})
+			for v: int in 3:
+				_box(k["shoulder_" + s], "ShoulderVent", Vector3(0.06, 0.5, 0.18), Vector3(0.96 * side, 0.15, -0.4 + 0.4 * float(v)), "dark")
+			_part(k["shoulder_" + s], "ShoulderCap", Vector3(0.7, 0.2, 1.0), Vector3(0.38 * side, 0.78, 0.0), "primary", Vector3(0.0, 0.0, -6.0 * side), {"top": Vector2(0.7, 0.8)})
+		_part(k.pack, "FoldedWing_" + s, Vector3(0.2, 2.2, 1.3), Vector3(1.15 * side, 0.4, 0.35), "primary", Vector3(0.0, 0.0, -14.0 * side), {"top": Vector2(1.0, 0.45), "shift": Vector2(0.0, 0.3)})
+		_nozzle(k.pack, "Thruster_" + s, 0.32, 0.7, Vector3(0.55 * side, -0.45, 0.6), Vector3(90.0, 0.0, 0.0))
 		_marker(k.pack, "ThrusterFX_" + s, Vector3(0.55 * side, -0.45, 1.0))
-	_box(k.spine, "ChestPlate", Vector3(1.8, 0.55, 0.2), Vector3(0.0, 1.55, -1.02), "accent")
-	_box(k.spine, "Collar", Vector3(2.2, 0.35, 1.5), Vector3(0.0, 2.25, 0.05), "dark")
-	_box(k.neck, "Crest", Vector3(0.12, 0.55, 0.9), Vector3(0.0, 0.95, 0.05), "accent", Vector3(-18.0, 0.0, 0.0))
-	_box(k.neck, "Antenna_L", Vector3(0.08, 0.9, 0.14), Vector3(-0.42, 1.05, 0.15), "dark", Vector3(0.0, 0.0, 22.0))
-	_box(k.neck, "Antenna_R", Vector3(0.08, 0.9, 0.14), Vector3(0.42, 1.05, 0.15), "dark", Vector3(0.0, 0.0, -22.0))
+	_part(k.spine, "ChestPlate", Vector3(1.8, 0.55, 0.2), Vector3(0.0, 1.55, -1.02), "accent", Vector3(-8.0, 0.0, 0.0), {"bottom": Vector2(0.6, 1.0)})
+	if _v2:
+		# Tomas de aire con lamas, cuello en V y abdomen segmentado.
+		for cs: float in [-1.0, 1.0]:
+			for l: int in 3:
+				_box(k.spine, "IntakeSlat", Vector3(0.5, 0.06, 0.12), Vector3(0.9 * cs, 1.2 + 0.13 * float(l), -1.0), "joint")
+			_part(k.spine, "ChestFlank", Vector3(0.25, 1.1, 1.5), Vector3(1.42 * cs, 1.35, 0.05), "secondary", Vector3(0.0, 0.0, 6.0 * cs), {"bottom": Vector2(0.5, 0.8)})
+		for a: int in 3:
+			_part(k.spine, "AbsPlate", Vector3(1.0 - 0.12 * float(a), 0.2, 0.3), Vector3(0.0, 0.62 - 0.24 * float(a), -0.62), "secondary", Vector3.ZERO, {"bottom": Vector2(0.9, 0.9)})
+	_part(k.spine, "Collar", Vector3(2.2, 0.35, 1.5), Vector3(0.0, 2.25, 0.05), "dark", Vector3.ZERO, {"top": Vector2(0.7, 0.8)})
+	_part(k.neck, "Crest", Vector3(0.12, 0.55, 0.9), Vector3(0.0, 0.95, 0.05), "accent", Vector3(-18.0, 0.0, 0.0), {"top": Vector2(1.0, 0.3), "shift": Vector2(0.0, 0.25)})
+	_part(k.neck, "Antenna_L", Vector3(0.08, 0.9, 0.18), Vector3(-0.42, 1.05, 0.15), "accent", Vector3(0.0, 0.0, 22.0), {"top": Vector2(0.5, 0.25)})
+	_part(k.neck, "Antenna_R", Vector3(0.08, 0.9, 0.18), Vector3(0.42, 1.05, 0.15), "accent", Vector3(0.0, 0.0, -22.0), {"top": Vector2(0.5, 0.25)})
 	_weapons(k, 1.0)
 
 # =====================================================================
@@ -956,6 +1045,15 @@ func _make_materials() -> void:
 		# Respuesta al calor por rol: rejillas/articulaciones (joint) > placas oscuras > blindaje pintado.
 		m.set_shader_parameter(&"heat_response", {"joint": 1.0, "dark": 0.7, "secondary": 0.35}.get(role, 0.2))
 		_m[role] = m
+	# Material único de las piezas fusionadas (misma apariencia por rol vía tabla).
+	var hull := ShaderMaterial.new()
+	hull.shader = shader
+	hull.set_meta("role", "merged")
+	hull.set_shader_parameter(&"use_role_table", true)
+	hull.set_shader_parameter(&"grime_height", _data.height * 0.4)
+	hull.set_shader_parameter(&"energy_color", _data.color_glow)
+	_fill_role_table(hull, _data)
+	_m["hull"] = hull
 	var glow := StandardMaterial3D.new()
 	glow.albedo_color = _data.color_glow.darkened(0.6)
 	glow.emission_enabled = true
@@ -1007,6 +1105,31 @@ func _marker(parent: Node, n: String, pos: Vector3) -> Marker3D:
 	m.position = pos
 	parent.add_child(m)
 	return m
+
+## Pieza de armadura: en chasis v2 (piloto GV-3) usa HullMesh.shaped con opts; si no, caja.
+func _part(parent: Node, n: String, size: Vector3, pos: Vector3, role: String, rot: Vector3 = Vector3.ZERO, opts: Dictionary = {}) -> MeshInstance3D:
+	if _v2 and not opts.is_empty():
+		return _mesh(parent, n, HullMesh.shaped(size, opts), pos, role, rot)
+	return _box(parent, n, size, pos, role, rot)
+
+## Articulación: en v2, pieza torneada con anillos; si no, cilindro.
+func _joint(parent: Node, n: String, radius: float, height: float, pos: Vector3, rot: Vector3) -> MeshInstance3D:
+	if not _v2:
+		return _cyl(parent, n, radius, height, pos, "joint", rot)
+	var h: float = height * 0.5
+	var prof := PackedVector2Array([Vector2(radius * 0.55, -h), Vector2(radius, -h + 0.05), Vector2(radius, -h * 0.35),
+		Vector2(radius * 0.8, -h * 0.25), Vector2(radius * 0.8, h * 0.25), Vector2(radius, h * 0.35), Vector2(radius, h - 0.05),
+		Vector2(radius * 0.55, h)])
+	return _mesh(parent, n, HullMesh.lathe(prof, 14), pos, "joint", rot)
+
+## Tobera: en v2, campana torneada; si no, cilindro.
+func _nozzle(parent: Node, n: String, radius: float, height: float, pos: Vector3, rot: Vector3) -> MeshInstance3D:
+	if not _v2:
+		return _cyl(parent, n, radius, height, pos, "joint", rot)
+	var h: float = height * 0.5
+	var prof := PackedVector2Array([Vector2(radius * 0.6, -h), Vector2(radius * 0.7, -h * 0.4), Vector2(radius * 0.95, h * 0.5),
+		Vector2(radius * 1.15, h), Vector2(radius * 0.95, h)])
+	return _mesh(parent, n, HullMesh.lathe(prof, 14, false), pos, "joint", rot)
 
 ## Pieza de armadura biselada (malla compartida en caché entre todos los mechas).
 func _box(parent: Node, n: String, size: Vector3, pos: Vector3, role: String, rot: Vector3 = Vector3.ZERO) -> MeshInstance3D:
