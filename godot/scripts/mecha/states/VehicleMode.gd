@@ -5,7 +5,7 @@ extends MechaState
 ## vehículo gira hacia allí con un giro máximo (no gira en el sitio a toda velocidad).
 ## La velocidad se descompone en avance (acelera/frena) y lateral (agarre): con
 ## poco agarre derrapa. Atropella zombis según velocidad y masa.
-##   Espacio = salto corto (la moto salta más) · Shift = turbo · R = habilidad del vehículo
+##   Espacio = salto corto (la moto salta más) · Shift mantener = turbo · Shift ×2 = boost · R = habilidad del vehículo
 ##   Q = volver a robot · disparos con las armas montadas del vehículo.
 
 var _ram_hits: Dictionary = {}     # id de instancia → s hasta poder volver a atropellarlo
@@ -53,7 +53,7 @@ func _drive(delta: float) -> void:
 	var v_lat: Vector3 = h - fwd * v_fwd
 	var dir: Vector3 = mecha.get_move_direction()
 	var input_len: float = clampf(dir.length(), 0.0, 1.0)
-	var top: float = mecha.vehicle_speed * mecha.move_speed_multiplier
+	var top: float = mecha.vehicle_speed * mecha.move_speed_multiplier * mecha.sprint_factor()
 	var target: float = 0.0
 	if input_len > 0.1:
 		var diff: float = fwd.signed_angle_to(dir.normalized(), Vector3.UP)
