@@ -35,6 +35,7 @@ const MIN_SPEED_FACTOR: float = 0.60
 
 const SPEED_KEYS: Array[StringName] = [&"walk_speed", &"flight_speed", &"vehicle_speed"]
 const TURN_KEYS: Array[StringName] = [&"turn_speed", &"vehicle_turn_speed"]
+const FLIGHT_ACCEL_KEYS: Array[StringName] = [&"flight_acceleration", &"flight_vertical_acceleration", &"hover_thrust"]
 
 static func penalty(ratio: float) -> float:
 	return clampf((ratio - 1.0) / OVER_SPAN, 0.0, 1.0)
@@ -74,6 +75,9 @@ static func modifiers(state: Dictionary) -> Dictionary:
 		out[&"boost_distance"] = -BOOST_DIST_PEN * pen
 		out[&"boost_energy_cost"] = BOOST_COST_PEN * pen
 		out[&"ground_acceleration"] = -ACCEL_PEN * pen
+		# Vuelo con inercia: la sobrecarga también resta empuje (caza, ascenso y hover).
+		for k: StringName in FLIGHT_ACCEL_KEYS:
+			out[k] = -ACCEL_PEN * pen
 	if en_pen > 0.0:
 		out[&"energy_regen"] = -EN_REGEN_PEN * en_pen
 	return out
