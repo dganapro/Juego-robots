@@ -144,6 +144,13 @@ func _run() -> void:
 	await _test_ui_touch_click_alignment()
 	await _test_ui_popup_alignment()
 	await _test_ui_no_blockers_after_close()
+	# --- UI escalado · Fase B: perfiles de calidad con Ultra ---
+	await _test_calidad_profiles_increase()
+	await _test_calidad_ultra_persist()
+	await _test_calidad_web_on_ultra()
+	await _test_calidad_hot_switch()
+	await _test_calidad_fx_caps()
+	await _test_calidad_restart_scene()
 
 	_finish()
 
@@ -203,6 +210,13 @@ func _run_only(group: String) -> void:
 			await _test_ui_touch_click_alignment()
 			await _test_ui_popup_alignment()
 			await _test_ui_no_blockers_after_close()
+		"calidad":
+			await _test_calidad_profiles_increase()
+			await _test_calidad_ultra_persist()
+			await _test_calidad_web_on_ultra()
+			await _test_calidad_hot_switch()
+			await _test_calidad_fx_caps()
+			await _test_calidad_restart_scene()
 		"perfiles":
 			await _test_quality_profiles()
 			await _test_quality_detect_and_persist()
@@ -4067,3 +4081,226 @@ func _test_ui_no_blockers_after_close() -> void:
 				blockers.append("%s@%.1f,%.1f" % [h.name, fx, fy])
 	_check("UI: tras cerrar pausa y hangar ningún control oculto bloquea o desplaza el ratón",
 		blockers.is_empty() and not pm.is_open() and not hud.hangar_screen.is_open(), "bloqueos %s" % [blockers])
+
+# =====================================================================
+# UI escalado · Fase B: perfiles de calidad (Bajo · Medio · Alto · Ultra)
+# =====================================================================
+## Lo que realmente aplica cada perfil, leído de la escena, el viewport y los pools.
+func _quality_metrics() -> Dictionary:
+	var sun := _arena().get_node("Sun") as DirectionalLight3D
+	var env: Environment = (_arena().get_node("WorldEnvironment") as WorldEnvironment).environment
+	var glow_n: int = 0
+	if env.glow_enabled:
+		for i: int in 7:
+			if env.get_glow_level(i) > 0.0:
+				glow_n += 1
+	var splits: int = 0
+	if sun.shadow_enabled:
+		splits = {DirectionalLight3D.SHADOW_ORTHOGONAL: 1, DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS: 2,
+			DirectionalLight3D.SHADOW_PARALLEL_4_SPLITS: 4}[sun.directional_shadow_mode]
+	var barrels: MultiMesh = _mm("Barrels")
+	var vis: int = barrels.instance_count if barrels.visible_instance_count < 0 else barrels.visible_instance_count
+	var prof: Dictionary = Settings.profile()
+	return {
+		"sombras": int(sun.shadow_enabled), "atlas": int(prof.shadow) if sun.shadow_enabled else 0,
+		"distancia": sun.directional_shadow_max_distance if sun.shadow_enabled else 0.0, "cascadas": splits,
+		"filtro": int(prof.filter), "ssao": int(prof.ssao_q) if env.ssao_enabled else 0, "glow": glow_n,
+		"niebla": env.fog_density, "niebla_altura": env.fog_height_density, "escala3d": get_tree().root.scaling_3d_scale,
+		"props": vis, "particulas": FX.particle_scale, "fx": FX.emitter_cap, "cintas": FXRibbons.ribbon_cap,
+		"detalle_lod": 1.0 / get_tree().root.mesh_lod_threshold, "vista_enemigos": Settings.enemy_view_distance(),
+	}
+
+func _restore_quality(prev_q: int, prev_auto: bool, prev_scale: float) -> void:
+	Settings.force_web_profile = false
+	Settings.quality_auto = prev_auto
+	Settings.quality = prev_q as Settings.Quality
+	Settings.render_scale = prev_scale
+	Settings.apply()
+
+## Cada perfil aplica valores crecientes (nunca menores que el anterior) y distintos:
+## sombras, cascadas, SSAO, glow, niebla, escala 3D, densidad y topes de FX/cintas.
+func _test_calidad_profiles_increase() -> void:
+	var prev: Array = [Settings.quality, Settings.quality_auto, Settings.render_scale]
+	var rows: Array[Dictionary] = []
+	for q: int in Settings.PROFILES.size():
+		Settings.set_quality(q)
+		rows.append(_quality_metrics())
+	var decreasing: PackedStringArray = []
+	var too_similar: PackedStringArray = []
+	for i: int in range(1, rows.size()):
+		var diff: int = 0
+		for k: String in rows[i]:
+			if float(rows[i][k]) < float(rows[i - 1][k]) - 0.0001:
+				decreasing.append("%s %s<%s" % [k, Settings.PROFILES[i].name, Settings.PROFILES[i - 1].name])
+			elif float(rows[i][k]) > float(rows[i - 1][k]) + 0.0001:
+				diff += 1
+		if diff < 4:
+			too_similar.append("%s(%d)" % [Settings.PROFILES[i].name, diff])
+	var low_no_shadows: bool = rows[0].sombras == 0
+	var ultra: Dictionary = rows[3]
+	var ultra_top: bool = ultra.cascadas == 4 and ultra.ssao == 3 and ultra.glow == 4 and ultra.atlas == 8192
+	_restore_quality(prev[0], prev[1], prev[2])
+	_check("Calidad: Bajo/Medio/Alto/Ultra aplican valores crecientes y medibles (Bajo sin sombras)",
+		decreasing.is_empty() and too_similar.is_empty() and low_no_shadows and ultra_top and rows.size() == 4,
+		"bajan %s · casi iguales %s · Bajo sin sombras %s · Ultra %s" % [decreasing, too_similar, low_no_shadows, ultra])
+
+## Ultra se guarda y se carga; un cfg antiguo con calidad 0–2 queda igual (sin pasar
+## a Auto) y un índice fuera de rango se acota. classify nunca elige Ultra.
+func _test_calidad_ultra_persist() -> void:
+	var real_path: String = Settings.file_path
+	var prev: Array = [Settings.quality, Settings.quality_auto, Settings.render_scale]
+	Settings.file_path = "user://settings_calidad_test.cfg"
+	Settings.set_quality(Settings.Quality.ULTRA)
+	Settings.save_settings()
+	Settings.quality = Settings.Quality.LOW
+	Settings.quality_auto = true
+	var ultra_ok: bool = Settings.load_settings() and Settings.quality == Settings.Quality.ULTRA and not Settings.quality_auto
+	var legacy: Array = []
+	for q: int in 3:
+		var cf := ConfigFile.new()
+		cf.set_value("graphics", "quality", q)
+		cf.save(Settings.file_path)
+		Settings.quality = Settings.Quality.ULTRA
+		Settings.quality_auto = true
+		legacy.append(Settings.load_settings() and int(Settings.quality) == q and not Settings.quality_auto)
+	var cf2 := ConfigFile.new()
+	cf2.set_value("graphics", "quality", 9)
+	cf2.save(Settings.file_path)
+	var clamp_ok: bool = Settings.load_settings() and Settings.quality == Settings.Quality.ULTRA
+	var auto_ultra: Array = []
+	for c: Array in [[false, false, false, RenderingDevice.DEVICE_TYPE_DISCRETE_GPU, "NVIDIA GeForce RTX 4090"],
+			[false, false, false, RenderingDevice.DEVICE_TYPE_OTHER, "AMD Radeon RX 7900 XTX"],
+			[false, false, false, RenderingDevice.DEVICE_TYPE_INTEGRATED_GPU, "Intel Arc Graphics"]]:
+		if Settings.classify(c[0], c[1], c[2], c[3], c[4]).quality == Settings.Quality.ULTRA:
+			auto_ultra.append(c[4])
+	DirAccess.remove_absolute(ProjectSettings.globalize_path(Settings.file_path))
+	Settings.file_path = real_path
+	_restore_quality(prev[0], prev[1], prev[2])
+	_check("Calidad: Ultra se guarda y carga; cfg antiguos 0–2 iguales; Auto nunca elige Ultra",
+		ultra_ok and legacy == [true, true, true] and clamp_ok and auto_ultra.is_empty(),
+		"Ultra %s · antiguos %s · acotado %s · auto→Ultra %s" % [ultra_ok, legacy, clamp_ok, auto_ultra])
+
+## Web/móvil encima de Ultra: sin MSAA, destellos ni SSR, bilinear, sombras acotadas
+## y menos densidad (props, partículas y proyectiles).
+func _test_calidad_web_on_ultra() -> void:
+	var prev: Array = [Settings.quality, Settings.quality_auto, Settings.render_scale]
+	var env: Environment = (_arena().get_node("WorldEnvironment") as WorldEnvironment).environment
+	var sun := _arena().get_node("Sun") as DirectionalLight3D
+	var barrels: MultiMesh = _mm("Barrels")
+	Settings.force_web_profile = true
+	Settings.set_quality(Settings.Quality.ULTRA)
+	var u: Dictionary = Settings.PROFILES[Settings.Quality.ULTRA]
+	var prof: Dictionary = Settings.profile()
+	var root: Window = get_tree().root
+	var ok: bool = root.msaa_3d == Viewport.MSAA_DISABLED and not FX.lights_enabled and not env.ssr_enabled \
+		and root.scaling_3d_mode == Viewport.SCALING_3D_MODE_BILINEAR and int(prof.shadow) <= 4096 \
+		and sun.directional_shadow_mode != DirectionalLight3D.SHADOW_PARALLEL_4_SPLITS \
+		and barrels.visible_instance_count == int(barrels.instance_count * 0.8) \
+		and is_equal_approx(FX.particle_scale, float(u.particles) * 0.8) \
+		and Projectile.max_live_player == int(int(u.proj[0]) * 0.75) and Settings.render_scale <= 0.8 \
+		and String(prof.name) == "Ultra · Web"
+	var detail: String = "msaa %d luces %s ssr %s modo %d atlas %d cortes %d bidones %d/%d part %.2f proj %d escala %.2f" % [
+		root.msaa_3d, FX.lights_enabled, env.ssr_enabled, root.scaling_3d_mode, int(prof.shadow), sun.directional_shadow_mode,
+		barrels.visible_instance_count, barrels.instance_count, FX.particle_scale, Projectile.max_live_player, Settings.render_scale]
+	_restore_quality(prev[0], prev[1], prev[2])
+	_check("Calidad: modificador Web/móvil sobre Ultra (sin MSAA, destellos ni SSR; menos densidad)", ok, detail)
+
+## Cambiar de perfil en caliente: no crea luces, no cambia pools ni colisiones, y solo
+## la distancia de dibujo de enemigos queda marcada como pendiente de reinicio (también en la pausa).
+func _test_calidad_hot_switch() -> void:
+	var prev: Array = [Settings.quality, Settings.quality_auto, Settings.render_scale]
+	var pm := main.get_node("PauseMenu") as PauseMenu
+	var lights0: int = get_tree().current_scene.find_children("*", "Light3D", true, false).size()
+	var fx0: int = FX._emitters.size()
+	var rib := FXRibbons.instance()
+	var rib0: int = rib.get_child_count()
+	var fp0: String = _arena_fingerprint(_arena())
+	var start_view: float = float(Settings._scene_profile.get("enemy_view", Settings.enemy_view_distance()))
+	var marks: Array = []
+	for q: int in [3, 0, 2, 1, 3]:
+		Settings.set_quality(q)
+		var pend: PackedStringArray = Settings.pending_restart()
+		var differs: bool = not is_equal_approx(float(Settings.PROFILES[q].enemy_view), start_view)
+		marks.append(pend == (PackedStringArray(["enemy_view"]) if differs else PackedStringArray()) \
+			and pm.restart_hint.visible == differs and (not differs or pm.restart_hint.text.contains("enemigos")))
+	var lights1: int = get_tree().current_scene.find_children("*", "Light3D", true, false).size()
+	var fp1: String = _arena_fingerprint(_arena())
+	var ui_ok: bool = pm.quality_option.item_count == 5 and pm.quality_option.get_item_text(4).begins_with("Ultra") \
+		and pm.restart_scene_btn != null and pm.restart_scene_btn.pressed.is_connected(pm.restart_scene) \
+		and is_equal_approx(pm.render_scale_slider.value, Settings.render_scale)
+	_restore_quality(prev[0], prev[1], prev[2])
+	_check("Calidad: cambio en caliente sin luces nuevas, pools ni colisiones distintas; marca lo que requiere reinicio",
+		lights1 == lights0 and FX._emitters.size() == fx0 and rib.get_child_count() == rib0 and rib0 == FXRibbons.MAX_RIBBONS \
+			and fp0 == fp1 and not marks.has(false) and ui_ok,
+		"luces %d→%d · emisores %d→%d · cintas %d→%d · colisiones iguales %s · marcas %s · UI %s" % [
+			lights0, lights1, fx0, FX._emitters.size(), rib0, rib.get_child_count(), fp0 == fp1, marks, ui_ok])
+
+## Topes de uso de FX/cintas por perfil: con Bajo, 30 efectos usan ≤ 20 emisores y
+## solo 4 dueños obtienen cinta; el tamaño de los pools no cambia.
+func _test_calidad_fx_caps() -> void:
+	var prev: Array = [Settings.quality, Settings.quality_auto, Settings.render_scale]
+	Settings.set_quality(Settings.Quality.LOW)
+	var size0: int = FX._emitters.size()
+	var used: Dictionary = {}
+	for i: int in 30:
+		var p: CPUParticles3D = FX._next_emitter()
+		used[p.get_instance_id()] = true
+	var size1: int = FX._emitters.size()
+	var rib := FXRibbons.instance()
+	FX.ribbon_clear_all()
+	var owners: Array[Node] = []
+	var granted: int = 0
+	for i: int in 6:
+		var o := Node.new()
+		owners.append(o)
+		rib.feed(o, 0, Vector3(i, 2, 0), 1.0, Color.WHITE, false)
+		granted += rib.owned_count(o)
+	FX.ribbon_clear_all()
+	Settings.set_quality(Settings.Quality.ULTRA)
+	var granted_ultra: int = 0
+	for o: Node in owners:
+		rib.feed(o, 0, Vector3(0, 2, 0), 1.0, Color.WHITE, false)
+		granted_ultra += rib.owned_count(o)
+	FX.ribbon_clear_all()
+	for o: Node in owners:
+		o.free()
+	_restore_quality(prev[0], prev[1], prev[2])
+	_check("Calidad: topes de uso de emisores y cintas por perfil sin cambiar los pools",
+		used.size() <= 20 and size1 <= FX.MAX_EMITTERS and size1 >= size0 and granted == 4 and granted_ultra == 6 \
+			and rib.get_child_count() == FXRibbons.MAX_RIBBONS,
+		"emisores usados %d (pool %d→%d) · cintas Bajo %d · Ultra %d · pool cintas %d" % [
+			used.size(), size0, size1, granted, granted_ultra, rib.get_child_count()])
+
+## Reiniciar escena reaplica el perfil: una escena recién construida recibe sombras,
+## cascadas, SSR y densidad del perfil vigente, fija lo pendiente y los zombis nuevos
+## usan la distancia de dibujo del perfil.
+func _test_calidad_restart_scene() -> void:
+	var prev: Array = [Settings.quality, Settings.quality_auto, Settings.render_scale]
+	Settings.set_quality(Settings.Quality.LOW)
+	Settings.apply_to_scene(get_tree().current_scene)  # escena "construida" en Bajo
+	Settings._scene_id = 0
+	Settings.apply_to_scene(get_tree().current_scene)
+	Settings.set_quality(Settings.Quality.ULTRA)
+	var pending_before: bool = Settings.needs_restart("enemy_view")
+	var fresh := (load("res://scenes/arena/Arena.tscn") as PackedScene).instantiate()
+	Settings.apply_to_scene(fresh)  # lo que hace la escena reconstruida al cargar
+	var sun := fresh.find_child("Sun", true, false) as DirectionalLight3D
+	var env: Environment = (fresh.find_child("WorldEnvironment", true, false) as WorldEnvironment).environment
+	var mm: MultiMesh = (fresh.find_child("Barrels", true, false) as MultiMeshInstance3D).multimesh
+	var reapplied: bool = sun.shadow_enabled and sun.directional_shadow_mode == DirectionalLight3D.SHADOW_PARALLEL_4_SPLITS \
+		and env.ssr_enabled and env.ssao_enabled and mm.visible_instance_count == -1
+	var pending_after: bool = Settings.needs_restart("enemy_view")
+	var z := Zombie.create(load("res://data/zombies/runner.tres") as ZombieData)
+	var z_view: float = -1.0
+	if z != null:
+		add_child(z)
+		await _frames(1)
+		var mi := z.find_children("*", "MeshInstance3D", true, false)
+		z_view = (mi[0] as MeshInstance3D).visibility_range_end if not mi.is_empty() else -1.0
+		z.queue_free()
+	fresh.free()
+	Settings._scene_id = 0
+	_restore_quality(prev[0], prev[1], prev[2])
+	_check("Calidad: Reiniciar escena reaplica el perfil y limpia lo pendiente",
+		pending_before and reapplied and not pending_after and (z == null or is_equal_approx(z_view, 240.0)),
+		"pendiente antes %s · reaplicado %s · pendiente después %s · zombi nuevo vista %.0f" % [pending_before, reapplied, pending_after, z_view])

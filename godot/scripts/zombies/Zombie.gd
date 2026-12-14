@@ -642,7 +642,7 @@ func _build() -> void:
 		_sac = _box(torso, Vector3(0.85, 0.75, 0.6) * s, Vector3(0.0, 0.45 * s, -0.42 * s), _glow_mat, false)
 	for n: Node in _visual.find_children("*", "MeshInstance3D", true, false):
 		var mi := n as MeshInstance3D
-		mi.visibility_range_end = 190.0
+		mi.visibility_range_end = Settings.enemy_view_distance()  # fijo al construir: requiere reiniciar escena
 		mi.visibility_range_end_margin = 10.0
 		_meshes.append(mi)
 	_build_halo()
