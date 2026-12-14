@@ -829,3 +829,28 @@ Rama `etapa-4.9a-vuelo-inercia` (sobre `main`). Objetivo: que volar se sienta pe
 ### Siguiente
 - Fase C: menú de pausa nuevo con Reiniciar oleada y Reiniciar partida.
 - Etapa Modelos (propuesta, pendiente de OK): primitivas `HullMesh` (placas cónicas o achaflanadas, piezas torneadas), siluetas nuevas para los 7 chasis y los zombis, y paneles en el shader. Mismo presupuesto de mallas y sin luces nuevas.
+
+## Etapa Modelos · M1 + M2 (2026-12-14)
+Rama `etapa-modelos-m1`. Técnica procedural (sin Blender), piloto GV-3 + zombi runner.
+
+**M1 · `HullMesh` + `MeshMerge`**
+- `scripts/core/HullMesh.gd`: `shaped()` (caja biselada en tronco de pirámide, cuña o placa inclinada), `lathe()` (pieza torneada: articulaciones con anillos, toberas) y `blob()` (volumen orgánico con bultos). Misma convención de color de vértice que `BevelMesh`, con caché.
+- `scripts/core/MeshMerge.gd`: junta las piezas estáticas hijas directas de cada pivote en una sola malla (`HullMerged`). Las piezas de casco van en UNA superficie con un material único (`use_role_table` en `mecha_hull`: tabla de color/metálico/rugosidad/desgaste/energía/rim/calor por rol; CUSTOM0 = posición local + rol, CUSTOM1 = normal local, así los paneles se ven igual). Otros materiales: una superficie por material.
+- No se fusionan las piezas que el código busca o anima: `ChassisBuilder.MERGE_KEEP_NAMES` (Rifle, Cannon, JetGun, Visor, Saya, Core) y `MERGE_KEEP_PREFIXES` (Scarf, Wheel, Flame, BerserkVent, rotores, Vane, UnitMark, Model_). Zombis: placas del bruto y saco del escupidor quedan sueltos; piel + hueso en una superficie (`zombie_skin` con `merged`).
+- Interruptores: `ChassisBuilder.merge_enabled`, `Zombie.merge_enabled`. Informe: `res://tools/model_report.tscn`.
+
+**M2 · piloto**
+- GV-3 (`_v2`): torso, muslos, espinillas, pies, brazos, pelvis y cintura en tronco de pirámide; articulaciones torneadas; toberas en campana; hombreras en capas con rejilla; pistones de rodilla y codo; tomas de aire, flancos y abdomen segmentado. Cabeza y mochila siguen siendo los `.glb` de `gv3`.
+- Runner: piel con `HullMesh.blob`, cresta de púas y garras.
+- Capturas: `res://tools/snap_models.tscn -- <png> <ángulo> mecha|zombis`.
+
+**Medido (VM, llvmpipe, Compatibility)**
+| | Antes | Después |
+|---|---|---|
+| Superficies por mecha (forma robot) | 72–98 | 21–32 (−60 a −72 %) |
+| Superficies por zombi | 22–30 | 11–15 (−40 a −63 %) |
+| StressBench Bajo 1080p: draw calls media / máx | 338 / 511 | 288 / 396 |
+| Primitivas | 57 k | 65 k |
+En la VM solo hay ~5 zombis vivos (CPU lenta): con horda real el ahorro por zombi pesa más. El resto de llamadas es la arena: la meta ≤ 180 en Bajo queda para M4 (LOD + arena).
+
+Pruebas: 103 (99 + 4 `modelos`). `GODOT_TEST_ONLY=modelos`.
