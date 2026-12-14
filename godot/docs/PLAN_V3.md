@@ -712,3 +712,32 @@ Rama `etapa-controles-movil-moba`. Nuevo preset **MOBA**, que es el preset por d
 - Transformación sin cambios: un toque cicla; mantener abre el selector radial (mechas con dos transformaciones: GV-3 y M-9).
 - `quick_boost` queda sin tecla propia (lo pulsa `MechaInput` al detectar el doble toque); `sprint` = Shift / B. `sprint_factor()` vale en robot y vehículo de tierra.
 - Pruebas: 85 → 87 (`_test_sprint_dash_keys`, `_test_moba_jump_button`). Dos pruebas MOBA de la etapa anterior se ajustaron al nuevo comportamiento pedido (BOOST y ATAQUE mantenido).
+
+---
+
+## Etapa UI · escalado (`etapa-ui-escalado`) — Fase A: puntero y resolución
+
+### Diagnóstico del desfase del clic
+1. **Toques convertidos en clics (confirmado y corregido).** `TouchControls._forward_to_gui` inyectaba con `Input.parse_input_event` posiciones en coordenadas del viewport (1920×1080 estirado). Godot las trata como coordenadas de ventana y vuelve a aplicarles el estiramiento `canvas_items`, así que el clic solo caía bien con una ventana de exactamente 1920×1080. Con el código anterior acertaba 6 de 24 casos en la prueba nueva. Ahora se convierten con `get_final_transform()`. Afecta a laptops táctiles, celulares y tablets en la pausa y el hangar.
+2. **Ventana más grande que el área útil (corregido).** El proyecto abría la ventana a 1920×1080. En un monitor 1080p con Windows al 125–150 % no cabe (barra de título y barra de tareas). Ahora arranca en 1600×900, se maximiza en "Nativa" y una resolución fija se ajusta al área útil descontando la decoración.
+3. **Ratón real:** la prueba nueva recorre 320 controles en 8 tamaños y aspectos de ventana (720p, 1366×768, 1080p, 1440p, 4K, 2560×1080, 3440×1440 y 1024×640) y en todos el control bajo el cursor coincide con el que se ve. Las listas desplegables también eligen el elemento correcto.
+
+### Ajustes nuevos (`Settings.gd`)
+- `window_mode`: Ventana / Sin bordes (pantalla completa sin cambiar el modo del monitor) / Pantalla completa (exclusiva). Un `settings.cfg` antiguo con `fullscreen = true` pasa a Sin bordes.
+- `resolution_index`: Nativa, 720p, 1080p, 1440p, 4K, 2560×1080 y 3440×1440. La lista solo ofrece las que caben en el monitor.
+  - **En Ventana:** la resolución fija el tamaño de la ventana, ajustado al área útil, y "Nativa" la maximiza.
+  - **En Sin bordes y Pantalla completa:** la ventana ocupa el monitor y la resolución limita los píxeles 3D mediante `effective_3d_scale`. El HUD y los menús se siguen viendo nítidos.
+- La ventana solo se reajusta cuando cambia el modo o la resolución, no al mover otros ajustes.
+- `project.godot`: `window_width/height_override = 1600×900`, `resizable` y `allow_hidpi` explícitos. El `stretch` sigue en `canvas_items` + `expand`, de modo que en UltraWide se ve más campo a los lados sin deformar la imagen.
+
+### Pruebas (87 → 93, `GODOT_TEST_ONLY=ui`)
+1. Ajuste al área útil, lista de resoluciones según el monitor y escala 3D efectiva.
+2. Guardar y cargar el modo y la resolución, migración del ajuste antiguo y aplicación.
+3. Ratón real: control visible = control bajo el cursor en 8 tamaños y aspectos.
+4. Toque → clic en la pausa en 8 tamaños (falla con el código anterior).
+5. Listas desplegables: el clic elige el elemento bajo el ratón.
+6. Tras cerrar la pausa y el hangar no queda ningún control oculto capturando el ratón.
+
+### Siguiente
+- Fase B: perfil Ultra, FSR/escala 3D por perfil y densidad de efectos.
+- Fase C: menú de pausa nuevo con Reiniciar oleada y Reiniciar partida.

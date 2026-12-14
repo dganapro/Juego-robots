@@ -22,6 +22,7 @@ const C_OK := Color(0.45, 1.0, 0.6)
 
 ## Ajustes táctiles del esquema MOBA (pruebas).
 var touch_scale_slider: HSlider
+var resolution_option: OptionButton
 var touch_opacity_slider: HSlider
 var mecha: MechaController
 var hud: HUD
@@ -256,11 +257,19 @@ func _build_settings(area: Control) -> Control:
 	page.add_child(tabs)
 	# --- Pantalla ---
 	var disp := _tab(tabs, "Pantalla")
-	var fs := _check(disp, "Pantalla completa", Settings.fullscreen, func(v: bool) -> void:
-		Settings.fullscreen = v
-		Settings.apply())
-	fs.disabled = OS.has_feature("web")  # en web: botón ⛶ de la página
-	_first_focus["settings"] = fs
+	var desktop: bool = not OS.has_feature("web") and not OS.has_feature("mobile")
+	var wm := _option(disp, "Modo de ventana", Array(Settings.WINDOW_MODE_NAMES), int(Settings.window_mode), func(i: int) -> void:
+		Settings.set_window_mode(i))
+	wm.disabled = not desktop  # en web: botón ⛶ de la página; en móvil siempre completa
+	_first_focus["settings"] = wm
+	# Solo las resoluciones que caben en el monitor (Nativa siempre).
+	var avail: PackedInt32Array = Settings.available_resolutions(DisplayServer.screen_get_size())
+	var res_names: Array = []
+	for i: int in avail:
+		res_names.append(String(Settings.RESOLUTIONS[i].name))
+	resolution_option = _option(disp, "Resolución", res_names, maxi(avail.find(Settings.resolution_index), 0), func(i: int) -> void:
+		Settings.set_resolution(avail[i]))
+	resolution_option.disabled = not desktop
 	_check(disp, "V-Sync (sin tearing; desactivar puede subir FPS y calor)", Settings.vsync, func(v: bool) -> void:
 		Settings.vsync = v
 		Settings.apply())

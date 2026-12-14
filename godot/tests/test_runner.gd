@@ -137,6 +137,13 @@ func _run() -> void:
 	await _test_moba_purge_lock_indicator()
 	await _test_sprint_dash_keys()
 	await _test_moba_jump_button()
+	# --- UI: escalado de ventana/resolución y alineación del puntero ---
+	await _test_ui_resolution_math()
+	await _test_ui_resolution_persist()
+	await _test_ui_pointer_alignment()
+	await _test_ui_touch_click_alignment()
+	await _test_ui_popup_alignment()
+	await _test_ui_no_blockers_after_close()
 
 	_finish()
 
@@ -189,6 +196,13 @@ func _run_only(group: String) -> void:
 			await _test_moba_purge_lock_indicator()
 			await _test_sprint_dash_keys()
 			await _test_moba_jump_button()
+		"ui":
+			await _test_ui_resolution_math()
+			await _test_ui_resolution_persist()
+			await _test_ui_pointer_alignment()
+			await _test_ui_touch_click_alignment()
+			await _test_ui_popup_alignment()
+			await _test_ui_no_blockers_after_close()
 		"perfiles":
 			await _test_quality_profiles()
 			await _test_quality_detect_and_persist()
@@ -3800,3 +3814,256 @@ func _test_moba_jump_button() -> void:
 	_moba_off()
 	_check("MOBA: botón SALTO en tierra salta y se suelta limpio",
 		jumped and released, "salto %s · suelto %s" % [jumped, released])
+
+# =====================================================================
+# UI · escalado de ventana/resolución y alineación del puntero
+# =====================================================================
+## Tamaños de ventana a simular: 16:9 (720p, 1080p, 1440p, 4K), 1366×768,
+## UltraWide 21:9 (2560×1080, 3440×1440) y una ventana pequeña redimensionada.
+const UI_SIZES: Array[Vector2i] = [Vector2i(1280, 720), Vector2i(1366, 768), Vector2i(1920, 1080),
+	Vector2i(2560, 1440), Vector2i(3840, 2160), Vector2i(2560, 1080), Vector2i(3440, 1440), Vector2i(1024, 640)]
+
+func _pframes(n: int) -> void:
+	for i: int in n:
+		await get_tree().process_frame
+
+## Mueve el ratón "real" (coordenadas de ventana) sobre un punto del viewport.
+func _mouse_to(p_vp: Vector2) -> void:
+	var wp: Vector2 = get_tree().root.get_final_transform() * p_vp
+	var mm := InputEventMouseMotion.new()
+	mm.position = wp
+	mm.global_position = wp
+	Input.parse_input_event(mm)
+	await _pframes(2)
+
+func _hover_hits(c: Control) -> bool:
+	var h: Control = get_tree().root.gui_get_hovered_control()
+	return h != null and (h == c or c.is_ancestor_of(h))
+
+func _interactive_controls(page: Node) -> Array[Control]:
+	var out: Array[Control] = []
+	for n: Node in page.find_children("*", "Control", true, false):
+		var c := n as Control
+		if not c.is_visible_in_tree() or c.mouse_filter == Control.MOUSE_FILTER_IGNORE:
+			continue
+		if (c is BaseButton and not (c as BaseButton).disabled) or c is Slider:
+			out.append(c)
+	return out
+
+func _test_ui_resolution_math() -> void:
+	# Ajuste al área útil: 1080p en un monitor 1080p con barra de título/tareas se reduce
+	# conservando 16:9; UltraWide en monitor 16:9 conserva 21:9; cabe = igual.
+	var f1: Vector2i = Settings.fit_resolution(Vector2i(1920, 1080), Vector2i(1920, 1010))
+	var f2: Vector2i = Settings.fit_resolution(Vector2i(3440, 1440), Vector2i(2560, 1400))
+	var f3: Vector2i = Settings.fit_resolution(Vector2i(1280, 720), Vector2i(2560, 1400))
+	var fit_ok: bool = f1.y <= 1010 and absf(float(f1.x) / f1.y - 16.0 / 9.0) < 0.01 \
+		and f2.x <= 2560 and absf(float(f2.x) / f2.y - 3440.0 / 1440.0) < 0.01 and f3 == Vector2i(1280, 720)
+	# Lista según el monitor: 1080p no ofrece 1440p/4K/UWQHD; 4K ofrece todas menos UWQHD (3440 ≤ 3840 sí).
+	var l1080: PackedInt32Array = Settings.available_resolutions(Vector2i(1920, 1080))
+	var l4k: PackedInt32Array = Settings.available_resolutions(Vector2i(3840, 2160))
+	var luw: PackedInt32Array = Settings.available_resolutions(Vector2i(3440, 1440))
+	var list_ok: bool = l1080 == PackedInt32Array([0, 1, 2]) and l4k.size() == Settings.RESOLUTIONS.size() \
+		and luw.has(6) and luw.has(5) and luw.has(3) and not luw.has(4)
+	# Escala 3D: 1080p a pantalla completa en 4K = 0,5 de los píxeles por eje; en ventana no reduce dos veces.
+	var e1: float = Settings.effective_3d_scale(1.0, Vector2i(1920, 1080), Vector2i(3840, 2160), true)
+	var e2: float = Settings.effective_3d_scale(0.8, Vector2i(1920, 1080), Vector2i(1920, 1080), false)
+	var e3: float = Settings.effective_3d_scale(1.0, Vector2i.ZERO, Vector2i(2560, 1440), true)
+	var e4: float = Settings.effective_3d_scale(0.5, Vector2i(1280, 720), Vector2i(3840, 2160), true)
+	var scale_ok: bool = is_equal_approx(e1, 0.5) and is_equal_approx(e2, 0.8) and is_equal_approx(e3, 1.0) and is_equal_approx(e4, 0.25)
+	_check("UI: resolución ajustada al área útil, lista por monitor (16:9, 2K, 4K, 21:9) y escala 3D efectiva",
+		fit_ok and list_ok and scale_ok, "ajuste %s %s %s · listas %s/%s/%s · escala %.2f %.2f %.2f %.2f" % [
+			f1, f2, f3, l1080, l4k, luw, e1, e2, e3, e4])
+
+func _test_ui_resolution_persist() -> void:
+	var real_path: String = Settings.file_path
+	var snap: Array = [Settings.window_mode, Settings.resolution_index, Settings.render_scale]
+	Settings.file_path = "user://settings_ui_test.cfg"
+	Settings.window_mode = Settings.WindowMode.FULLSCREEN
+	Settings.resolution_index = 6
+	var saved: bool = Settings.save_settings() == OK
+	Settings.window_mode = Settings.WindowMode.WINDOWED
+	Settings.resolution_index = 0
+	var loaded: bool = Settings.load_settings() and Settings.window_mode == Settings.WindowMode.FULLSCREEN \
+		and Settings.resolution_index == 6
+	# Archivo antiguo (solo "fullscreen = true"): pasa a Sin bordes, que era lo que hacía.
+	Settings.window_mode = Settings.WindowMode.WINDOWED
+	Settings.resolution_index = 0
+	var cf := ConfigFile.new()
+	cf.set_value("display", "fullscreen", true)
+	cf.save(Settings.file_path)
+	var migrated: bool = Settings.load_settings() and Settings.window_mode == Settings.WindowMode.BORDERLESS \
+		and Settings.resolution_index == 0
+	# Aplicar: en ventana (headless) la escala 3D es la elegida, sin reducción doble.
+	Settings.window_mode = Settings.WindowMode.WINDOWED
+	Settings.resolution_index = 2
+	Settings.render_scale = 0.85
+	Settings.apply()
+	var applied: bool = is_equal_approx(get_tree().root.scaling_3d_scale, 0.85)
+	DirAccess.remove_absolute(ProjectSettings.globalize_path("user://settings_ui_test.cfg"))
+	Settings.file_path = real_path
+	Settings.window_mode = snap[0]
+	Settings.resolution_index = snap[1]
+	Settings.render_scale = snap[2]
+	Settings.apply()
+	_check("UI: modo de ventana y resolución se guardan, migran desde el ajuste antiguo y se aplican",
+		saved and loaded and migrated and applied, "guarda %s · carga %s · migra %s · aplica %s" % [saved, loaded, migrated, applied])
+
+## Con el ratón real (coordenadas de ventana), el control que queda bajo el cursor es
+## exactamente el que se ve en ese punto, en todos los tamaños y aspectos de ventana.
+func _test_ui_pointer_alignment() -> void:
+	var root: Window = get_tree().root
+	var size0: Vector2i = root.size
+	var pm := main.get_node("PauseMenu") as PauseMenu
+	var hud := main.get_node("HUD") as HUD
+	if hud.is_picker_open():
+		hud._close_picker()
+	pm.open()
+	var tabs := (pm._pages["settings"] as Node).find_children("*", "TabContainer", true, false)[0] as TabContainer
+	var tested: int = 0
+	var misses: Array[String] = []
+	var outside: Array[String] = []
+	for sz: Vector2i in UI_SIZES:
+		root.size = sz
+		await _pframes(2)
+		var vis: Rect2 = root.get_visible_rect()
+		var pages: Array = [["main", -1]]
+		for t: int in tabs.get_tab_count():
+			pages.append(["settings", t])
+		for pg: Array in pages:
+			pm._show_page(String(pg[0]))
+			if int(pg[1]) >= 0:
+				tabs.current_tab = int(pg[1])
+			await _pframes(2)
+			for c: Control in _interactive_controls(pm._pages[String(pg[0])] as Node):
+				var r: Rect2 = c.get_global_rect()
+				if not vis.encloses(r):
+					outside.append("%s@%s" % [c.name, sz])
+					continue
+				await _mouse_to(r.get_center())
+				tested += 1
+				if not _hover_hits(c):
+					misses.append("%s/%s@%s" % [pg[0], (c as Control).get_class(), sz])
+	pm._show_page("main")
+	pm.close()
+	root.size = size0
+	await _pframes(2)
+	_check("UI: el control bajo el ratón coincide con el visible (720p, 1080p, 1440p, 4K, 21:9, ventana pequeña)",
+		tested > 60 and misses.is_empty() and outside.is_empty(),
+		"probados %d · desfasados %s · fuera de pantalla %s" % [tested, misses.slice(0, 5), outside.slice(0, 5)])
+
+## Toques convertidos en clics en la pausa (pantallas táctiles en PC y celulares):
+## antes se inyectaban en coordenadas del viewport y el clic caía desplazado.
+func _test_ui_touch_click_alignment() -> void:
+	var root: Window = get_tree().root
+	var size0: Vector2i = root.size
+	var pm := main.get_node("PauseMenu") as PauseMenu
+	var tc := main.find_child("TouchControls", true, false) as TouchControls
+	pm.open()
+	var probe := Button.new()
+	probe.text = "PRUEBA"
+	probe.size = Vector2(160, 60)
+	var hits: Array[int] = [0]
+	probe.pressed.connect(func() -> void: hits[0] += 1)
+	pm.add_child(probe)
+	var expected: int = 0
+	var spots: Array[Vector2] = [Vector2(0.15, 0.2), Vector2(0.8, 0.75), Vector2(0.5, 0.9)]
+	for sz: Vector2i in UI_SIZES:
+		root.size = sz
+		await _pframes(2)
+		var vis: Rect2 = root.get_visible_rect()
+		for f: Vector2 in spots:
+			probe.position = vis.position + vis.size * f - probe.size * 0.5
+			await _pframes(1)
+			var at: Vector2 = probe.get_global_rect().get_center()
+			for pressed: bool in [true, false]:
+				var t := InputEventScreenTouch.new()
+				t.index = 0
+				t.pressed = pressed
+				t.position = at
+				tc._forward_to_gui(t)
+				await _pframes(2)
+			expected += 1
+	probe.queue_free()
+	pm.close()
+	root.size = size0
+	await _pframes(2)
+	_check("UI: un toque en la pausa pulsa el botón que está debajo en todos los tamaños de ventana",
+		hits[0] == expected, "pulsaciones %d de %d" % [hits[0], expected])
+
+## Listas desplegables (OptionButton): el elemento resaltado es el que está bajo el ratón.
+func _test_ui_popup_alignment() -> void:
+	var root: Window = get_tree().root
+	var size0: Vector2i = root.size
+	var pm := main.get_node("PauseMenu") as PauseMenu
+	pm.open()
+	pm._show_page("settings")
+	((pm._pages["settings"] as Node).find_children("*", "TabContainer", true, false)[0] as TabContainer).current_tab = 0
+	await _pframes(2)
+	# La lista de resolución: elegir con el ratón el último elemento visible.
+	var opt: OptionButton = pm.resolution_option
+	var res0: int = Settings.resolution_index
+	var ok_count: int = 0
+	var total: int = 0
+	var detail: Array[String] = []
+	for sz: Vector2i in [Vector2i(1920, 1080), Vector2i(3440, 1440), Vector2i(1280, 720), Vector2i(3840, 2160)]:
+		root.size = sz
+		await _pframes(2)
+		opt.select(0)
+		opt.show_popup()
+		await _pframes(30)   # PopupMenu ignora clics durante un instante tras abrirse
+		var pop: PopupMenu = opt.get_popup()
+		var item: int = pop.item_count - 1
+		var row_h: float = float(pop.size.y) / float(pop.item_count)
+		var p_vp := Vector2(pop.position) + Vector2(pop.size.x * 0.5, row_h * (item + 0.5))
+		await _mouse_to(p_vp)
+		var wp: Vector2 = root.get_final_transform() * p_vp
+		for pressed: bool in [true, false]:
+			var mb := InputEventMouseButton.new()
+			mb.button_index = MOUSE_BUTTON_LEFT
+			mb.pressed = pressed
+			mb.position = wp
+			mb.global_position = wp
+			mb.button_mask = MOUSE_BUTTON_MASK_LEFT if pressed else 0
+			Input.parse_input_event(mb)
+			await _pframes(3)
+		total += 1
+		if opt.selected == item:
+			ok_count += 1
+		else:
+			detail.append("%s→%d" % [sz, opt.selected])
+		if pop.visible:
+			pop.hide()
+		await _pframes(1)
+	Settings.set_resolution(res0)
+	pm._show_page("main")
+	pm.close()
+	root.size = size0
+	await _pframes(2)
+	_check("UI: en las listas desplegables el clic elige el elemento bajo el ratón (16:9, 21:9, 720p, 4K)",
+		opt != null and total > 0 and ok_count == total, "%d de %d · %s" % [ok_count, total, detail])
+
+## Al cerrar la pausa y el hangar no queda ningún Control invisible capturando el ratón.
+func _test_ui_no_blockers_after_close() -> void:
+	var root: Window = get_tree().root
+	var pm := main.get_node("PauseMenu") as PauseMenu
+	var hud := main.get_node("HUD") as HUD
+	pm.open()
+	pm._show_page("settings")
+	await _pframes(2)
+	pm.close()
+	hud.open_hangar_screen()
+	await _pframes(3)
+	hud.hangar_screen.close(true)
+	await _pframes(3)
+	var blockers: Array[String] = []
+	var vis: Rect2 = root.get_visible_rect()
+	for fx: float in [0.1, 0.3, 0.5, 0.7, 0.9]:
+		for fy: float in [0.15, 0.5, 0.85]:
+			await _mouse_to(vis.position + vis.size * Vector2(fx, fy))
+			var h: Control = root.gui_get_hovered_control()
+			if h == null:
+				continue
+			if pm.is_ancestor_of(h) or hud.hangar_screen.is_ancestor_of(h) or not h.is_visible_in_tree():
+				blockers.append("%s@%.1f,%.1f" % [h.name, fx, fy])
+	_check("UI: tras cerrar pausa y hangar ningún control oculto bloquea o desplaza el ratón",
+		blockers.is_empty() and not pm.is_open() and not hud.hangar_screen.is_open(), "bloqueos %s" % [blockers])
