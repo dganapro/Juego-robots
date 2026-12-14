@@ -27,9 +27,12 @@ func physics_update(delta: float) -> void:
 
 	# Propulsión sostenida: tras un instante si saltó, inmediata si cae
 	var wants_hover: bool = pressed(InputSetup.JUMP_ASCEND) and (not _jumped or time_in_state > 0.18)
-	if wants_hover and mecha.drain_energy(mecha.hover_energy_per_sec * delta):
-		mecha.velocity.y = move_toward(mecha.velocity.y, mecha.hover_rise_speed, mecha.hover_thrust * delta)
-		thrust(0.75)
+	var spool: float = mecha.update_spool(wants_hover and mecha.energy > 0.0, delta)
+	if wants_hover and mecha.drain_energy(mecha.hover_energy_per_sec * delta * (0.5 + 0.5 * spool)):
+		# Empuje con régimen y masa: frena la caída y sube progresivamente (no en recta).
+		var a: float = mecha.hover_thrust * mecha.inertia_scale() * (0.35 + 0.65 * spool)
+		mecha.velocity.y = move_toward(mecha.velocity.y, mecha.hover_rise_speed, a * delta)
+		thrust(0.45 + 0.3 * spool)
 	else:
 		mecha.apply_gravity(delta)
 		thrust(0.0 if time_in_state > 0.25 or not _jumped else 0.45)
