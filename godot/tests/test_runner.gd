@@ -135,6 +135,8 @@ func _run() -> void:
 	await _test_moba_context_forms()
 	await _test_moba_form_selector()
 	await _test_moba_purge_lock_indicator()
+	# --- Etapa 4.9a: vuelo con inercia, postura y cámara ---
+	await _run_only("vuelo")
 
 	_finish()
 
@@ -185,6 +187,13 @@ func _run_only(group: String) -> void:
 			await _test_moba_context_forms()
 			await _test_moba_form_selector()
 			await _test_moba_purge_lock_indicator()
+		"vuelo":
+			await _test_flight_inertia()
+			await _test_boost_momentum()
+			await _test_flight_mass_load()
+			await _test_air_pose()
+			await _test_flight_camera()
+			await _test_flight_fx()
 		"perfiles":
 			await _test_quality_profiles()
 			await _test_quality_detect_and_persist()
@@ -3688,3 +3697,219 @@ func _count_lights(n: Node) -> int:
 	for ch: Node in n.get_children():
 		c += _count_lights(ch)
 	return c
+
+
+# =====================================================================
+# Etapa 4.9a · Vuelo con inercia, postura y respuesta de cámara
+# =====================================================================
+## Pasa a caza (GV-3, armado limpio) y lo deja flotando a `alt` metros.
+func _to_jet(alt: float = 18.0) -> void:
+	await _reset_gv3(Vector3(20.0, 0.0, 100.0))
+	_clear_build(gv3.get_node("Build") as BuildManager)
+	await _frames(2)
+	await _tap(IN.TRANSFORM)
+	await _seconds(gv3.transform_duration + 0.15)
+	gv3.global_position.y = alt
+	gv3.velocity = Vector3.ZERO
+	gv3.thrust_spool = 0.0
+	gv3.energy = gv3.max_energy
+	gv3.reset_physics_interpolation()
+	await _frames(3)
+
+func _back_to_robot() -> void:
+	_release_all()
+	if gv3.mode != MechaController.Mode.ROBOT:
+		await _tap(IN.TRANSFORM)
+		await _seconds(gv3.transform_duration + 0.2)
+	await _seconds(1.5)
+
+## Empuje con régimen: arranca suave, llega a la punta y al soltar planea (frena
+## más lento de lo que acelera). La vertical también sube en curva y conserva inercia.
+func _test_flight_inertia() -> void:
+	await _to_jet()
+	var top: float = gv3.flight_speed
+	Input.action_press(IN.MOVE_FORWARD)
+	await _frames(6)
+	var early: float = gv3.horizontal_speed()
+	var t_up: float = 6.0 / 60.0
+	while gv3.horizontal_speed() < top * 0.5 and t_up < 5.0:
+		await _frames(1)
+		t_up += 1.0 / 60.0
+	await _seconds(3.0)
+	var peak: float = gv3.horizontal_speed()
+	Input.action_release(IN.MOVE_FORWARD)
+	var t_down: float = 0.0
+	while gv3.horizontal_speed() > peak * 0.5 and t_down < 8.0:
+		await _frames(1)
+		t_down += 1.0 / 60.0
+	# Vertical: subir en curva y seguir subiendo un instante al soltar.
+	gv3.velocity = Vector3.ZERO
+	gv3.thrust_spool = 0.0
+	Input.action_press(IN.JUMP_ASCEND)
+	await _frames(6)
+	var vy_early: float = gv3.velocity.y
+	await _seconds(1.2)
+	var vy_full: float = gv3.velocity.y
+	Input.action_release(IN.JUMP_ASCEND)
+	await _frames(8)
+	var vy_carry: float = gv3.velocity.y
+	await _seconds(1.5)
+	var vy_settled: float = absf(gv3.velocity.y)
+	await _back_to_robot()
+	var ok: bool = early < top * 0.12 and absf(peak - top) < top * 0.06 and t_down > t_up * 1.3 \
+		and vy_early < gv3.flight_vertical_speed * 0.4 and vy_full > gv3.flight_vertical_speed * 0.9 \
+		and vy_carry > vy_full * 0.4 and vy_settled < 1.0
+	_check("Vuelo con inercia: el empuje arranca con régimen (no instantáneo), alcanza la punta, al soltar planea (frena más lento de lo que acelera); la vertical sube en curva y conserva inercia al soltar",
+		ok, "0,1 s %.1f m/s · 50 %% en %.2f s · punta %.1f/%.0f · cae al 50 %% en %.2f s · vy 0,1 s %.1f → %.1f · al soltar %.1f · estable %.2f" % [
+			early, t_up, peak, top, t_down, vy_early, vy_full, vy_carry, vy_settled])
+
+## Quick Boost en vuelo y en el aire conserva el momento previo (encadenar sin cortes);
+## en suelo la distancia sigue exacta (la cubre _test_quick_boost).
+func _test_boost_momentum() -> void:
+	await _to_jet()
+	Input.action_press(IN.MOVE_FORWARD)
+	await _seconds(2.5)
+	Input.action_release(IN.MOVE_FORWARD)
+	var fwd0: float = -gv3.velocity.z
+	Input.action_press(IN.MOVE_RIGHT)
+	await _tap(IN.QUICK_BOOST)
+	var boosted: bool = gv3.state_machine.current_name() == &"QuickBoost"
+	await _seconds(gv3.boost_duration)
+	Input.action_release(IN.MOVE_RIGHT)
+	var fwd_jet: float = -gv3.velocity.z
+	var side_jet: float = gv3.velocity.x
+	await _back_to_robot()
+	# Robot en el aire: avanza, boost lateral y conserva parte del avance.
+	await _reset_gv3(Vector3(20.0, 0.0, 100.0))
+	await _tap(IN.JUMP_ASCEND)
+	Input.action_press(IN.JUMP_ASCEND)
+	Input.action_press(IN.MOVE_FORWARD)
+	await _seconds(0.8)
+	var fwd_r0: float = -gv3.velocity.z
+	Input.action_release(IN.MOVE_FORWARD)
+	Input.action_press(IN.MOVE_RIGHT)
+	await _tap(IN.QUICK_BOOST)
+	await _seconds(gv3.boost_duration - 2.0 / 60.0)
+	var fwd_r: float = -gv3.velocity.z
+	var side_r: float = gv3.velocity.x
+	_release_all()
+	await _seconds(2.0)
+	var ok: bool = boosted and fwd0 > gv3.flight_speed * 0.7 and fwd_jet > fwd0 * 0.3 and side_jet > 0.0 \
+		and fwd_r0 > 5.0 and fwd_r > 0.5 and side_r > 0.0
+	_check("Quick Boost con momento: en vuelo y en el aire el boost lateral suma al avance previo (no lo borra) y decae suave",
+		ok, "caza: avance %.1f → %.1f m/s, lateral %.1f · robot aéreo: avance %.1f → %.1f m/s, lateral %.1f" % [fwd0, fwd_jet, side_jet, fwd_r0, fwd_r, side_r])
+
+## Masa y carga: un chasis más pesado acelera y arranca más lento; la sobrecarga
+## resta empuje de vuelo (fórmula de LoadModel).
+func _test_flight_mass_load() -> void:
+	var speeds: Array[float] = []
+	var m0: float = gv3.mass
+	for m: float in [1.0, 1.8]:
+		await _to_jet()
+		gv3.mass = m
+		Input.action_press(IN.MOVE_FORWARD)
+		await _seconds(1.0)
+		speeds.append(gv3.horizontal_speed())
+		Input.action_release(IN.MOVE_FORWARD)
+		gv3.mass = m0
+		await _back_to_robot()
+	var c := ChassisData.new()
+	c.base_mass = 40.0
+	c.mass_limit = 78.0
+	c.en_capacity = 70.0
+	var heavy := PartData.new()
+	heavy.mass = 57.5
+	var mods: Dictionary = LoadModel.modifiers(LoadModel.compute(c, [heavy]))
+	var load_ok: bool = is_equal_approx(float(mods.get(&"flight_acceleration", 0.0)), -LoadModel.ACCEL_PEN * 0.5) \
+		and is_equal_approx(float(mods.get(&"hover_thrust", 0.0)), -LoadModel.ACCEL_PEN * 0.5) \
+		and LoadModel.modifiers(LoadModel.compute(c, [])).is_empty()
+	_check("Vuelo pesa según masa y carga: masa 1,8 acelera menos que 1,0 en el mismo tiempo; la sobrecarga resta empuje de vuelo/hover",
+		speeds[1] < speeds[0] * 0.9 and load_ok,
+		"1 s de empuje: masa 1,0 → %.1f m/s · masa 1,8 → %.1f m/s · carga %s" % [speeds[0], speeds[1], load_ok])
+
+## Postura: el robot se alabea en el boost lateral aéreo y cabecea al avanzar; el
+## caza levanta el morro al subir; al aterrizar todo vuelve a 0 (sin quedar rígido).
+func _test_air_pose() -> void:
+	await _reset_gv3(Vector3(20.0, 0.0, 100.0))
+	await _tap(IN.JUMP_ASCEND)
+	Input.action_press(IN.JUMP_ASCEND)
+	Input.action_press(IN.MOVE_FORWARD)
+	await _seconds(0.7)
+	var pitch_fwd: float = gv3.air_pose_deg().x
+	Input.action_release(IN.MOVE_FORWARD)
+	Input.action_press(IN.MOVE_RIGHT)
+	await _tap(IN.QUICK_BOOST)
+	var roll: float = 0.0
+	for i: int in 16:
+		await _frames(1)
+		roll = maxf(roll, absf(gv3.air_pose_deg().y))
+	_release_all()
+	await _seconds(2.5)
+	var grounded: bool = gv3.is_on_floor()
+	var rest: float = gv3.air_pose_deg().length()
+	var pos_ok: bool = gv3.robot_form.position.distance_to(gv3._robot_form_base) < 0.01
+	# Caza: morro arriba al ascender.
+	await _to_jet()
+	Input.action_press(IN.JUMP_ASCEND)
+	await _seconds(0.6)
+	var frame := gv3.get_pivot(&"Airframe")
+	var nose_up: float = rad_to_deg(frame.rotation.x) if frame != null else 0.0
+	Input.action_release(IN.JUMP_ASCEND)
+	await _back_to_robot()
+	_check("Postura dinámica: cabeceo al avanzar en el aire, alabeo en boost lateral, morro arriba al subir en caza y vuelta a 0 al aterrizar",
+		pitch_fwd < -4.0 and roll > 6.0 and grounded and rest < 0.5 and pos_ok and nose_up > 4.0,
+		"cabeceo %.1f° · alabeo máx %.1f° · en suelo %s → %.2f° (pos %s) · morro caza %.1f°" % [pitch_fwd, roll, grounded, rest, pos_ok, nose_up])
+
+## Cámara en vuelo: retraso mayor pero con tope suave (sin tirones entre cuadros),
+## FOV acotado y vibración de propulsores solo en el aire.
+func _test_flight_camera() -> void:
+	await _to_jet()
+	var rig := gv3.camera_rig
+	Input.action_press(IN.MOVE_FORWARD)
+	await _seconds(1.5)
+	rig.reset_flight_metrics()
+	var fov_max: float = 0.0
+	for i: int in 3:
+		gv3.energy = gv3.max_energy
+		await _tap(IN.QUICK_BOOST)
+		for f: int in 24:
+			await get_tree().process_frame
+			fov_max = maxf(fov_max, rig.camera.fov)
+	var lag_max: float = rig.max_lag_seen
+	var step: float = rig.max_lag_step
+	Input.action_release(IN.MOVE_FORWARD)
+	await _back_to_robot()
+	var calm_rot: float = rig.camera.rotation.length()
+	_check("Cámara de vuelo: más retraso con velocidad pero con tope suave (sin tirón entre cuadros), FOV acotado y sin vibración de propulsores en suelo",
+		lag_max <= rig.flight_max_lag + 0.01 and lag_max > rig.max_follow_lag * 0.5 and step < 1.2 and fov_max <= rig.max_total_fov + 0.01 and calm_rot < 0.01,
+		"retraso máx %.2f m (tope %.1f) · salto máx entre cuadros %.2f m · FOV máx %.1f° · rotación en suelo %.4f" % [lag_max, rig.flight_max_lag, step, fov_max, calm_rot])
+
+## FX: estelas del robot en boost aéreo (pool de cintas), polvo del vuelo rasante con
+## ritmo limitado, todo se apaga al aterrizar y no se crean luces nuevas.
+func _test_flight_fx() -> void:
+	var lights0: int = get_tree().root.find_children("*", "Light3D", true, false).size()
+	await _reset_gv3(Vector3(20.0, 0.0, 100.0))
+	await _tap(IN.JUMP_ASCEND)
+	Input.action_press(IN.JUMP_ASCEND)
+	await _seconds(0.5)
+	Input.action_press(IN.MOVE_RIGHT)
+	await _tap(IN.QUICK_BOOST)
+	var owned: int = 0
+	for i: int in 12:
+		await _frames(1)
+		owned = maxi(owned, FXRibbons.instance().owned_count(gv3))
+	_release_all()
+	await _seconds(2.5)
+	var after_land: int = FXRibbons.instance().owned_count(gv3)
+	# Vuelo rasante del caza a 4 m: polvo con ritmo limitado.
+	await _to_jet(4.0)
+	gv3.low_flight_dust_count = 0
+	Input.action_press(IN.MOVE_FORWARD)
+	await _seconds(2.0)
+	var dust_n: int = gv3.low_flight_dust_count
+	Input.action_release(IN.MOVE_FORWARD)
+	await _back_to_robot()
+	var lights1: int = get_tree().root.find_children("*", "Light3D", true, false).size()
+	_check("FX de vuelo: estelas del robot en boost aéreo, polvo rasante con ritmo limitado, se apagan al aterrizar y sin luces nuevas",
+		owned >= 1 and owned <= 2 and after_land == 0 and dust_n >= 3 and dust_n <= 15 and lights1 <= lights0,
+		"cintas en boost %d · tras aterrizar %d · polvo en 2 s %d · luces %d → %d" % [owned, after_land, dust_n, lights0, lights1])

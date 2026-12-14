@@ -46,15 +46,21 @@ func physics_update(delta: float) -> void:
 	var guardian: bool = mecha.mode == MechaController.Mode.GUARDIAN
 	var top: float = mecha.flight_speed * (0.55 if guardian else 1.0)
 	var dir: Vector3 = mecha.get_move_direction()
-	if dir.length() > 0.1:
-		mecha.accelerate_horizontal(dir * top, mecha.flight_acceleration * (1.4 if guardian else 1.0), delta)
+	var moving: bool = dir.length() > 0.1
+	var ascending: bool = pressed(InputSetup.JUMP_ASCEND)
+	# Régimen de propulsores: el empuje no es instantáneo (pesa con la masa).
+	var spool: float = mecha.update_spool(moving or ascending or pressed(InputSetup.DESCEND), delta)
+	if moving:
+		mecha.thrust_horizontal(dir * top, mecha.flight_acceleration * (1.4 if guardian else 1.0), delta)
 	else:
-		mecha.apply_horizontal_friction(mecha.flight_brake, delta)
+		# Soltar: arrastre e inercia (planea), el guardián frena más para quedar estable.
+		mecha.drag_horizontal(mecha.flight_brake * (1.0 if guardian else mecha.flight_release_brake), delta)
 
 	# Vertical
 	var target_vy: float = 0.0
-	if pressed(InputSetup.JUMP_ASCEND):
-		if mecha.drain_energy(mecha.flight_ascend_energy_per_sec * delta):
+	if ascending:
+		# Consumo proporcional al empuje real (régimen de propulsores).
+		if mecha.drain_energy(mecha.flight_ascend_energy_per_sec * delta * (0.4 + 0.6 * spool)):
 			target_vy = mecha.flight_vertical_speed
 		else:
 			target_vy = -mecha.flight_sink_speed
@@ -71,7 +77,11 @@ func physics_update(delta: float) -> void:
 			# Sin entrada vertical: muelle suave hacia la altura fijada (sin rebote).
 			_hold_y = clampf(_hold_y, _ground_y + GUARDIAN_MIN_ALT, _ground_y + GUARDIAN_MAX_ALT)
 			target_vy = clampf((_hold_y - mecha.global_position.y) * 2.5, -8.0, 8.0)
-	mecha.velocity.y = move_toward(mecha.velocity.y, target_vy, mecha.flight_vertical_acceleration * delta)
+	if guardian:
+		# Helicóptero/guardián: vuelo bajo estable, sujeción firme a la altura fijada.
+		mecha.velocity.y = move_toward(mecha.velocity.y, target_vy, mecha.flight_vertical_acceleration * delta)
+	else:
+		mecha.thrust_vertical(target_vy, mecha.flight_vertical_acceleration, delta)
 
 	var effort: float = clampf(mecha.horizontal_speed() / top, 0.0, 1.0)
 	thrust(0.35 + 0.65 * maxf(effort, absf(target_vy) / mecha.flight_vertical_speed))

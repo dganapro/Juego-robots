@@ -73,6 +73,27 @@ enum Mode { ROBOT, JET, GUARDIAN }
 @export var flight_bank_deg: float = 38.0
 @export var flight_pitch_deg: float = 14.0
 
+@export_group("Inercia de vuelo")
+## Tiempo hasta empuje pleno de los propulsores (escala con √masa): el arranque pesa.
+@export var thrust_spool_time: float = 0.28
+## La aceleración de empuje cae cerca de la velocidad punta (1,3× al arrancar → 0,55× en punta).
+@export var thrust_falloff_start: float = 1.3
+@export var thrust_falloff_end: float = 0.55
+## Arrastre al soltar el empuje (1/s, exponencial): frena más lento de lo que acelera.
+@export var flight_drag: float = 0.3
+## Fracción de flight_brake que se aplica como frenado lineal al soltar (en caza).
+@export var flight_release_brake: float = 0.3
+## Frenado vertical al soltar (fracción de flight_vertical_acceleration): conserva inercia.
+@export var flight_vertical_carry: float = 0.55
+## Quick Boost en aire/vuelo: fracción del momento previo conservada y su decaimiento (1/s).
+@export var boost_momentum_carry: float = 0.7
+@export var boost_carry_decay: float = 1.5
+## Postura en el aire (modo robot): cabeceo por avance/ascenso y alabeo lateral.
+@export var air_pose_pitch_deg: float = 16.0
+@export var air_pose_roll_deg: float = 18.0
+## Altura bajo la que el vuelo rápido levanta polvo (sin raycast: arena a y≈0).
+@export var low_flight_dust_height: float = 7.0
+
 @export_group("Vehículo de tierra")
 @export var vehicle_speed: float = 40.0
 @export var vehicle_acceleration: float = 34.0
@@ -180,6 +201,16 @@ var _prev_facing_yaw: float = 0.0
 ## Fracción de la velocidad punta desde la que el vehículo deja estela.
 @export_range(0.0, 1.0) var trail_speed_ratio: float = 0.45
 var _wheel_spin: float = 0.0
+## 0..1: régimen de los propulsores (sube con thrust_spool_time·√masa, baja más rápido).
+var thrust_spool: float = 0.0
+## Postura aérea suavizada (x = cabeceo, y = alabeo) en radianes.
+var _air_pose: Vector2 = Vector2.ZERO
+var _robot_form_base: Vector3 = Vector3.ZERO
+var _vert_accel: float = 0.0
+var _air_fx_t: float = 0.0
+## Polvo levantado por vuelo rasante (pruebas: el ritmo está limitado).
+var low_flight_dust_count: int = 0
+const RIBBON_SLOT_AIR: int = 8
 ## M-9: rotor del helicóptero (se despliega y gira en la forma guardián).
 var _heli_rotor: Node3D
 var _rotor_folded: Node3D
@@ -339,6 +370,56 @@ func apply_horizontal_friction(friction: float, delta: float) -> void:
 
 func horizontal_speed() -> float:
 	return Vector2(velocity.x, velocity.z).length()
+
+# =====================================================================
+# Inercia de vuelo: empuje con régimen, arrastre al soltar y masa
+# =====================================================================
+## Escala de respuesta por masa del chasis (los pesados aceleran y frenan menos).
+func inertia_scale() -> float:
+	return clampf(1.0 / sqrt(maxf(mass, 0.1)), 0.7, 1.2)
+
+## Sube el régimen con empuje activo y lo baja al soltar. Devuelve el régimen.
+func update_spool(active: bool, delta: float) -> float:
+	var t: float = maxf(thrust_spool_time * sqrt(maxf(mass, 0.1)), 0.01)
+	thrust_spool = move_toward(thrust_spool, 1.0 if active else 0.0, delta / t * (1.0 if active else 1.6))
+	return thrust_spool
+
+## Empuje horizontal hacia `target`: arranca con el régimen, pesa con la masa y
+## pierde fuerza cerca de la punta (curva, no recta).
+func thrust_horizontal(target: Vector3, acceleration: float, delta: float) -> void:
+	var h := Vector3(velocity.x, 0.0, velocity.z)
+	var t := Vector3(target.x, 0.0, target.z) * move_speed_multiplier
+	var top: float = t.length()
+	var ratio: float = clampf(h.dot(t / top) / top, 0.0, 1.0) if top > 0.01 else 0.0
+	var curve: float = lerpf(thrust_falloff_start, thrust_falloff_end, ratio)
+	var a: float = acceleration * inertia_scale() * (0.3 + 0.7 * thrust_spool) * curve
+	h = h.move_toward(t, a * delta)
+	velocity.x = h.x
+	velocity.z = h.z
+
+## Sin empuje: arrastre exponencial + frenado lineal suave. Más masa = más planeo.
+func drag_horizontal(linear_brake: float, delta: float) -> void:
+	var k: float = inertia_scale()
+	var h := Vector3(velocity.x, 0.0, velocity.z) * exp(-flight_drag * k * delta)
+	h = h.move_toward(Vector3.ZERO, linear_brake * k * delta)
+	velocity.x = h.x
+	velocity.z = h.z
+
+## Vertical con inercia: empujar hacia target_vy acelera según el régimen; soltar o
+## invertir frena con flight_vertical_carry (sube un poco más antes de estabilizar).
+func thrust_vertical(target_vy: float, acceleration: float, delta: float) -> void:
+	var diff: float = target_vy - velocity.y
+	var pushing: bool = absf(target_vy) > 0.01 and signf(diff) == signf(target_vy)
+	var a: float = acceleration * inertia_scale() * ((0.35 + 0.65 * thrust_spool) if pushing else flight_vertical_carry)
+	velocity.y = move_toward(velocity.y, target_vy, a * delta)
+
+## Postura aérea actual en grados (cabeceo, alabeo) — pruebas y depuración.
+func air_pose_deg() -> Vector2:
+	return Vector2(rad_to_deg(_air_pose.x), rad_to_deg(_air_pose.y))
+
+## Régimen visual de los propulsores (0..1), suavizado.
+func thrust_level() -> float:
+	return _thrust
 
 # =====================================================================
 # Empuje con dueño (propulsores + bucle de audio)
@@ -517,6 +598,8 @@ func _bind_visual() -> void:
 		if node != null:
 			_pivots[n] = node
 	robot_form = visual.get_node_or_null("RobotForm") as Node3D
+	_robot_form_base = robot_form.position if robot_form != null else Vector3.ZERO
+	_air_pose = Vector2.ZERO
 	jet_form = visual.get_node_or_null("JetForm") as Node3D
 	heli_form = visual.get_node_or_null("HeliForm") as Node3D
 	_flames_robot.clear()
@@ -843,6 +926,9 @@ func _animate(delta: float) -> void:
 	var local_accel: Vector3 = global_basis.inverse() * accel
 	var target_lean := Vector2(clampf(-local_accel.z / 60.0, -1.0, 1.0), clampf(-local_accel.x / 60.0, -1.0, 1.0))
 	_lean = _lean.lerp(target_lean, 1.0 - exp(-8.0 * delta / sqrt(mass)))
+	_vert_accel = lerpf(_vert_accel, accel.y, 1.0 - exp(-6.0 * delta))
+	_update_air_pose(delta)
+	_air_fx(delta)
 	if _transforming:
 		_animate_transform()
 	if mode != Mode.JET or _transforming:
@@ -869,14 +955,18 @@ func _animate_rotor(delta: float) -> void:
 	_heli_rotor.visible = heli
 	if _rotor_folded != null:
 		_rotor_folded.visible = not heli
-	var target: float = 24.0 if heli else 0.0
+	var target: float = (24.0 + 10.0 * _thrust) if heli else 0.0
 	_rotor_spin = move_toward(_rotor_spin, target, delta * (30.0 if heli else 40.0))
 	_heli_rotor.rotate_y(_rotor_spin * delta)
 	if heli_form != null and mode == Mode.GUARDIAN and not _transforming:
 		# Cabeceo hacia delante al avanzar y alabeo al girar (lectura de helicóptero).
+		# Con inercia: el cabeceo sigue a la velocidad real y a la aceleración.
 		var mv: Vector2 = get_move_input()
-		heli_form.rotation.x = lerpf(heli_form.rotation.x, -0.22 * clampf(-mv.y, -1.0, 1.0), 1.0 - exp(-4.0 * delta))
-		heli_form.rotation.z = lerpf(heli_form.rotation.z, -0.25 * mv.x, 1.0 - exp(-4.0 * delta))
+		var lv: Vector3 = global_basis.inverse() * velocity
+		var fwd: float = clampf(-lv.z / maxf(flight_speed * 0.55, 1.0), -1.0, 1.0)
+		var kk: float = 1.0 - exp(-4.0 * delta / sqrt(mass))
+		heli_form.rotation.x = lerpf(heli_form.rotation.x, -0.22 * fwd - 0.08 * _lean.x, kk)
+		heli_form.rotation.z = lerpf(heli_form.rotation.z, -0.25 * mv.x - 0.1 * _lean.y, kk)
 	if _tail_rotor != null:
 		_tail_rotor.rotate_x(_rotor_spin * 1.6 * delta)
 
@@ -919,6 +1009,9 @@ func _animate_robot(delta: float) -> void:
 	var bend_l: float = maxf(0.0, cos(_stride_phase)) * deg_to_rad(knee_bend_deg) * move_ratio
 	var bend_r: float = maxf(0.0, -cos(_stride_phase)) * deg_to_rad(knee_bend_deg) * move_ratio
 	var air_tuck: float = 0.0 if grounded else deg_to_rad(18.0)
+	# En vuelo rápido las piernas se arrastran hacia atrás (estabilizadores), sin rigidez.
+	if not grounded and not guardian:
+		air_tuck += clampf(-_air_pose.x / maxf(deg_to_rad(air_pose_pitch_deg), 0.01), -0.5, 1.0) * deg_to_rad(16.0)
 	if guardian:
 		air_tuck = deg_to_rad(62.0)
 	var step_sign: float = signf(sin(_stride_phase))
@@ -936,7 +1029,8 @@ func _animate_robot(delta: float) -> void:
 	var aim_pitch: float = camera_rig.pitch if aiming else 0.0
 	var right_arm: float = (PI * 0.5 + aim_pitch - _arm_kick * 0.35) if aiming else (-swing * 0.6)
 	var left_arm: float = (PI * 0.42 + aim_pitch - _arm_kick * 0.5) if aiming else (swing * 0.6)
-	var left_z: float = 0.0
+	# Alabeo aéreo: el brazo exterior se abre para equilibrar.
+	var left_z: float = clampf(_air_pose.y * 1.4, -0.6, 0.6) if not grounded else 0.0
 	var spine_twist: float = sin(_stride_phase) * 0.08 * move_ratio
 	if _melee_active:
 		# Barrido de espada con el brazo izquierdo: levantar → cortar a través.
@@ -957,6 +1051,9 @@ func _animate_robot(delta: float) -> void:
 	var sl := _pivots.get(&"Shoulder_L") as Node3D
 	if sl != null:
 		sl.rotation.z = lerpf(sl.rotation.z, left_z, k)
+	var sr := _pivots.get(&"Shoulder_R") as Node3D
+	if sr != null:
+		sr.rotation.z = lerpf(sr.rotation.z, clampf(_air_pose.y * 1.4, -0.6, 0.6) if not grounded and not aiming else 0.0, k)
 	_rot_x(&"Elbow_R", -0.15 if aiming else -0.25 - move_ratio * 0.3, k)
 	_rot_x(&"Elbow_L", -0.1 if (aiming or _melee_active) else -0.25 - move_ratio * 0.3, k)
 
@@ -986,13 +1083,19 @@ func _animate_jet(delta: float) -> void:
 		var v: Vector2 = get_move_input()
 		var turn_k: float = clampf(-_yaw_rate * vehicle_turn_bank, -1.0, 1.0)
 		var bank_target: float = (-v.x * 0.6 + turn_k) * deg_to_rad(flight_bank_deg) * (1.35 if boosting else 1.0)
+		if boosting:
+			# Boost lateral: el caza se tumba hacia el lado del impulso.
+			var lat_v: float = (global_basis.inverse() * velocity).x
+			bank_target -= clampf(lat_v / maxf(flight_speed * 0.6, 1.0), -1.0, 1.0) * deg_to_rad(25.0)
 		bank_target = clampf(bank_target, -deg_to_rad(70.0), deg_to_rad(70.0))
 		_bank = lerpf(_bank, bank_target, 1.0 - exp(-(9.0 if boosting else 5.0) * delta))
 		var vert: float = clampf(velocity.y / flight_vertical_speed, -1.0, 1.0)
 		var hover: float = sin(_anim_time * 2.2) * 0.15 * (0.3 if boosting else 1.0)
 		# En el boost/embestida el morro baja (sensación de picado y velocidad).
 		var nose: float = deg_to_rad(-9.0 if ramming else (-5.0 if boosting else 0.0))
-		frame.rotation = Vector3(vert * deg_to_rad(flight_pitch_deg) + _lean.x * 0.15 + nose, 0.0, _bank)
+		# Morro: sigue a la velocidad vertical y adelanta la aceleración vertical (inercia).
+		var vacc: float = clampf(_vert_accel / 40.0, -1.0, 1.0) * 0.35
+		frame.rotation = Vector3((vert + vacc) * deg_to_rad(flight_pitch_deg) + _lean.x * 0.15 + nose, 0.0, _bank)
 		frame.position.y = _airframe_base_y + hover
 		_vehicle_trails(boosting, ramming)
 		return
@@ -1024,7 +1127,7 @@ func _vehicle_trails(boosting: bool, ramming: bool) -> void:
 		return
 	var hot: Color = chassis.color_flame if chassis != null else Color(1.0, 0.6, 0.3)
 	var glow: Color = chassis.color_glow if chassis != null else Color(0.5, 0.9, 1.0)
-	var wk: float = (1.5 if ramming else (1.25 if boosting else 1.0))
+	var wk: float = (1.5 if ramming else (1.25 if boosting else 1.0)) * (0.8 + 0.4 * _thrust)
 	if vehicle_flies():
 		var i: int = 0
 		for mk: Node3D in _trail_markers:
@@ -1046,6 +1149,59 @@ func _vehicle_trails(boosting: bool, ramming: bool) -> void:
 ## Inclinación actual del vehículo en grados (pruebas y depuración).
 func vehicle_bank_deg() -> float:
 	return rad_to_deg(_bank)
+
+## Postura aérea del robot (y guardián sin modelo propio): cabecea al avanzar/subir y
+## se alabea en giros y boost lateral. Gira el RobotForm alrededor de su centro de
+## masa (no de los pies) y vuelve a 0 al aterrizar. Sin nodos ni mallas nuevas.
+func _update_air_pose(delta: float) -> void:
+	if robot_form == null:
+		return
+	var target := Vector2.ZERO
+	var in_air: bool = not is_on_floor() and mode != Mode.JET and not _transforming
+	if in_air:
+		var lv: Vector3 = global_basis.inverse() * velocity
+		var ref: float = maxf(walk_speed * 1.6, 1.0)
+		var fwd: float = clampf(-lv.z / ref, -1.0, 1.0)
+		var lat: float = clampf(lv.x / ref, -1.0, 1.0)
+		var vert: float = clampf(velocity.y / maxf(hover_rise_speed * 2.0, 1.0), -1.0, 1.0)
+		# Avanza → inclina el pecho; sube → la espalda (propulsores) empuja y cabecea atrás.
+		target.x = -fwd * deg_to_rad(air_pose_pitch_deg) + vert * deg_to_rad(air_pose_pitch_deg) * 0.25 - _lean.x * 0.12
+		target.y = -lat * deg_to_rad(air_pose_roll_deg) - _lean.y * 0.12
+		if _melee_active:
+			target *= 0.4
+	_air_pose = _air_pose.lerp(target, 1.0 - exp(-6.0 * delta / sqrt(maxf(mass, 0.1))))
+	if _air_pose.length_squared() < 1e-8 and target == Vector2.ZERO:
+		_air_pose = Vector2.ZERO
+	var rot := Vector3(_air_pose.x, 0.0, _air_pose.y)
+	var piv := Vector3(0.0, (chassis.height if chassis != null else 8.0) * 0.5, 0.0)
+	robot_form.rotation = rot
+	robot_form.position = _robot_form_base + piv - Basis.from_euler(rot) * piv
+
+## Estelas de propulsor del robot en el aire y polvo del vuelo rasante. Reutiliza
+## el pool de cintas (2 ranuras) y los emisores de FX; sin luces ni asignaciones.
+func _air_fx(delta: float) -> void:
+	_air_fx_t = maxf(_air_fx_t - delta, 0.0)
+	var on_floor: bool = is_on_floor()
+	var boosting: bool = state_machine.current_name() == &"QuickBoost"
+	if not on_floor and mode != Mode.JET and not _transforming:
+		var s: float = velocity.length() / maxf(walk_speed * 1.6, 1.0)
+		if (boosting or s > 0.9) and _thrust > 0.3:
+			var hot: Color = chassis.color_flame if chassis != null else Color(1.0, 0.6, 0.3)
+			var n: int = mini(_flames_robot.size(), 2)
+			for i: int in n:
+				var f: Node3D = _flames_robot[i]
+				if is_instance_valid(f) and f.is_visible_in_tree():
+					FX.ribbon_feed(self, RIBBON_SLOT_AIR + i, f.global_position,
+						(0.14 + 0.22 * clampf(s, 0.0, 1.6)) * (1.3 if boosting else 1.0), Color(hot, 0.25 + 0.2 * _thrust), false)
+	# Vuelo rasante y rápido: polvo bajo el mecha (ritmo limitado, pool de emisores).
+	if not on_floor and global_position.y < low_flight_dust_height and _air_fx_t <= 0.0:
+		var top: float = flight_speed if is_flying_form() else walk_speed * 1.6
+		var sp: float = horizontal_speed() / maxf(top, 1.0)
+		if sp > 0.55 and _thrust > 0.3:
+			var h01: float = 1.0 - clampf(global_position.y / low_flight_dust_height, 0.0, 1.0)
+			FX.dust(Vector3(global_position.x, 0.0, global_position.z), clampf(0.3 + 0.6 * sp * h01, 0.25, 1.0))
+			low_flight_dust_count += 1
+			_air_fx_t = 0.14
 
 func _rot_x(pivot: StringName, angle: float, k: float) -> void:
 	var node := _pivots.get(pivot) as Node3D

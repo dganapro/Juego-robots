@@ -701,3 +701,44 @@ Rama `etapa-controles-movil-moba`. Nuevo preset **MOBA**, que es el preset por d
 5. Calienta el arma por encima del 75 % y toca la barra de Temperatura: purga.
 6. Toca un zombi en pantalla para fijarlo y usa BLANCO para cambiar.
 7. Prueba **Pausa → Táctil → Escala de los controles** (0,7 a 1,4) y la opacidad.
+
+## Etapa 4.9a — Vuelo con inercia, postura y respuesta de cámara
+Rama `etapa-4.9a-vuelo-inercia` (sobre `main`). Objetivo: que volar se sienta pesado (estilo AC6/GB4), sin "subir en línea recta sin peso". Las velocidades punta no cambian (caza 52 m/s, jet sombra 76 m/s); cambian las curvas.
+
+### Física
+- **Régimen de propulsores** (`thrust_spool`, 0..1): sube en `thrust_spool_time · √masa` (0,28 s en el GV-3) y baja más rápido al soltar. El empuje arranca al 30 % y crece con el régimen; el Quick Boost lo deja al 100 % para encadenar.
+- **Empuje horizontal en curva** (`thrust_horizontal`): 1,3× de aceleración al arrancar → 0,55× cerca de la punta, × `inertia_scale()` (1/√masa, acotado 0,7–1,2).
+- **Al soltar** (`drag_horizontal`): arrastre exponencial `flight_drag` (0,3/s) + frenado lineal suave (30 % de `flight_brake`). Medido en el GV-3: llega al 50 % de la punta en 1,0 s y tarda 1,7 s en perderla.
+- **Vertical** (`thrust_vertical`): sube en curva y al soltar sigue subiendo un instante (`flight_vertical_carry` = 0,55) antes de estabilizar. El guardián/helicóptero conserva su sujeción firme a la altura fijada.
+- **Hover del robot** (`Airborne`): el empuje frena la caída y sube progresivamente con el régimen y la masa. Consumo de EN proporcional al empuje real (en vuelo y en hover).
+- **Quick Boost en aire/vuelo**: conserva el 70 % del momento horizontal previo, que decae a 1,5/s; la vertical arranca con el 35 % de la previa. En vuelo no se trunca la vertical al salir. **En suelo no cambia nada** (la distancia exacta la cubre `_test_quick_boost`).
+- **Carga**: `LoadModel.FLIGHT_ACCEL_KEYS` (`flight_acceleration`, `flight_vertical_acceleration`, `hover_thrust`) reciben la misma penalización que `ground_acceleration` en sobrecarga.
+
+### Postura y animación
+- **Robot en el aire**: el `RobotForm` gira alrededor de su centro de masa (no de los pies). Cabecea hacia delante al avanzar y hacia atrás al subir con los propulsores (`air_pose_pitch_deg` = 16°), y se alabea en giros y boost lateral (`air_pose_roll_deg` = 18°). Vuelve a 0 al aterrizar.
+- Las piernas se arrastran hacia atrás en vuelo rápido y los brazos se abren para equilibrar el alabeo. En melé la postura se reduce al 40 %.
+- **Caza**: el morro adelanta la aceleración vertical y se tumba hacia el lado del boost lateral.
+- **Helicóptero**: el cabeceo sigue a la velocidad real (con inercia) y el rotor gira más rápido con el empuje.
+
+### Cámara y FX
+- `CameraRig`: en el aire y a velocidad, el seguimiento se relaja (`flight_follow_sharpness` 9) y el retraso máximo sube a 7,5 m con **tope suave** (tanh desde el 60 %): sin tirón al llegar al límite. FOV total acotado a 96°.
+- **Vibración fina de propulsores** (`thrust_rumble_deg` 0,3°) solo en el aire, según el empuje real y la velocidad; se recorta con la cámara encajonada.
+- **Estelas**: el robot en boost aéreo o en vuelo rápido alimenta 2 ranuras del pool de cintas (8 y 9). El ancho de las estelas del caza también escala con el empuje.
+- **Polvo rasante**: bajo 7 m y a más del 55 % de la punta, 1 emisor del pool cada 0,14 s como máximo. Sin luces nuevas.
+
+### Pruebas (grupo `GODOT_TEST_ONLY=vuelo`, +6 → **91**)
+| Prueba | Comprueba |
+|---|---|
+| Vuelo con inercia | Arranque con régimen, punta exacta, frena más lento de lo que acelera, vertical en curva con inercia al soltar |
+| Quick Boost con momento | Boost lateral en caza y en robot aéreo conserva el avance previo |
+| Masa y carga | Masa 1,8 acelera menos que 1,0; la sobrecarga resta empuje de vuelo/hover |
+| Postura dinámica | Cabeceo y alabeo en el aire, morro arriba al subir en caza, vuelta a 0 al aterrizar |
+| Cámara de vuelo | Retraso ≤ tope, salto entre cuadros < 1,2 m, FOV ≤ 96°, sin vibración en suelo |
+| FX de vuelo | Cintas en boost aéreo (≤ 2), se apagan al aterrizar, polvo con ritmo limitado, sin luces nuevas |
+
+### Qué probar a mano (F6 en `Main.tscn`)
+1. **Q (caza)**: acelera hacia delante y suelta. Debe planear unos 2 s antes de quedar casi quieto.
+2. **Espacio sostenido en caza**: el morro sube y la subida es progresiva. Al soltar sigue subiendo un poco y se estabiliza.
+3. **Robot**: salta, mantén Espacio y avanza, y haz un boost lateral. El cuerpo se inclina y se alabea, la estela sale de la mochila y al aterrizar vuelve recto.
+4. **Encadenar 2–3 boosts en el aire**: cada boost debe sumar al anterior, sin cortes secos.
+5. **Con piezas pesadas** (sobrecarga): el caza tarda más en arrancar.
