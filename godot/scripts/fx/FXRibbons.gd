@@ -30,6 +30,8 @@ class Ribbon:
 	var fade_t: float = 0.0
 
 var _ribbons: Array[Ribbon] = []
+## Cintas del pool que se pueden usar a la vez (perfil de calidad; el pool sigue en MAX_RIBBONS).
+static var ribbon_cap: int = MAX_RIBBONS
 static var _mat: StandardMaterial3D
 
 static func instance() -> FXRibbons:
@@ -105,6 +107,14 @@ func active_count() -> int:
 			n += 1
 	return n
 
+## Cintas con dueño (las que cuentan para el tope; las que se desvanecen se pueden reciclar).
+func in_use_count() -> int:
+	var n: int = 0
+	for r: Ribbon in _ribbons:
+		if r.owner_id != 0:
+			n += 1
+	return n
+
 func owned_count(owner: Object) -> int:
 	var id: int = owner.get_instance_id()
 	var n: int = 0
@@ -123,6 +133,8 @@ func _find(owner: Object, slot: int) -> Ribbon:
 ## Una libre; si no hay, la que esté más vacía (las colas viejas ceden).
 func _acquire(owner: Object, slot: int) -> Ribbon:
 	var best: Ribbon = null
+	if in_use_count() >= clampi(ribbon_cap, 1, MAX_RIBBONS):
+		return null
 	for r: Ribbon in _ribbons:
 		if r.owner_id == 0 and r.points.is_empty():
 			best = r

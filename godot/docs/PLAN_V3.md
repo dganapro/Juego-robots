@@ -753,3 +753,79 @@ Rama `etapa-4.9a-vuelo-inercia` (sobre `main`). Objetivo: que volar se sienta pe
 3. **Robot**: salta, mantén Espacio y avanza, y haz un boost lateral. El cuerpo se inclina y se alabea, la estela sale de la mochila y al aterrizar vuelve recto.
 4. **Encadenar 2–3 boosts en el aire**: cada boost debe sumar al anterior, sin cortes secos.
 5. **Con piezas pesadas** (sobrecarga): el caza tarda más en arrancar.
+---
+
+## Etapa UI · escalado (`etapa-ui-escalado`) — Fase A: puntero y resolución
+
+### Diagnóstico del desfase del clic
+1. **Toques convertidos en clics (confirmado y corregido).** `TouchControls._forward_to_gui` inyectaba con `Input.parse_input_event` posiciones en coordenadas del viewport (1920×1080 estirado). Godot las trata como coordenadas de ventana y vuelve a aplicarles el estiramiento `canvas_items`, así que el clic solo caía bien con una ventana de exactamente 1920×1080. Con el código anterior acertaba 6 de 24 casos en la prueba nueva. Ahora se convierten con `get_final_transform()`. Afecta a laptops táctiles, celulares y tablets en la pausa y el hangar.
+2. **Ventana más grande que el área útil (corregido).** El proyecto abría la ventana a 1920×1080. En un monitor 1080p con Windows al 125–150 % no cabe (barra de título y barra de tareas). Ahora arranca en 1600×900, se maximiza en "Nativa" y una resolución fija se ajusta al área útil descontando la decoración.
+3. **Ratón real:** la prueba nueva recorre 320 controles en 8 tamaños y aspectos de ventana (720p, 1366×768, 1080p, 1440p, 4K, 2560×1080, 3440×1440 y 1024×640) y en todos el control bajo el cursor coincide con el que se ve. Las listas desplegables también eligen el elemento correcto.
+
+### Ajustes nuevos (`Settings.gd`)
+- `window_mode`: Ventana / Sin bordes (pantalla completa sin cambiar el modo del monitor) / Pantalla completa (exclusiva). Un `settings.cfg` antiguo con `fullscreen = true` pasa a Sin bordes.
+- `resolution_index`: Nativa, 720p, 1080p, 1440p, 4K, 2560×1080 y 3440×1440. La lista solo ofrece las que caben en el monitor.
+  - **En Ventana:** la resolución fija el tamaño de la ventana, ajustado al área útil, y "Nativa" la maximiza.
+  - **En Sin bordes y Pantalla completa:** la ventana ocupa el monitor y la resolución limita los píxeles 3D mediante `effective_3d_scale`. El HUD y los menús se siguen viendo nítidos.
+- La ventana solo se reajusta cuando cambia el modo o la resolución, no al mover otros ajustes.
+- `project.godot`: `window_width/height_override = 1600×900`, `resizable` y `allow_hidpi` explícitos. El `stretch` sigue en `canvas_items` + `expand`, de modo que en UltraWide se ve más campo a los lados sin deformar la imagen.
+
+### Pruebas (87 → 93, `GODOT_TEST_ONLY=ui`)
+1. Ajuste al área útil, lista de resoluciones según el monitor y escala 3D efectiva.
+2. Guardar y cargar el modo y la resolución, migración del ajuste antiguo y aplicación.
+3. Ratón real: control visible = control bajo el cursor en 8 tamaños y aspectos.
+4. Toque → clic en la pausa en 8 tamaños (falla con el código anterior).
+5. Listas desplegables: el clic elige el elemento bajo el ratón.
+6. Tras cerrar la pausa y el hangar no queda ningún control oculto capturando el ratón.
+
+## Etapa UI · escalado — Fase B: perfiles de calidad con Ultra (`etapa-ui-escalado-b`)
+
+### Perfiles (`Settings.PROFILES`; Web/móvil sigue siendo un modificador encima)
+| Parámetro | Bajo | Medio | Alto | Ultra |
+|---|---|---|---|---|
+| Escala 3D base · modo | 75 % · FSR1 | 85 % · FSR1 | 100 % · bilinear + MSAA 2× | 100 % · FSR2 (AA temporal) + MSAA 2× |
+| Sombras: atlas · distancia · cascadas | no | 2048 · 130 m · ortogonal | 4096 · 180 m · 2 | 8192 · 240 m · 4 |
+| Filtro · desenfoque | duro · 0 | muy bajo · 0,8 | bajo · 1,0 | medio · 1,5 |
+| SSAO | no | no | media | alta |
+| Glow (niveles) | no | 1 | 2 | 4 |
+| Niebla atmosférica · de altura | ×0,85 · no | ×1 · ×1 | ×1 · ×1 | ×1,15 · ×1,3 |
+| SSR | no | no | no | sí (cascos metálicos y asfalto) |
+| Props menores · partículas | 45 % · ×0,45 | 75 % · ×0,75 | 100 % · ×1 | 100 % · ×1,25 |
+| Emisores FX · cintas en uso (pool 48 · 8) | 20 · 4 | 32 · 6 | 48 · 8 | 48 · 8 |
+| `mesh_lod_threshold` | 4 | 2 | 1 | 0,5 |
+| Distancia de dibujo de zombis ↻ | 130 m | 160 m | 190 m | 240 m |
+| Proyectiles [jugador, enemigos] | 80/50 | 110/70 | 140/90 | 160/100 |
+
+- **Web/móvil encima de cualquier perfil:** sin MSAA, destellos ni SSR, escala bilinear, atlas ≤ 4096 y ≤ 2 cascadas, props y partículas ×0,8 y proyectiles ×0,75. El modo de escalado se elige según el renderizador (`Settings.scaling_mode_for`): FSR2 solo en Forward+, FSR1 en Forward+/Mobile y bilinear en Compatibility.
+- **SDFGI descartado:** no se justifica en una arena abierta con un único sol y no añade luces. Las claves bool `ssao`, `glow` y `height_fog` se mantienen por contrato con las pruebas anteriores; los valores numéricos están en `ssao_q`, `glow_levels` y `height_fog_mult`.
+- **Auto:** `classify` nunca elige Ultra; Ultra es solo manual. Un `settings.cfg` con calidad 0–2 carga igual y un índice fuera de rango se acota a Ultra.
+- **Escala 3D:** al elegir un perfil, la escala vuelve a la base de ese perfil (≤ 0,8 en táctil o web) y el deslizador de Pantalla la ajusta después. `effective_3d_scale` de la Fase A se aplica encima.
+- **Pools:** `FX.emitter_cap` y `FXRibbons.ribbon_cap` limitan cuántos elementos se usan; `MAX_EMITTERS` y `MAX_RIBBONS` no cambian.
+- **Aplicación:** todo se aplica al instante salvo la distancia de dibujo de zombis (↻), que se fija al crear el pool. La pestaña Gráficos lo avisa con una etiqueta ámbar y tiene el botón **↻ Reiniciar escena** (`Settings.restart_scene` → `reload_current_scene`; la escena nueva fija el perfil en `apply_to_scene`).
+
+### StressBench en el VM (llvmpipe, 2 núcleos, 1920×1080, 20 s)
+| Perfil | Renderizador | FPS medio | ms medio | ms p99 | Draw calls (medio/máx.) | Primitivas | VRAM |
+|---|---|---|---|---|---|---|---|
+| Bajo | Compatibility | 15,2 | 66,0 | 79,1 | 310 / 636 | 56 k | 25 MB |
+| Medio | Compatibility | 10,0 | 99,9 | 116,1 | 623 / 892 | 104 k | 32 MB |
+| Alto | Compatibility | 7,7 | 129,1 | 147,7 | 636 / 900 | 142 k | 53 MB |
+| Ultra | Compatibility | 7,7 | 129,2 | 146,5 | 992 / 1320 | 215 k | 51 MB |
+| Bajo | Forward+ | 7,8 | 127,6 | 147,3 | 274 / 413 | 57 k | 207 MB |
+| Medio | Forward+ | 7,7 | 129,3 | 148,7 | 416 / 554 | 100 k | 236 MB |
+| Alto | Forward+ | 7,8 | 128,3 | 146,9 | 490 / 630 | 140 k | 291 MB |
+| Ultra | Forward+ | 7,6 | 130,9 | 148,0 | 817 / 943 | 215 k | 541 MB |
+
+- Por perfil difieren las llamadas de dibujo, las primitivas (las cascadas de sombra) y la VRAM (el atlas 8192 y SSR). En el VM los FPS los limita la CPU (2 núcleos sin GPU), así que no sirven para medir el coste de GPU: hay que medirlo en la HP Pavilion y en el celular (`horda-beta/?bench=1&quality=ultra`).
+- Ultra solo para GPU dedicada: suma unos 250 MB de VRAM y 1,7 veces las llamadas de dibujo de Alto.
+
+### Pruebas (93 → 99, `GODOT_TEST_ONLY=calidad`)
+1. Los 4 perfiles aplican valores crecientes (≥ 4 parámetros suben de un perfil al siguiente) y Bajo sigue sin sombras.
+2. Ultra se guarda y se carga; los cfg antiguos 0–2 cargan igual; Auto nunca elige Ultra.
+3. Web/móvil sobre Ultra: sin MSAA, destellos ni SSR; bilinear, sombras acotadas y menos densidad.
+4. Cambio en caliente: sin luces nuevas, pools y colisiones iguales; la pausa marca lo que requiere reinicio.
+5. Topes de uso: en Bajo, 30 efectos usan ≤ 20 emisores y solo 4 dueños reciben cinta; en Ultra los 6.
+6. Reiniciar escena reaplica el perfil (sombras de 4 cascadas, SSR, SSAO y densidad) y los zombis nuevos usan la distancia del perfil.
+
+### Siguiente
+- Fase C: menú de pausa nuevo con Reiniciar oleada y Reiniciar partida.
+- Etapa Modelos (propuesta, pendiente de OK): primitivas `HullMesh` (placas cónicas o achaflanadas, piezas torneadas), siluetas nuevas para los 7 chasis y los zombis, y paneles en el shader. Mismo presupuesto de mallas y sin luces nuevas.

@@ -5,8 +5,8 @@ extends Node
 ##
 ## Cómo correrla:
 ##   · Editor: abrir tools/bench/StressBench.tscn → F6.
-##   · Línea de comandos: godot --path godot res://tools/bench/StressBench.tscn -- --quality=high
-##   · Web/celular: abrir la página con ?bench=1 (opcional &quality=low|medium|high).
+##   · Línea de comandos: godot --path godot res://tools/bench/StressBench.tscn -- --quality=high (low|medium|high|ultra)
+##   · Web/celular: abrir la página con ?bench=1 (opcional &quality=low|medium|high|ultra).
 ## Resultado: en pantalla (captura en el celular), en la consola y en
 ## user://bench/stressbench.csv (en Windows: %APPDATA%/Godot/app_userdata/<proyecto>/bench).
 
@@ -36,8 +36,10 @@ func _ready() -> void:
 	seed(20261212)
 	var q: String = _arg_quality()
 	if q != "":
-		Settings.quality = {"low": Settings.Quality.LOW, "medium": Settings.Quality.MEDIUM, "high": Settings.Quality.HIGH}.get(q, Settings.quality)
-	_quality_name = ["Bajo", "Medio", "Alto"][Settings.quality]
+		Settings.quality = {"low": Settings.Quality.LOW, "medium": Settings.Quality.MEDIUM, "high": Settings.Quality.HIGH,
+			"ultra": Settings.Quality.ULTRA}.get(q, Settings.quality)
+		Settings._set_base_scale()  # cada perfil se mide con su escala 3D base
+	_quality_name = String(Settings.PROFILES[int(Settings.quality)].name)
 	_main = (load("res://scenes/Main.tscn") as PackedScene).instantiate()
 	add_child(_main)
 	var layer := CanvasLayer.new()

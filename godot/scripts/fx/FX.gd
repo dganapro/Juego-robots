@@ -15,6 +15,9 @@ extends RefCounted
 ## Ajustes de calidad (TouchControls / web los bajan al iniciar).
 static var lights_enabled: bool = true
 static var particle_scale: float = 1.0
+## Emisores del pool que se usan (perfil de calidad). El pool sigue siendo MAX_EMITTERS:
+## con un tope menor se reciclan los primeros y el resto queda quieto.
+static var emitter_cap: int = MAX_EMITTERS
 
 const MAX_EMITTERS: int = 48
 const MAX_LIGHTS: int = 4
@@ -111,7 +114,8 @@ static func _next_emitter() -> CPUParticles3D:
 		_emitters = _emitters.filter(func(e: CPUParticles3D) -> bool: return is_instance_valid(e))
 		_emit_i = 0
 	var p: CPUParticles3D
-	if _emitters.size() < MAX_EMITTERS:
+	var cap: int = clampi(emitter_cap, 1, MAX_EMITTERS)
+	if _emitters.size() < cap:
 		p = CPUParticles3D.new()
 		p.one_shot = true
 		p.explosiveness = 1.0
@@ -122,7 +126,7 @@ static func _next_emitter() -> CPUParticles3D:
 		root.add_child(p)
 		_emitters.append(p)
 	else:
-		_emit_i = (_emit_i + 1) % _emitters.size()
+		_emit_i = (_emit_i + 1) % mini(_emitters.size(), cap)
 		p = _emitters[_emit_i]
 		if p.get_parent() != root:
 			p.reparent(root, false)
