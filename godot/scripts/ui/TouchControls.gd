@@ -382,28 +382,39 @@ func _on_joy_connection(_device: int, connected: bool) -> void:
 func _forward_to_gui(event: InputEvent) -> void:
 	if Input.is_emulating_mouse_from_touch():
 		return
+	# Los toques llegan en coordenadas del viewport (1920×1080 estirado), pero
+	# Input.parse_input_event espera coordenadas de VENTANA y vuelve a aplicar el
+	# estiramiento: sin convertir, el clic caía desplazado (más arriba/izquierda en
+	# ventanas pequeñas, más abajo/derecha en 1440p/4K).
+	var xf: Transform2D = get_viewport().get_final_transform()
 	if event is InputEventScreenTouch and (event as InputEventScreenTouch).index == 0:
 		var t := event as InputEventScreenTouch
+		var wp: Vector2 = viewport_to_window(xf, t.position)
 		var mb := InputEventMouseButton.new()
 		mb.button_index = MOUSE_BUTTON_LEFT
 		mb.pressed = t.pressed
-		mb.position = t.position
-		mb.global_position = t.position
+		mb.position = wp
+		mb.global_position = wp
 		mb.button_mask = MOUSE_BUTTON_MASK_LEFT if t.pressed else 0
 		# Mover el "puntero" antes del clic: los botones necesitan estar bajo el ratón.
 		var mm := InputEventMouseMotion.new()
-		mm.position = t.position
-		mm.global_position = t.position
+		mm.position = wp
+		mm.global_position = wp
 		Input.parse_input_event(mm)
 		Input.parse_input_event(mb)
 	elif event is InputEventScreenDrag and (event as InputEventScreenDrag).index == 0:
 		var d := event as InputEventScreenDrag
+		var wp2: Vector2 = viewport_to_window(xf, d.position)
 		var m := InputEventMouseMotion.new()
-		m.position = d.position
-		m.global_position = d.position
-		m.relative = d.relative
+		m.position = wp2
+		m.global_position = wp2
+		m.relative = xf.basis_xform(d.relative)
 		m.button_mask = MOUSE_BUTTON_MASK_LEFT
 		Input.parse_input_event(m)
+
+## Coordenadas del viewport → ventana (inversa de lo que hace Viewport.push_input).
+static func viewport_to_window(final_xf: Transform2D, p: Vector2) -> Vector2:
+	return final_xf * p
 
 func _on_touch(t: InputEventScreenTouch) -> void:
 	_layout()

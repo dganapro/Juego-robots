@@ -20,6 +20,24 @@ const BUS_SFX: StringName = &"SFX"
 const BUS_AMBIENT: StringName = &"Ambient"
 const FPS_OPTIONS: PackedInt32Array = [0, 30, 60, 120]   # 0 = sin límite
 
+## Modo de ventana (escritorio). Sin bordes = pantalla completa sin cambiar el modo
+## del monitor (alt+tab instantáneo); Completa = exclusiva (menos latencia).
+enum WindowMode { WINDOWED, BORDERLESS, FULLSCREEN }
+const WINDOW_MODE_NAMES: PackedStringArray = ["Ventana", "Sin bordes", "Pantalla completa"]
+## Resoluciones. En Ventana fijan el tamaño (ajustado al área útil, sin tapar la barra
+## de tareas); en Sin bordes / Completa la ventana usa el monitor entero y la
+## resolución limita los píxeles 3D (el HUD y los menús siguen nítidos a resolución nativa).
+## Nativa en Ventana = ventana maximizada.
+const RESOLUTIONS: Array[Dictionary] = [
+	{"name": "Nativa / Automática", "size": Vector2i.ZERO},
+	{"name": "1280×720 (HD)", "size": Vector2i(1280, 720)},
+	{"name": "1920×1080 (Full HD)", "size": Vector2i(1920, 1080)},
+	{"name": "2560×1440 (2K QHD)", "size": Vector2i(2560, 1440)},
+	{"name": "3840×2160 (4K UHD)", "size": Vector2i(3840, 2160)},
+	{"name": "2560×1080 (21:9 WFHD)", "size": Vector2i(2560, 1080)},
+	{"name": "3440×1440 (21:9 UWQHD)", "size": Vector2i(3440, 1440)},
+]
+
 ## Perfiles (Bajo · Medio · Alto). Web/móvil se aplica ENCIMA como modificador
 ## (WEB_MOD): sin MSAA ni luces de destello, menos decoración y proyectiles.
 ##   shadow: tamaño del atlas · dist: distancia de sombras · decor: fracción de props
@@ -44,7 +62,12 @@ var _fps_t: float = 0.0
 var file_path: String = DEFAULT_PATH
 
 # --- Pantalla ---
-var fullscreen: bool = false
+var fullscreen: bool = false            # compatibilidad: = window_mode != WINDOWED
+var window_mode: WindowMode = WindowMode.WINDOWED
+var resolution_index: int = 0
+## Clave de la última geometría aplicada: la ventana solo se toca si cambia el modo o
+## la resolución (no al mover un deslizador de volumen ni al redimensionar a mano).
+var _applied_window_key: String = ""
 var vsync: bool = true
 var render_scale: float = 1.0
 var max_fps: int = 0
@@ -104,7 +127,9 @@ func _maybe_start_bench() -> void:
 # =====================================================================
 func save_settings() -> Error:
 	var cf := ConfigFile.new()
-	cf.set_value("display", "fullscreen", fullscreen)
+	cf.set_value("display", "fullscreen", window_mode != WindowMode.WINDOWED)
+	cf.set_value("display", "window_mode", int(window_mode))
+	cf.set_value("display", "resolution", resolution_index)
 	cf.set_value("display", "vsync", vsync)
 	cf.set_value("display", "render_scale", render_scale)
 	cf.set_value("display", "max_fps", max_fps)
@@ -131,6 +156,10 @@ func load_settings() -> bool:
 	if cf.load(file_path) != OK:
 		return false
 	fullscreen = cf.get_value("display", "fullscreen", fullscreen)
+	# Archivos anteriores: "pantalla completa" era la de Godot sin bordes.
+	window_mode = clampi(int(cf.get_value("display", "window_mode",
+		WindowMode.BORDERLESS if fullscreen else WindowMode.WINDOWED)), 0, 2) as WindowMode
+	resolution_index = clampi(int(cf.get_value("display", "resolution", resolution_index)), 0, RESOLUTIONS.size() - 1)
 	vsync = cf.get_value("display", "vsync", vsync)
 	render_scale = clampf(float(cf.get_value("display", "render_scale", render_scale)), 0.5, 1.0)
 	max_fps = int(cf.get_value("display", "max_fps", max_fps))
@@ -161,15 +190,79 @@ func apply() -> void:
 
 func _apply_display() -> void:
 	var headless: bool = DisplayServer.get_name() == "headless"
+	var vp: Window = get_tree().root
 	if not headless and not OS.has_feature("web"):
-		var want: DisplayServer.WindowMode = DisplayServer.WINDOW_MODE_FULLSCREEN if fullscreen else DisplayServer.WINDOW_MODE_WINDOWED
-		if DisplayServer.window_get_mode() != want and not (not fullscreen and DisplayServer.window_get_mode() == DisplayServer.WINDOW_MODE_MAXIMIZED):
-			DisplayServer.window_set_mode(want)
+		_apply_window(vp)
 		DisplayServer.window_set_vsync_mode(DisplayServer.VSYNC_ENABLED if vsync else DisplayServer.VSYNC_DISABLED)
 	Engine.max_fps = max_fps
-	var vp: Viewport = get_tree().root
-	vp.scaling_3d_scale = render_scale
+	vp.scaling_3d_scale = effective_3d_scale(render_scale, resolution_size(), vp.size, window_mode != WindowMode.WINDOWED)
 	vp.scaling_3d_mode = Viewport.SCALING_3D_MODE_BILINEAR
+
+## Desfase del puntero en PC: una ventana de 1920×1080 en un monitor 1080p con Windows
+## al 125–150 % no cabe en el área útil (barra de título y de tareas). Windows la recorta
+## o la desplaza y el menú queda corrido respecto del ratón. Aquí la ventana siempre cabe.
+func _apply_window(win: Window) -> void:
+	fullscreen = window_mode != WindowMode.WINDOWED
+	var key: String = "%d:%d" % [int(window_mode), resolution_index]
+	if key == _applied_window_key:
+		return
+	_applied_window_key = key
+	var screen: int = DisplayServer.window_get_current_screen()
+	var usable: Rect2i = DisplayServer.screen_get_usable_rect(screen)
+	match window_mode:
+		WindowMode.FULLSCREEN:
+			DisplayServer.window_set_mode(DisplayServer.WINDOW_MODE_EXCLUSIVE_FULLSCREEN)
+		WindowMode.BORDERLESS:
+			DisplayServer.window_set_mode(DisplayServer.WINDOW_MODE_FULLSCREEN)
+		_:
+			if DisplayServer.window_get_mode() != DisplayServer.WINDOW_MODE_WINDOWED:
+				DisplayServer.window_set_mode(DisplayServer.WINDOW_MODE_WINDOWED)
+			if resolution_size() == Vector2i.ZERO:
+				DisplayServer.window_set_mode(DisplayServer.WINDOW_MODE_MAXIMIZED)
+				return
+			# Descontar la decoración (barra de título y bordes) del área útil.
+			var deco: Vector2i = DisplayServer.window_get_size_with_decorations() - DisplayServer.window_get_size()
+			var size: Vector2i = fit_resolution(resolution_size(), usable.size - deco.clamp(Vector2i.ZERO, Vector2i(64, 96)))
+			win.size = size
+			win.position = usable.position + (usable.size - size) / 2
+
+func resolution_size() -> Vector2i:
+	return RESOLUTIONS[clampi(resolution_index, 0, RESOLUTIONS.size() - 1)].size
+
+func set_window_mode(m: int) -> void:
+	window_mode = clampi(m, 0, 2) as WindowMode
+	apply()
+
+func set_resolution(i: int) -> void:
+	resolution_index = clampi(i, 0, RESOLUTIONS.size() - 1)
+	apply()
+
+## Ajusta una resolución pedida al espacio disponible conservando su aspecto
+## (pura, para pruebas). Espacio cero = desconocido: se devuelve tal cual.
+static func fit_resolution(want: Vector2i, space: Vector2i) -> Vector2i:
+	if want == Vector2i.ZERO or space.x <= 0 or space.y <= 0:
+		return want
+	var k: float = minf(1.0, minf(float(space.x) / want.x, float(space.y) / want.y))
+	return Vector2i(maxi(640, int(want.x * k)), maxi(360, int(want.y * k)))
+
+## Índices de RESOLUTIONS que caben en el monitor (Nativa siempre). Pantalla cero
+## (headless) = todas.
+static func available_resolutions(screen: Vector2i) -> PackedInt32Array:
+	var out := PackedInt32Array()
+	for i: int in RESOLUTIONS.size():
+		var s: Vector2i = RESOLUTIONS[i].size
+		if s == Vector2i.ZERO or screen.x <= 0 or (s.x <= screen.x and s.y <= screen.y):
+			out.append(i)
+	return out
+
+## Escala 3D efectiva: la elegida × la fracción de píxeles de la resolución frente a la
+## ventana a pantalla completa (4K pedido en un monitor 4K = 1; 1080p en 4K = 0,5).
+## En ventana el tamaño ya es la resolución, así que no se reduce dos veces.
+static func effective_3d_scale(user_scale: float, res: Vector2i, window: Vector2i, full: bool) -> float:
+	var k: float = 1.0
+	if full and res != Vector2i.ZERO and window.x > 0 and window.y > 0:
+		k = minf(1.0, minf(float(res.x) / window.x, float(res.y) / window.y))
+	return clampf(user_scale * k, 0.25, 1.0)
 
 func _apply_graphics() -> void:
 	var prof: Dictionary = profile()
