@@ -854,3 +854,9 @@ Rama `etapa-modelos-m1`. Técnica procedural (sin Blender), piloto GV-3 + zombi 
 En la VM solo hay ~5 zombis vivos (CPU lenta): con horda real el ahorro por zombi pesa más. El resto de llamadas es la arena: la meta ≤ 180 en Bajo queda para M4 (LOD + arena).
 
 Pruebas: 103 (99 + 4 `modelos`). `GODOT_TEST_ONLY=modelos`.
+
+## Integración 2026-12-14: 4.9a + UI escalado A+B + Modelos M1+M2 en `main`
+- La rama `etapa-4.9a-vuelo-inercia-v2` integra `main` (UI A+B) y `etapa-modelos-m1`. Conflictos solo aditivos (listas de `test_runner.gd`, secciones de este documento) y el build de `horda-beta/`, que se rehízo.
+- Interacción encontrada: las estelas aéreas del robot (4.9a) se encendían justo al volver de caza a robot en pleno vuelo y rompían `_test_vehicle_trails` ("sin colas al volver a robot"). Arreglo en `MechaController`: `AIR_TRAIL_HOLD_AFTER_TRANSFORM` = 1 s sin estelas aéreas tras la transformación. La prueba no se modificó.
+- Suite: **109/109** (87 + 6 vuelo + 6 ui + 6 calidad + 4 modelos).
+

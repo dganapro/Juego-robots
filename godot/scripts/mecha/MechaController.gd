@@ -699,6 +699,7 @@ func complete_transform(to_mode: Mode) -> void:
 		mode_changed.emit(mode)
 	if mode != Mode.JET:
 		FX.ribbon_release(self)  # al volver a robot no quedan colas del vehículo
+		_air_trail_hold = AIR_TRAIL_HOLD_AFTER_TRANSFORM  # ni estelas aéreas pegadas a las del vehículo
 	_apply_mode_visuals(mode)
 
 func _apply_mode_visuals(m: Mode) -> void:
@@ -1185,11 +1186,16 @@ func _update_air_pose(delta: float) -> void:
 
 ## Estelas de propulsor del robot en el aire y polvo del vuelo rasante. Reutiliza
 ## el pool de cintas (2 ranuras) y los emisores de FX; sin luces ni asignaciones.
+## Tras volver de vehículo a robot, las estelas aéreas del robot esperan este tiempo.
+const AIR_TRAIL_HOLD_AFTER_TRANSFORM: float = 1.0
+var _air_trail_hold: float = 0.0
+
 func _air_fx(delta: float) -> void:
 	_air_fx_t = maxf(_air_fx_t - delta, 0.0)
+	_air_trail_hold = maxf(_air_trail_hold - delta, 0.0)
 	var on_floor: bool = is_on_floor()
 	var boosting: bool = state_machine.current_name() == &"QuickBoost"
-	if not on_floor and mode != Mode.JET and not _transforming:
+	if not on_floor and mode != Mode.JET and not _transforming and _air_trail_hold <= 0.0:
 		var s: float = velocity.length() / maxf(walk_speed * 1.6, 1.0)
 		if (boosting or s > 0.9) and _thrust > 0.3:
 			var hot: Color = chassis.color_flame if chassis != null else Color(1.0, 0.6, 0.3)
