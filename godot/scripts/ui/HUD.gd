@@ -332,7 +332,7 @@ func _build_help_panel() -> void:
 	(_help_panel.get_theme_stylebox(&"panel") as StyleBoxFlat).bg_color = Color(0.02, 0.05, 0.08, 0.9)
 	_label(_help_panel, "CONTROLES · F1 para cerrar", 22, C_HUD, Vector2(24, 14))
 	var cols: Array = [
-		["MOVIMIENTO", "WASD · mover", "Mouse · mirar", "Shift · Quick Boost / turbo", "Espacio · saltar / subir", "Ctrl · bajar / freno de mano"],
+		["MOVIMIENTO", "WASD · mover", "Mouse · mirar", "Shift mantener · correr / turbo", "Shift ×2 · dash (Quick Boost)", "Espacio · saltar / subir", "Ctrl · bajar / freno de mano"],
 		["COMBATE", "Clic · ráfaga", "Clic der. · cañón", "F · golpe ligero", "G · pesado (mantener = carga)", "F→G lanzador · F F F→G remate", "En el aire: F aéreo · G picado"],
 		["FORMAS", "Q · robot ↔ vehículo", "C · Guardián (GV-3)", "R · habilidad de la forma", "V · Full Burst (barra llena)", "E · fijar blanco", "H · hangar · F3 depuración"],
 	]
@@ -1091,9 +1091,9 @@ func _hint_text(pad: bool) -> String:
 		MechaController.Mode.JET:
 			if mecha.is_flying_form():
 				return ("RT ráfaga · B boost · A subir · LB bajar · RB habilidad · L3 robot" if pad
-					else "Espacio subir · Ctrl bajar · Shift boost · R habilidad · Q robot" + (" · C guardián" if mecha.has_guardian() else ""))
+					else "Espacio subir · Ctrl bajar · Shift ×2 boost · R habilidad · Q robot" + (" · C guardián" if mecha.has_guardian() else ""))
 			return ("B turbo · A salto · LB freno · RB habilidad · L3 robot" if pad
-				else "Shift turbo · Espacio salto · Ctrl freno · R habilidad · Q robot · atropella zombis")
+				else "Shift turbo · Shift ×2 boost · Espacio salto · Ctrl freno · R habilidad · Q robot · atropella zombis")
 		MechaController.Mode.GUARDIAN:
 			if mecha.is_heli_form():
 				return "Helicóptero · RT miniguns · LT artillería · ↑ misiles · L3 robot" if pad \

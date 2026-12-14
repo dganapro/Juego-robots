@@ -70,11 +70,11 @@ body.touch .keys,body.touch .desk-only{display:none}
 <div id="boot">
   <div class="card">
     <h1>Escuadrón Gaviota · Horda</h1>
-    <p class="sub">4 mechas contra hordas de zombis · Godot 4.7 para web · <b>build 2026-12-14 09:53</b></p>
+    <p class="sub">4 mechas contra hordas de zombis · Godot 4.7 para web · <b>build 2026-12-14 09:38</b></p>
     <ul class="keys">
       <li><kbd>WASD</kbd>Mover</li>
       <li><kbd>Mouse</kbd>Mirar (flechas si no se captura)</li>
-      <li><kbd>Shift</kbd>Quick Boost</li>
+      <li><kbd>Shift</kbd>mantener: correr · ×2: dash</li>
       <li><kbd>Espacio</kbd>Saltar · propulsar · subir</li>
       <li><kbd>Q</kbd>Transformar robot ↔ caza</li>
       <li><kbd>Ctrl</kbd>Bajar en modo caza</li>
@@ -87,9 +87,9 @@ body.touch .keys,body.touch .desk-only{display:none}
       <li><kbd>Esc</kbd>Liberar el mouse</li>
     </ul>
     <ul class="tkeys touch-only">
-      <li><b>Pulgar izquierdo:</b> joystick para moverte (aparece donde toques).</li>
-      <li><b>Derecha:</b> arrastra para mirar · DISPARO también apunta al arrastrar.</li>
-      <li><b>Botones:</b> ESPADA, BOOST, SALTO, CAÑÓN, ESPECIAL, FIJAR. Toca una carta para elegir mecha o mejora.</li>
+      <li><b>Pulgar izquierdo:</b> joystick (aparece donde toques) y TRANSFORMAR (mantener = elegir forma).</li>
+      <li><b>ATAQUE:</b> mantener = ráfaga · cerca: toque = espada, mantener = golpe pesado.</li>
+      <li><b>BOOST:</b> mantener = correr · dos toques = dash. Arrastra CAÑÓN o SALVA para apuntar; a la X para cancelar.</li>
     </ul>
     <div class="bar"><i id="fill"></i></div>
     <div class="row">
@@ -174,7 +174,7 @@ body.touch .keys,body.touch .desk-only{display:none}
     state.textContent = 'Error';
   };
 
-  const config = {"args": [], "canvasResizePolicy": 2, "emscriptenPoolSize": 8, "ensureCrossOriginIsolationHeaders": false, "executable": "index", "experimentalVK": false, "fileSizes": {"index.pck": 2107672, "index.wasm": 39514754}, "focusCanvas": true, "gdextensionLibs": [], "godotPoolSize": 4, "serviceWorker": "index.service.worker.js"};
+  const config = {"args": [], "canvasResizePolicy": 2, "emscriptenPoolSize": 8, "ensureCrossOriginIsolationHeaders": false, "executable": "index", "experimentalVK": false, "fileSizes": {"index.pck": 2106360, "index.wasm": 39514754}, "focusCanvas": true, "gdextensionLibs": [], "godotPoolSize": 4, "serviceWorker": "index.service.worker.js"};
   const engine = new Engine(config);
   const missing = Engine.getMissingFeatures({ threads: false });
   if (missing.length) {

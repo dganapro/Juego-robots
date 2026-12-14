@@ -16,6 +16,8 @@ const LOOK_DOWN: StringName = &"look_down"
 const JUMP_ASCEND: StringName = &"jump_ascend"      # salto en tierra / ascenso en vuelo
 const DESCEND: StringName = &"descend"              # descenso en vuelo
 const QUICK_BOOST: StringName = &"quick_boost"
+## Correr rápido (mantener Shift / B). Dos toques seguidos = dash (QUICK_BOOST, ver MechaInput).
+const SPRINT: StringName = &"sprint"
 const TRANSFORM: StringName = &"transform"
 const FIRE_PRIMARY: StringName = &"fire_primary"
 const FIRE_SECONDARY: StringName = &"fire_secondary"
@@ -44,7 +46,7 @@ const JOY_MAP: Dictionary = {
 	&"look_left": ["a", JOY_AXIS_RIGHT_X, -1.0], &"look_right": ["a", JOY_AXIS_RIGHT_X, 1.0],
 	&"look_up": ["a", JOY_AXIS_RIGHT_Y, -1.0], &"look_down": ["a", JOY_AXIS_RIGHT_Y, 1.0],
 	&"jump_ascend": ["b", JOY_BUTTON_A], &"descend": ["b", JOY_BUTTON_LEFT_SHOULDER],
-	&"quick_boost": ["b", JOY_BUTTON_B], &"transform": ["b", JOY_BUTTON_LEFT_STICK],
+	&"sprint": ["b", JOY_BUTTON_B], &"transform": ["b", JOY_BUTTON_LEFT_STICK],
 	&"heavy": ["b", JOY_BUTTON_Y], &"burst": ["b", JOY_BUTTON_BACK],
 	&"fire_primary": ["a", JOY_AXIS_TRIGGER_RIGHT, 1.0], &"fire_secondary": ["a", JOY_AXIS_TRIGGER_LEFT, 1.0],
 	&"lock_on": ["b", JOY_BUTTON_RIGHT_STICK], &"melee": ["b", JOY_BUTTON_X],
@@ -73,7 +75,10 @@ func _enter_tree() -> void:
 	# Movilidad
 	_define(JUMP_ASCEND, 0.5, [_key(KEY_SPACE), _button(JOY_BUTTON_A)])
 	_define(DESCEND, 0.5, [_key(KEY_CTRL), _button(JOY_BUTTON_LEFT_SHOULDER)])
-	_define(QUICK_BOOST, 0.5, [_key(KEY_SHIFT), _button(JOY_BUTTON_B)])
+	# Shift / B: mantener = correr rápido; doble toque = dash. QUICK_BOOST queda sin
+	# tecla propia: lo pulsa MechaInput al detectar el doble toque (y la pantalla táctil).
+	_define(SPRINT, 0.5, [_key(KEY_SHIFT), _button(JOY_BUTTON_B)])
+	_define(QUICK_BOOST, 0.5, [])
 	_define(TRANSFORM, 0.5, [_key(KEY_Q), _button(JOY_BUTTON_LEFT_STICK)])
 	# Combate
 	_define(FIRE_PRIMARY, TRIGGER_DEADZONE, [_mouse(MOUSE_BUTTON_LEFT), _axis(JOY_AXIS_TRIGGER_RIGHT, 1.0)])

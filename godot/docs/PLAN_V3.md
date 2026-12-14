@@ -702,6 +702,17 @@ Rama `etapa-controles-movil-moba`. Nuevo preset **MOBA**, que es el preset por d
 6. Toca un zombi en pantalla para fijarlo y usa BLANCO para cambiar.
 7. Prueba **Pausa → Táctil → Escala de los controles** (0,7 a 1,4) y la opacidad.
 
+### Ajuste: dash, correr y golpe pesado (rama `etapa-controles-dash-sprint`)
+| Control | Antes | Ahora |
+|---|---|---|
+| BOOST táctil | Toque = dash · mantener = subir | Toque simple: nada · **dos toques = dash** · **mantener = correr** (robot y vehículo de tierra) · en vuelo, mantener = subir · arrastrar = dash dirigido |
+| Shift / B (mando) | Toque = dash | **Mantener = correr** · **dos toques (< 0,3 s) = dash** |
+| ATAQUE cerca (< 6 m) | Mantener = ráfaga | Toque = combo de espada · **mantener = golpe pesado cargado** (lejos, mantener sigue siendo ráfaga) |
+| Botón vertical (MOBA) | BAJAR solo en vuelo | **SALTO** en tierra · BAJAR en vuelo |
+- Transformación sin cambios: un toque cicla; mantener abre el selector radial (mechas con dos transformaciones: GV-3 y M-9).
+- `quick_boost` queda sin tecla propia (lo pulsa `MechaInput` al detectar el doble toque); `sprint` = Shift / B. `sprint_factor()` vale en robot y vehículo de tierra.
+- Pruebas: 85 → 87 (`_test_sprint_dash_keys`, `_test_moba_jump_button`). Dos pruebas MOBA de la etapa anterior se ajustaron al nuevo comportamiento pedido (BOOST y ATAQUE mantenido).
+
 ---
 
 ## Etapa UI · escalado (`etapa-ui-escalado`) — Fase A: puntero y resolución
@@ -719,7 +730,7 @@ Rama `etapa-controles-movil-moba`. Nuevo preset **MOBA**, que es el preset por d
 - La ventana solo se reajusta cuando cambia el modo o la resolución, no al mover otros ajustes.
 - `project.godot`: `window_width/height_override = 1600×900`, `resizable` y `allow_hidpi` explícitos. El `stretch` sigue en `canvas_items` + `expand`, de modo que en UltraWide se ve más campo a los lados sin deformar la imagen.
 
-### Pruebas (85 → 91, `GODOT_TEST_ONLY=ui`)
+### Pruebas (87 → 93, `GODOT_TEST_ONLY=ui`)
 1. Ajuste al área útil, lista de resoluciones según el monitor y escala 3D efectiva.
 2. Guardar y cargar el modo y la resolución, migración del ajuste antiguo y aplicación.
 3. Ratón real: control visible = control bajo el cursor en 8 tamaños y aspectos.

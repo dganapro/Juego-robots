@@ -135,6 +135,8 @@ func _run() -> void:
 	await _test_moba_context_forms()
 	await _test_moba_form_selector()
 	await _test_moba_purge_lock_indicator()
+	await _test_sprint_dash_keys()
+	await _test_moba_jump_button()
 	# --- UI: escalado de ventana/resolución y alineación del puntero ---
 	await _test_ui_resolution_math()
 	await _test_ui_resolution_persist()
@@ -192,6 +194,8 @@ func _run_only(group: String) -> void:
 			await _test_moba_context_forms()
 			await _test_moba_form_selector()
 			await _test_moba_purge_lock_indicator()
+			await _test_sprint_dash_keys()
+			await _test_moba_jump_button()
 		"ui":
 			await _test_ui_resolution_math()
 			await _test_ui_resolution_persist()
@@ -3447,27 +3451,57 @@ func _test_moba_wheel_gestures() -> void:
 	await _frames(4)
 	var salvo_ok: bool = w.salvo_ready_ratio() < 1.0
 	await _seconds(1.0)
-	# 4) BOOST: toque = Quick Boost; mantener quieto = propulsión (jump_ascend) hasta soltar.
+	# 4) BOOST: un toque no hace nada; dos toques = dash; mantener en tierra = correr;
+	#    mantener en vuelo = propulsión (subir).
 	await _reset_gv3()
 	var bp: Vector2 = _btn_pos(tc, &"boost")
+	await _tap_btn(2, bp)
+	var single_dash: bool = false
+	for i: int in 8:
+		await _frames(1)
+		single_dash = single_dash or gv3.state_machine.current_name() == &"QuickBoost"
+	await _seconds(0.5)
+	await _tap_btn(2, bp)
+	await _frames(3)
 	await _tap_btn(2, bp)
 	var boosted: bool = false
 	for i: int in 8:
 		await _frames(1)
 		boosted = boosted or gv3.state_machine.current_name() == &"QuickBoost"
+	boosted = boosted and not single_dash and int(tc.gesture_counts.get(&"boost_double", 0)) == 1
 	await _seconds(0.8)
+	await _reset_gv3()
+	_touch(2, bp, true)
+	Input.action_press(&"move_forward")
+	await _seconds(0.9)
+	var run_speed: float = Vector2(gv3.velocity.x, gv3.velocity.z).length()
+	var sprinting: bool = gv3.touch_sprint and is_equal_approx(gv3.sprint_factor(), MechaController.TOUCH_SPRINT_MULT) \
+		and int(tc.gesture_counts.get(&"hold_sprint", 0)) == 1 and not Input.is_action_pressed(&"jump_ascend") and run_speed > gv3.walk_speed * 1.05
+	_touch(2, bp, false)
+	Input.action_release(&"move_forward")
+	await _frames(2)
+	var sprint_off: bool = not gv3.touch_sprint
+	# En vuelo (GV-3 caza): mantener BOOST = subir; el botón vertical pasa a BAJAR.
+	gv3.complete_transform(MechaController.Mode.JET)
+	await _frames(2)
+	tc._layout()
+	var vlabel: String = ""
+	for b: Dictionary in tc._buttons:
+		if b.id == &"vertical":
+			vlabel = b.label
 	_touch(2, bp, true)
 	await _seconds(0.5)
-	var ascending: bool = Input.is_action_pressed(&"jump_ascend") and int(tc.gesture_counts.get(&"hold_ascend", 0)) == 1
+	var ascending: bool = Input.is_action_pressed(&"jump_ascend") and int(tc.gesture_counts.get(&"hold_ascend", 0)) == 1 and vlabel == "BAJAR"
 	_touch(2, bp, false)
 	await _frames(2)
-	var asc_off: bool = not Input.is_action_pressed(&"jump_ascend")
+	var asc_off: bool = not Input.is_action_pressed(&"jump_ascend") and sprint_off and sprinting
+	gv3.complete_transform(MechaController.Mode.ROBOT)
 	e.process_mode = Node.PROCESS_MODE_DISABLED
 	e.global_position += Vector3(0.0, -500.0, 0.0)
 	_moba_off()
-	_check("MOBA SkillWheel: cancelar en la X sin gasto, toque al blanco, mantener+arrastrar con indicador de área, BOOST toque/mantener",
+	_check("MOBA SkillWheel: cancelar en la X sin gasto, toque al blanco, mantener+arrastrar con indicador de área, BOOST: 2 toques = dash, mantener = correr (tierra) / subir (vuelo)",
 		cancel_ok and tap_ok and ind_ok and aim_ok and salvo_ok and boosted and ascending and asc_off,
-		"cancelar %s · toque %s · indicador %s · apuntado %s (dir %s) · salva %s · boost %s · propulsión %s/%s" % [cancel_ok, tap_ok, ind_ok, aim_ok, wd, salvo_ok, boosted, ascending, asc_off])
+		"cancelar %s · toque %s · indicador %s · apuntado %s (dir %s) · salva %s · dash ×2 %s · correr %s · subir %s/%s" % [cancel_ok, tap_ok, ind_ok, aim_ok, wd, salvo_ok, boosted, sprinting, ascending, asc_off])
 
 ## ATAQUE a < 6 m: toque corto = espada; mantener = disparo (la acción explícita
 ## manda); lejos, siempre disparo. ESPADA sub-botón conserva el combo.
@@ -3484,16 +3518,18 @@ func _test_moba_auto_melee_priority() -> void:
 	var st: StringName = gv3.state_machine.current_name()
 	var tap_ok: bool = near_ready and st == &"MeleeAttack" and int(tc.gesture_counts.get(&"auto_melee", 0)) == 1
 	await _seconds(1.2)
-	# Mantener el ATAQUE cerca: dispara, no corta con espada.
+	# Mantener el ATAQUE cerca: golpe pesado cargado (no dispara).
 	await _reset_gv3()
 	e.global_position = Vector3(-80.0, 0.0, 91.0)
 	_touch(0, fp, true)
-	await _seconds(0.4)
-	var hold_ok: bool = Input.is_action_pressed(&"fire_primary") and int(tc.gesture_counts.get(&"fire_explicit", 0)) == 1 \
-		and gv3.state_machine.current_name() != &"MeleeAttack" and int(tc.gesture_counts.get(&"auto_melee", 0)) == 1
+	await _seconds(0.45)
+	var hold_ok: bool = Input.is_action_pressed(&"heavy") and not Input.is_action_pressed(&"fire_primary") \
+		and int(tc.gesture_counts.get(&"heavy_hold", 0)) == 1 and gv3.state_machine.current_name() == &"MeleeAttack" \
+		and int(tc.gesture_counts.get(&"auto_melee", 0)) == 1
 	_touch(0, fp, false)
 	await _frames(2)
-	var released: bool = not Input.is_action_pressed(&"fire_primary")
+	var released: bool = not Input.is_action_pressed(&"heavy")
+	await _seconds(1.5)
 	# Lejos: el toque dispara (sin espada automática).
 	e.global_position = Vector3(-80.0, 0.0, 70.0)
 	await _frames(2)
@@ -3501,6 +3537,12 @@ func _test_moba_auto_melee_priority() -> void:
 	await _tap_btn(0, fp)
 	await _frames(2)
 	far_ok = far_ok and int(tc.gesture_counts.get(&"auto_melee", 0)) == 1
+	# Lejos y manteniendo: ráfaga.
+	_touch(0, fp, true)
+	await _seconds(0.4)
+	far_ok = far_ok and Input.is_action_pressed(&"fire_primary") and int(tc.gesture_counts.get(&"heavy_hold", 0)) == 1
+	_touch(0, fp, false)
+	await _frames(2)
 	# ESPADA dedicada visible en robot y oculta en vehículo.
 	tc._layout()
 	var mb: Dictionary = {}
@@ -3514,7 +3556,7 @@ func _test_moba_auto_melee_priority() -> void:
 	e.process_mode = Node.PROCESS_MODE_DISABLED
 	e.global_position += Vector3(0.0, -500.0, 0.0)
 	_moba_off()
-	_check("MOBA ataque dual: toque a < 6 m = espada, mantener = disparo (prioridad explícita), lejos = disparo, ESPADA contextual",
+	_check("MOBA ataque dual: cerca toque = espada y mantener = golpe pesado; lejos toque/mantener = disparo; ESPADA contextual",
 		tap_ok and hold_ok and released and far_ok and blade_robot and not blade_jet,
 		"toque cerca → %s · mantener %s/%s · lejos %s · espada robot %s / vehículo %s" % [st, hold_ok, released, far_ok, blade_robot, blade_jet])
 
@@ -3703,6 +3745,75 @@ func _count_lights(n: Node) -> int:
 		c += _count_lights(ch)
 	return c
 
+## PC / mando: Shift (o B) mantenido = correr rápido; dos toques = dash (Quick Boost).
+func _test_sprint_dash_keys() -> void:
+	await _reset_gv3()
+	var shift_ok: bool = false
+	for ev: InputEvent in InputMap.action_get_events(&"sprint"):
+		if ev is InputEventKey and (ev as InputEventKey).physical_keycode == KEY_SHIFT:
+			shift_ok = true
+	for ev: InputEvent in InputMap.action_get_events(&"quick_boost"):
+		if ev is InputEventKey:
+			shift_ok = false
+	var pad_ok: bool = InputSetup.JOY_MAP.get(&"sprint", []) == ["b", JOY_BUTTON_B] and not InputSetup.JOY_MAP.has(&"quick_boost")
+	# Un toque: no hay dash.
+	Input.action_press(&"sprint")
+	await _frames(2)
+	Input.action_release(&"sprint")
+	var single: bool = false
+	for i: int in 12:
+		await _frames(1)
+		single = single or gv3.state_machine.current_name() == &"QuickBoost"
+	await _seconds(0.4)
+	# Dos toques seguidos: dash.
+	Input.action_press(&"sprint")
+	await _frames(2)
+	Input.action_release(&"sprint")
+	await _frames(3)
+	Input.action_press(&"sprint")
+	await _frames(1)
+	Input.action_release(&"sprint")
+	var dashed: bool = false
+	for i: int in 10:
+		await _frames(1)
+		dashed = dashed or gv3.state_machine.current_name() == &"QuickBoost"
+	await _seconds(0.8)
+	# Mantener: corre más rápido que caminando.
+	await _reset_gv3()
+	Input.action_press(&"move_forward")
+	await _seconds(0.8)
+	var walk: float = Vector2(gv3.velocity.x, gv3.velocity.z).length()
+	Input.action_press(&"sprint")
+	await _seconds(0.8)
+	var run: float = Vector2(gv3.velocity.x, gv3.velocity.z).length()
+	var factor_ok: bool = is_equal_approx(gv3.sprint_factor(), MechaController.TOUCH_SPRINT_MULT)
+	Input.action_release(&"sprint")
+	Input.action_release(&"move_forward")
+	await _frames(2)
+	var off_ok: bool = is_equal_approx(gv3.sprint_factor(), 1.0)
+	await _reset_gv3()
+	_check("PC/mando: Shift (B) mantener = correr, dos toques = dash, un toque no hace dash",
+		shift_ok and pad_ok and not single and dashed and run > walk * 1.15 and factor_ok and off_ok,
+		"Shift→sprint %s · B→sprint %s · un toque dash %s · doble %s · velocidad %.1f → %.1f · factor %s/%s" % [shift_ok, pad_ok, single, dashed, walk, run, factor_ok, off_ok])
+
+## MOBA: botón vertical = SALTO en tierra (y BAJAR en vuelo, ver BOOST).
+func _test_moba_jump_button() -> void:
+	await _reset_gv3()
+	var tc := _moba_on()
+	var vp: Vector2 = _btn_pos(tc, &"vertical")
+	var y0: float = gv3.global_position.y
+	_touch(0, vp, true)
+	var jumped: bool = false
+	for i: int in 30:
+		await _frames(1)
+		jumped = jumped or gv3.global_position.y > y0 + 0.5
+	_touch(0, vp, false)
+	await _seconds(1.5)
+	var released: bool = not Input.is_action_pressed(&"jump_ascend")
+	await _reset_gv3()
+	_moba_off()
+	_check("MOBA: botón SALTO en tierra salta y se suelta limpio",
+		jumped and released, "salto %s · suelto %s" % [jumped, released])
 
 # =====================================================================
 # UI · escalado de ventana/resolución y alineación del puntero

@@ -286,8 +286,14 @@ func get_move_direction() -> Vector3:
 	var v: Vector2 = get_move_input()
 	return camera_rig.get_yaw_basis() * Vector3(v.x, 0.0, v.y)
 
+## Correr rápido: joystick táctil al borde, mantener BOOST (táctil) o Shift / B.
+## Robot y vehículo de tierra (en vuelo, mantener BOOST sube).
 func sprint_factor() -> float:
-	return TOUCH_SPRINT_MULT if touch_sprint and mode == Mode.ROBOT else 1.0
+	if not (touch_sprint or (input != null and input.sprint_held())):
+		return 1.0
+	if mode == Mode.ROBOT or (mode == Mode.JET and not is_flying_form() and not is_heli_form()):
+		return TOUCH_SPRINT_MULT
+	return 1.0
 
 func get_camera_forward() -> Vector3:
 	return camera_rig.get_yaw_basis() * Vector3.FORWARD
