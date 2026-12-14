@@ -151,6 +151,11 @@ func _run() -> void:
 	await _test_calidad_hot_switch()
 	await _test_calidad_fx_caps()
 	await _test_calidad_restart_scene()
+	# --- Etapa Modelos M1+M2: HullMesh, fusión por pivote, GV-3 y runner nuevos ---
+	await _test_modelos_hullmesh()
+	await _test_modelos_merge_chassis()
+	await _test_modelos_hull_material()
+	await _test_modelos_merge_zombies()
 
 	_finish()
 
@@ -210,6 +215,11 @@ func _run_only(group: String) -> void:
 			await _test_ui_touch_click_alignment()
 			await _test_ui_popup_alignment()
 			await _test_ui_no_blockers_after_close()
+		"modelos":
+			await _test_modelos_hullmesh()
+			await _test_modelos_merge_chassis()
+			await _test_modelos_hull_material()
+			await _test_modelos_merge_zombies()
 		"calidad":
 			await _test_calidad_profiles_increase()
 			await _test_calidad_ultra_persist()
@@ -4304,3 +4314,130 @@ func _test_calidad_restart_scene() -> void:
 	_check("Calidad: Reiniciar escena reaplica el perfil y limpia lo pendiente",
 		pending_before and reapplied and not pending_after and (z == null or is_equal_approx(z_view, 240.0)),
 		"pendiente antes %s · reaplicado %s · pendiente después %s · zombi nuevo vista %.0f" % [pending_before, reapplied, pending_after, z_view])
+
+# =====================================================================
+# Etapa Modelos M1+M2
+# =====================================================================
+## HullMesh: piezas cerradas con normales hacia afuera, tamaño respetado y caché.
+func _test_modelos_hullmesh() -> void:
+	var shapes: Array[ArrayMesh] = [
+		HullMesh.shaped(Vector3(2.0, 1.5, 1.2), {"top": Vector2(0.7, 0.8)}),
+		HullMesh.shaped(Vector3(1.2, 0.4, 2.0), {"top": Vector2(0.8, 0.8), "front": 0.5}),
+		HullMesh.shaped(Vector3(1.0, 2.0, 1.0), {"top": Vector2(1.0, 0.4), "shift": Vector2(0.0, 0.3)}),
+	]
+	var outward: int = 0
+	var total: int = 0
+	for m: ArrayMesh in shapes:
+		var arr: Array = m.surface_get_arrays(0)
+		var v: PackedVector3Array = arr[Mesh.ARRAY_VERTEX]
+		var n: PackedVector3Array = arr[Mesh.ARRAY_NORMAL]
+		var c: Vector3 = m.get_aabb().get_center()
+		for i: int in range(0, v.size(), 3):
+			var cen: Vector3 = (v[i] + v[i + 1] + v[i + 2]) / 3.0
+			total += 1
+			if n[i].dot(cen - c) > -0.01:
+				outward += 1
+	var sz: Vector3 = shapes[0].get_aabb().size
+	var size_ok: bool = absf(sz.y - 1.5) < 0.01 and sz.x > 1.9 and sz.x <= 2.0 and sz.z > 1.14 and sz.z <= 1.2  # la base conserva el tamaño
+	var cached: bool = HullMesh.shaped(Vector3(2.0, 1.5, 1.2), {"top": Vector2(0.7, 0.8)}) == shapes[0]
+	var lathe := HullMesh.lathe(PackedVector2Array([Vector2(0.3, -0.5), Vector2(0.5, 0.0), Vector2(0.3, 0.5)]), 12)
+	var blob := HullMesh.blob(Vector3(1.0, 2.0, 1.0), 3, 0.12)
+	var lathe_ok: bool = absf(lathe.get_aabb().size.y - 1.0) < 0.01 and absf(lathe.get_aabb().size.x - 1.0) < 0.05
+	var blob_ok: bool = absf(blob.get_aabb().size.y - 2.0) < 0.05 and blob.get_aabb().size.x < 1.3
+	_check("Modelos: HullMesh cierra piezas con normales hacia afuera, respeta el tamaño y usa caché",
+		outward == total and size_ok and cached and lathe_ok and blob_ok,
+		"normales afuera %d/%d · tamaño %s · caché %s · torneada %s · orgánica %s" % [outward, total, size_ok, cached, lathe_ok, blob_ok])
+
+func _draws(n: Node) -> int:
+	return MeshMerge.surface_count(n)
+
+## Fusión por pivote: los 7 chasis bajan ≥ 55 % de llamadas de dibujo por forma, conservan
+## el contrato de pivotes/anclajes y las piezas que el código busca por nombre.
+func _test_modelos_merge_chassis() -> void:
+	var worst: float = 0.0
+	var detail: PackedStringArray = []
+	var contract_ok: bool = true
+	var names_ok: bool = true
+	for id: String in ["gv3", "sr5", "titan_v", "titan01", "ignis01", "kage_pyro", "m9_valkyr"]:
+		var d := _chassis(id)
+		ChassisBuilder.merge_enabled = false
+		var a := ChassisBuilder.build_visual(d)
+		ChassisBuilder.merge_enabled = true
+		var b := ChassisBuilder.build_visual(d)
+		var ra: int = _draws(a.get_node("RobotForm"))
+		var rb: int = _draws(b.get_node("RobotForm"))
+		worst = maxf(worst, float(rb) / float(ra))
+		detail.append("%s %d→%d" % [id, ra, rb])
+		for pn: String in ["Pelvis", "Spine", "Neck", "Shoulder_L", "Elbow_R", "Knee_L", "Ankle_R", "WeaponMount_R",
+				"Muzzle_Primary", "FootFX_L", "CameraTarget", "LockOnCenter"]:
+			if b.find_child(pn, true, false) == null:
+				contract_ok = false
+		var mount := b.find_child("WeaponMount_R", true, false)
+		if mount == null or (mount.get_node_or_null("Rifle") == null and mount.find_child("MinigunBarrels_R", true, false) == null):
+			names_ok = false
+		if _light_count(b) > 0:
+			contract_ok = false
+		a.free()
+		b.free()
+	var m9 := ChassisBuilder.build_visual(_chassis("m9_valkyr"))
+	var vents: int = m9.find_children("BerserkVent_*", "Node3D", true, false).size()
+	m9.free()
+	_check("Modelos: fusión por pivote baja las llamadas de dibujo ≥ 55 % y conserva pivotes y piezas con nombre",
+		worst <= 0.45 and contract_ok and names_ok and vents > 0,
+		"peor %.2f · %s · contrato %s · nombres %s · respiraderos %d" % [worst, ", ".join(detail), contract_ok, names_ok, vents])
+
+## Material único de casco: tabla por rol, restyle la actualiza y el calor/residuo llegan.
+func _test_modelos_hull_material() -> void:
+	await _reset_gv3()
+	gv3.apply_chassis(_chassis("gv3"))
+	await _frames(2)
+	var merged: MeshInstance3D = null
+	for n: Node in gv3.visual.find_children("HullMerged", "MeshInstance3D", true, false):
+		merged = n as MeshInstance3D
+		break
+	var sm: ShaderMaterial = merged.get_surface_override_material(0) as ShaderMaterial if merged != null else null
+	var table_ok: bool = sm != null and bool(sm.get_shader_parameter(&"use_role_table")) \
+		and (merged.mesh.surface_get_format(0) & Mesh.ARRAY_FORMAT_CUSTOM0) != 0
+	var tracked: bool = sm != null and gv3._hull_materials.has(sm)
+	var d := _chassis("gv3").duplicate() as ChassisData
+	d.color_primary = Color(0.9, 0.1, 0.1)
+	ChassisBuilder.restyle(gv3.visual, d)
+	var cols: Array = sm.get_shader_parameter(&"role_colors") if sm != null else []
+	var restyled: bool = not cols.is_empty() and (cols[0] as Color).is_equal_approx(Color(0.9, 0.1, 0.1))
+	gv3._on_weapon_heat(80.0, false)
+	var heat_ok: bool = sm != null and float(sm.get_shader_parameter(&"heat")) > 0.7
+	gv3._on_weapon_heat(0.0, false)
+	ChassisBuilder.restyle(gv3.visual, _chassis("gv3"))
+	_check("Modelos: material de casco único con tabla por rol; restyle, calor y residuo lo alcanzan",
+		table_ok and tracked and restyled and heat_ok,
+		"tabla %s · seguido %s · restyle %s · calor %s" % [table_ok, tracked, restyled, heat_ok])
+
+## Zombis: fusión de piel + hueso por pivote; placas del bruto y saco del escupidor quedan sueltos.
+func _test_modelos_merge_zombies() -> void:
+	var detail: PackedStringArray = []
+	var worst: float = 0.0
+	var parts_ok: bool = true
+	for zid: String in ["runner", "spitter", "brute"]:
+		var zd := load("res://data/zombies/%s.tres" % zid) as ZombieData
+		Zombie.merge_enabled = false
+		var a := Zombie.create(zd)
+		add_child(a)
+		Zombie.merge_enabled = true
+		var b := Zombie.create(zd)
+		add_child(b)
+		await _frames(1)
+		var da: int = _draws(a.get_node("Visual"))
+		var db: int = _draws(b.get_node("Visual"))
+		worst = maxf(worst, float(db) / float(da))
+		detail.append("%s %d→%d" % [zid, da, db])
+		if zid == "brute" and (b._plate_nodes.size() != 4 or b._plate_nodes.any(func(p: Node3D) -> bool: return not is_instance_valid(p))):
+			parts_ok = false
+		if zid == "spitter" and (b._sac == null or not is_instance_valid(b._sac)):
+			parts_ok = false
+		if b._meshes.is_empty() or b._meshes.any(func(m: MeshInstance3D) -> bool: return not is_instance_valid(m)):
+			parts_ok = false
+		a.queue_free()
+		b.queue_free()
+	await _frames(1)
+	_check("Modelos: zombis fusionados por pivote (≤ 60 % de llamadas) con placas y saco intactos",
+		worst <= 0.6 and parts_ok, "peor %.2f · %s · piezas %s" % [worst, ", ".join(detail), parts_ok])

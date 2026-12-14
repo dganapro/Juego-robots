@@ -572,6 +572,7 @@ func _build() -> void:
 	var h: float = data.height
 	var brute: bool = data.role == ZombieData.Role.BRUTE
 	var spitter: bool = data.role == ZombieData.Role.SPITTER
+	var runner: bool = data.role == ZombieData.Role.RUNNER
 	var shape := CapsuleShape3D.new()
 	shape.radius = h * (0.34 if brute else 0.26)
 	shape.height = maxf(h, shape.radius * 2.0 + 0.1)
@@ -597,25 +598,25 @@ func _build() -> void:
 	for side: int in [-1, 1]:
 		var sn: String = "L" if side < 0 else "R"
 		var hip := _pivot(_visual, "Hip_" + sn, Vector3(0.32 * s * width * side, leg_len, 0.0))
-		_box(hip, Vector3(0.38 * s * width, leg_len * 0.55, 0.42 * s), Vector3(0.0, -leg_len * 0.27, 0.0), skin)
+		_flesh(hip, Vector3(0.38 * s * width, leg_len * 0.55, 0.42 * s), Vector3(0.0, -leg_len * 0.27, 0.0), skin, 1)
 		var knee := _pivot(hip, "Knee_" + sn, Vector3(0.0, -leg_len * 0.55, 0.0))
-		_box(knee, Vector3(0.3 * s * width, leg_len * 0.48, 0.34 * s), Vector3(0.0, -leg_len * 0.22, 0.06 * s), skin)
+		_flesh(knee, Vector3(0.3 * s * width, leg_len * 0.48, 0.34 * s), Vector3(0.0, -leg_len * 0.22, 0.06 * s), skin, 2)
 		_box(knee, Vector3(0.38 * s * width, 0.16 * s, 0.62 * s), Vector3(0.0, -leg_len * 0.45, -0.12 * s), bone, false)
 	var torso := _pivot(_visual, "Torso", Vector3(0.0, leg_len, 0.0))
 	torso.rotation.x = _hunch()
 	var torso_h: float = 1.2 * (1.15 if brute else 1.0)
-	_box(torso, Vector3(0.9 * width, torso_h, 0.62) * s, Vector3(0.0, 0.62 * s, 0.0), skin)
+	_flesh(torso, Vector3(0.9 * width, torso_h, 0.62) * s, Vector3(0.0, 0.62 * s, 0.0), skin, 3)
 	# Joroba / masa dorsal (silueta)
-	_box(torso, Vector3(0.7 * width, 0.6, 0.5) * s, Vector3(0.0, 0.95 * s, 0.28 * s), skin)
+	_flesh(torso, Vector3(0.7 * width, 0.6, 0.5) * s, Vector3(0.0, 0.95 * s, 0.28 * s), skin, 4)
 	for k: int in 3:
 		_box(torso, Vector3(0.62 * width, 0.06, 0.08) * s, Vector3(0.0, (0.35 + k * 0.18) * s, -0.36 * s), bone, false)
 	var neck_len: float = 0.45 if spitter else 0.0
 	var head := _pivot(torso, "Head", Vector3(0.0, (1.32 + neck_len) * s, (-0.12 - neck_len * 0.6) * s))
 	if spitter:
-		_box(torso, Vector3(0.2, 0.7, 0.2) * s, Vector3(0.0, 1.45 * s, -0.25 * s), skin, false)
-	_box(head, Vector3(0.42, 0.46, 0.5) * s, Vector3.ZERO, skin)
+		_flesh(torso, Vector3(0.2, 0.7, 0.2) * s, Vector3(0.0, 1.45 * s, -0.25 * s), skin, 5, false)
+	_flesh(head, Vector3(0.42, 0.46, 0.5) * s, Vector3.ZERO, skin, 6)
 	_box(head, Vector3(0.32, 0.07, 0.05) * s, Vector3(0.0, 0.04 * s, -0.26 * s), _glow_mat, false)
-	_box(head, Vector3(0.34, 0.16, 0.24) * s, Vector3(0.0, -0.22 * s, -0.14 * s), skin, false)
+	_flesh(head, Vector3(0.34, 0.16, 0.24) * s, Vector3(0.0, -0.22 * s, -0.14 * s), skin, 7, false)
 	for side: int in [-1, 1]:
 		var sn: String = "L" if side < 0 else "R"
 		# Bruto: brazo derecho gigante (lectura inmediata a distancia).
@@ -623,9 +624,9 @@ func _build() -> void:
 		var arm_len: float = (1.9 if giant else (1.35 if brute else 1.3)) * s
 		var arm_w: float = (0.5 if giant else 0.24) * width
 		var sh := _pivot(torso, "Shoulder_" + sn, Vector3(0.55 * s * width * side, 1.08 * s, 0.0))
-		_box(sh, Vector3(arm_w, arm_len * 0.5 / s, arm_w * 1.1) * s, Vector3(0.0, -arm_len * 0.25, 0.0), skin)
+		_flesh(sh, Vector3(arm_w, arm_len * 0.5 / s, arm_w * 1.1) * s, Vector3(0.0, -arm_len * 0.25, 0.0), skin, 8)
 		var el := _pivot(sh, "Elbow_" + sn, Vector3(0.0, -arm_len * 0.5, 0.0))
-		_box(el, Vector3(arm_w * 0.95, arm_len * 0.5 / s, arm_w) * s, Vector3(0.0, -arm_len * 0.25, 0.0), skin)
+		_flesh(el, Vector3(arm_w * 0.95, arm_len * 0.5 / s, arm_w) * s, Vector3(0.0, -arm_len * 0.25, 0.0), skin, 9)
 		var fist: float = 0.62 if giant else 0.3
 		_box(el, Vector3(fist * width, fist * 0.85, fist) * s, Vector3(0.0, -arm_len * 0.52, -0.05 * s), bone, giant)
 		if giant:
@@ -640,6 +641,12 @@ func _build() -> void:
 	if spitter:
 		# Saco de ácido hinchado y brillante en el pecho (punto débil visible).
 		_sac = _box(torso, Vector3(0.85, 0.75, 0.6) * s, Vector3(0.0, 0.45 * s, -0.42 * s), _glow_mat, false)
+	if runner:
+		_runner_detail(torso, s, bone)
+	# Etapa Modelos M1: piezas estáticas fusionadas por pivote (piel + hueso en una
+	# sola superficie con el material de piel fusionado). Placas y saco quedan sueltos.
+	if merge_enabled:
+		MeshMerge.merge_tree(_visual, _role_of, _skin_merged_material(), _keep_piece, "z_" + String(data.id))
 	for n: Node in _visual.find_children("*", "MeshInstance3D", true, false):
 		var mi := n as MeshInstance3D
 		mi.visibility_range_end = Settings.enemy_view_distance()  # fijo al construir: requiere reiniciar escena
@@ -765,6 +772,51 @@ func _box(parent: Node3D, size: Vector3, pos: Vector3, mat: Material, shadow: bo
 		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	parent.add_child(mi)
 	return mi
+
+## Etapa Modelos: el runner (piloto) usa volúmenes orgánicos en vez de cajas.
+func _flesh(parent: Node3D, size: Vector3, pos: Vector3, mat: Material, seed_value: int, shadow: bool = true) -> MeshInstance3D:
+	var mi := _box(parent, size, pos, mat, shadow)
+	if data.role == ZombieData.Role.RUNNER:
+		mi.mesh = HullMesh.blob(size * 1.12, seed_value, 0.14)
+	return mi
+
+## Runner: cresta de púas óseas en la espalda y garras largas (silueta de depredador).
+func _runner_detail(torso: Node3D, s: float, bone: Material) -> void:
+	for i: int in 4:
+		var spike := _box(torso, Vector3(0.06, 0.22, 0.12) * s, Vector3(0.0, (0.55 + 0.17 * float(i)) * s, (0.5 - 0.04 * float(i)) * s), bone, false)
+		spike.mesh = HullMesh.shaped(Vector3(0.07, 0.24, 0.14) * s, {"top": Vector2(0.15, 0.2), "shift": Vector2(0.0, 0.06 * s)})
+		spike.rotation_degrees.x = 30.0
+	for sn: String in ["L", "R"]:
+		var el := _pivots.get(StringName("Elbow_" + sn)) as Node3D
+		if el == null:
+			continue
+		var arm_len: float = 1.3 * s
+		for c: int in 3:
+			var claw := _box(el, Vector3(0.04, 0.2, 0.06) * s, Vector3((-0.07 + 0.07 * float(c)) * s, -arm_len * 0.52 - 0.18 * s, -0.12 * s), bone, false)
+			claw.mesh = HullMesh.shaped(Vector3(0.05, 0.26, 0.07) * s, {"bottom": Vector2(0.15, 0.2), "shift": Vector2(0.0, -0.02 * s)})
+			claw.rotation_degrees.x = 25.0
+
+static var merge_enabled: bool = true
+
+func _role_of(mat: Material) -> int:
+	if mat == _skin_material():
+		return 0
+	if mat == _material("bone", Color(0.62, 0.58, 0.48), 0.7, 0.0):
+		return 1
+	return -1
+
+func _keep_piece(mi: MeshInstance3D) -> bool:
+	return _plate_nodes.has(mi) or mi == _sac
+
+## Variante de la piel para piezas fusionadas: CUSTOM0 = posición local + (0 piel · 1 hueso).
+func _skin_merged_material() -> Material:
+	var k: String = String(data.id) + "_merged"
+	if _skin_cache.has(k):
+		return _skin_cache[k]
+	var m := (_skin_material() as ShaderMaterial).duplicate() as ShaderMaterial
+	m.set_shader_parameter(&"merged", true)
+	_skin_cache[k] = m
+	return m
 
 func _skin_material() -> Material:
 	if _skin_cache.has(data.id):
