@@ -23,6 +23,11 @@ const C_OK := Color(0.45, 1.0, 0.6)
 ## Ajustes táctiles del esquema MOBA (pruebas).
 var touch_scale_slider: HSlider
 var resolution_option: OptionButton
+## UI Fase B: selector de calidad, escala 3D, aviso de reinicio y botón Reiniciar escena.
+var quality_option: OptionButton
+var render_scale_slider: HSlider
+var restart_hint: Label
+var restart_scene_btn: Button
 var touch_opacity_slider: HSlider
 var mecha: MechaController
 var hud: HUD
@@ -114,6 +119,22 @@ func close() -> void:
 # =====================================================================
 # Acciones
 # =====================================================================
+## Reconstruye la escena con el perfil vigente (aplica lo marcado con ↻).
+func restart_scene() -> void:
+	Settings.restart_scene()
+
+func _refresh_graphics_state() -> void:
+	if render_scale_slider != null and not is_equal_approx(render_scale_slider.value, Settings.render_scale):
+		render_scale_slider.value = Settings.render_scale
+	if restart_hint == null:
+		return
+	var pending: PackedStringArray = Settings.pending_restart()
+	var names: PackedStringArray = []
+	for k: String in pending:
+		names.append(String(Settings.RESTART_LABELS.get(k, k)))
+	restart_hint.text = "↻ Requiere Reiniciar escena: " + ", ".join(names) if not pending.is_empty() else ""
+	restart_hint.visible = not pending.is_empty()
+
 func restart_wave() -> void:
 	if director != null and director.is_running():
 		director.restart_wave()
@@ -273,7 +294,7 @@ func _build_settings(area: Control) -> Control:
 	_check(disp, "V-Sync (sin tearing; desactivar puede subir FPS y calor)", Settings.vsync, func(v: bool) -> void:
 		Settings.vsync = v
 		Settings.apply())
-	_slider(disp, "Escala de resolución 3D", Settings.render_scale, 0.5, 1.0, 0.05, func(v: float) -> void:
+	render_scale_slider = _slider(disp, "Escala de resolución 3D", Settings.render_scale, 0.5, 1.0, 0.05, func(v: float) -> void:
 		Settings.render_scale = v
 		Settings.apply(), true)
 	_option(disp, "Límite de FPS (bajar = menos ventilador)", ["Sin límite", "30", "60", "120"],
@@ -285,12 +306,18 @@ func _build_settings(area: Control) -> Control:
 	# Salto visual B: Auto (perfil detectado) + Baja/Media/Alta. En web/móvil se aplica
 	# además el modificador Web (sin MSAA ni destellos, menos props y proyectiles).
 	var det_name: String = String(Settings.PROFILES[int(Settings.detected_quality)].name)
-	_option(gfx, "Calidad", ["Auto (%s · %s)" % [det_name, Settings.detected_reason], "Baja (sin sombras)", "Media", "Alta"],
-		0 if Settings.quality_auto else int(Settings.quality) + 1, func(i: int) -> void:
+	quality_option = _option(gfx, "Calidad", ["Auto (%s · %s)" % [det_name, Settings.detected_reason], "Baja (sin sombras)", "Media", "Alta",
+		"Ultra (GPU dedicada)"], 0 if Settings.quality_auto else int(Settings.quality) + 1, func(i: int) -> void:
 			if i == 0:
 				Settings.set_quality_auto()
 			else:
 				Settings.set_quality(i - 1))
+	# Ajustes que solo cambian al reconstruir la escena (los demás se aplican al instante).
+	restart_hint = _label(gfx, "", 16, Color(1.0, 0.78, 0.35))
+	restart_hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	restart_scene_btn = _button(gfx, "↻ Reiniciar escena", restart_scene)
+	Settings.changed.connect(_refresh_graphics_state)
+	_refresh_graphics_state()
 	_check(gfx, "Mostrar FPS, ms y llamadas de dibujo", Settings.show_fps, func(v: bool) -> void:
 		Settings.set_show_fps(v))
 	_check(gfx, "Modelos 3D (.glb) donde existan", Settings.glb_models, func(v: bool) -> void:
@@ -298,7 +325,7 @@ func _build_settings(area: Control) -> Control:
 		Settings.apply()
 		if mecha != null and mecha.chassis != null:
 			mecha.apply_chassis(mecha.chassis))  # reconstruye el mecha con/sin modelos
-	_label(gfx, "Baja: sin sombras ni glow, 45 % de props menores y partículas. Media: sombras de 2048, glow, 75 %. Alta: 4096 en 2 cortes, SSAO, MSAA y destellos (escritorio). Web/móvil: sin MSAA ni destellos y algo menos de props.", 14, C_DIM).autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_label(gfx, "Baja: escala 3D 75 % (FSR), sin sombras ni glow, 45 % de props y partículas. Media: 85 % (FSR), sombras 2048 suaves, glow, niebla de altura, 75 %. Alta: 100 %, sombras 4096 en 2 cortes, SSAO, MSAA y destellos. Ultra: FSR2 nativo, sombras 8192 en 4 cortes, SSAO alto, glow amplio, reflejos SSR, más partículas y enemigos visibles más lejos. Web/móvil: sin MSAA, destellos ni SSR, bilinear y algo menos de props. Al elegir perfil la escala 3D vuelve a su base. ↻ = requiere Reiniciar escena (distancia de dibujo de enemigos).", 14, C_DIM).autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	# --- Audio ---
 	var aud := _tab(tabs, "Audio")
 	_slider(aud, "Volumen general", Settings.master_volume, 0.0, 1.0, 0.05, func(v: float) -> void:

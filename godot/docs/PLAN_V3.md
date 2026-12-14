@@ -738,6 +738,54 @@ Rama `etapa-controles-movil-moba`. Nuevo preset **MOBA**, que es el preset por d
 5. Listas desplegables: el clic elige el elemento bajo el ratón.
 6. Tras cerrar la pausa y el hangar no queda ningún control oculto capturando el ratón.
 
+## Etapa UI · escalado — Fase B: perfiles de calidad con Ultra (`etapa-ui-escalado-b`)
+
+### Perfiles (`Settings.PROFILES`; Web/móvil sigue siendo un modificador encima)
+| Parámetro | Bajo | Medio | Alto | Ultra |
+|---|---|---|---|---|
+| Escala 3D base · modo | 75 % · FSR1 | 85 % · FSR1 | 100 % · bilinear + MSAA 2× | 100 % · FSR2 (AA temporal) + MSAA 2× |
+| Sombras: atlas · distancia · cascadas | no | 2048 · 130 m · ortogonal | 4096 · 180 m · 2 | 8192 · 240 m · 4 |
+| Filtro · desenfoque | duro · 0 | muy bajo · 0,8 | bajo · 1,0 | medio · 1,5 |
+| SSAO | no | no | media | alta |
+| Glow (niveles) | no | 1 | 2 | 4 |
+| Niebla atmosférica · de altura | ×0,85 · no | ×1 · ×1 | ×1 · ×1 | ×1,15 · ×1,3 |
+| SSR | no | no | no | sí (cascos metálicos y asfalto) |
+| Props menores · partículas | 45 % · ×0,45 | 75 % · ×0,75 | 100 % · ×1 | 100 % · ×1,25 |
+| Emisores FX · cintas en uso (pool 48 · 8) | 20 · 4 | 32 · 6 | 48 · 8 | 48 · 8 |
+| `mesh_lod_threshold` | 4 | 2 | 1 | 0,5 |
+| Distancia de dibujo de zombis ↻ | 130 m | 160 m | 190 m | 240 m |
+| Proyectiles [jugador, enemigos] | 80/50 | 110/70 | 140/90 | 160/100 |
+
+- **Web/móvil encima de cualquier perfil:** sin MSAA, destellos ni SSR, escala bilinear, atlas ≤ 4096 y ≤ 2 cascadas, props y partículas ×0,8 y proyectiles ×0,75. El modo de escalado se elige según el renderizador (`Settings.scaling_mode_for`): FSR2 solo en Forward+, FSR1 en Forward+/Mobile y bilinear en Compatibility.
+- **SDFGI descartado:** no se justifica en una arena abierta con un único sol y no añade luces. Las claves bool `ssao`, `glow` y `height_fog` se mantienen por contrato con las pruebas anteriores; los valores numéricos están en `ssao_q`, `glow_levels` y `height_fog_mult`.
+- **Auto:** `classify` nunca elige Ultra; Ultra es solo manual. Un `settings.cfg` con calidad 0–2 carga igual y un índice fuera de rango se acota a Ultra.
+- **Escala 3D:** al elegir un perfil, la escala vuelve a la base de ese perfil (≤ 0,8 en táctil o web) y el deslizador de Pantalla la ajusta después. `effective_3d_scale` de la Fase A se aplica encima.
+- **Pools:** `FX.emitter_cap` y `FXRibbons.ribbon_cap` limitan cuántos elementos se usan; `MAX_EMITTERS` y `MAX_RIBBONS` no cambian.
+- **Aplicación:** todo se aplica al instante salvo la distancia de dibujo de zombis (↻), que se fija al crear el pool. La pestaña Gráficos lo avisa con una etiqueta ámbar y tiene el botón **↻ Reiniciar escena** (`Settings.restart_scene` → `reload_current_scene`; la escena nueva fija el perfil en `apply_to_scene`).
+
+### StressBench en el VM (llvmpipe, 2 núcleos, 1920×1080, 20 s)
+| Perfil | Renderizador | FPS medio | ms medio | ms p99 | Draw calls (medio/máx.) | Primitivas | VRAM |
+|---|---|---|---|---|---|---|---|
+| Bajo | Compatibility | 15,2 | 66,0 | 79,1 | 310 / 636 | 56 k | 25 MB |
+| Medio | Compatibility | 10,0 | 99,9 | 116,1 | 623 / 892 | 104 k | 32 MB |
+| Alto | Compatibility | 7,7 | 129,1 | 147,7 | 636 / 900 | 142 k | 53 MB |
+| Ultra | Compatibility | 7,7 | 129,2 | 146,5 | 992 / 1320 | 215 k | 51 MB |
+| Bajo | Forward+ | 7,8 | 127,6 | 147,3 | 274 / 413 | 57 k | 207 MB |
+| Medio | Forward+ | 7,7 | 129,3 | 148,7 | 416 / 554 | 100 k | 236 MB |
+| Alto | Forward+ | 7,8 | 128,3 | 146,9 | 490 / 630 | 140 k | 291 MB |
+| Ultra | Forward+ | 7,6 | 130,9 | 148,0 | 817 / 943 | 215 k | 541 MB |
+
+- Por perfil difieren las llamadas de dibujo, las primitivas (las cascadas de sombra) y la VRAM (el atlas 8192 y SSR). En el VM los FPS los limita la CPU (2 núcleos sin GPU), así que no sirven para medir el coste de GPU: hay que medirlo en la HP Pavilion y en el celular (`horda-beta/?bench=1&quality=ultra`).
+- Ultra solo para GPU dedicada: suma unos 250 MB de VRAM y 1,7 veces las llamadas de dibujo de Alto.
+
+### Pruebas (93 → 99, `GODOT_TEST_ONLY=calidad`)
+1. Los 4 perfiles aplican valores crecientes (≥ 4 parámetros suben de un perfil al siguiente) y Bajo sigue sin sombras.
+2. Ultra se guarda y se carga; los cfg antiguos 0–2 cargan igual; Auto nunca elige Ultra.
+3. Web/móvil sobre Ultra: sin MSAA, destellos ni SSR; bilinear, sombras acotadas y menos densidad.
+4. Cambio en caliente: sin luces nuevas, pools y colisiones iguales; la pausa marca lo que requiere reinicio.
+5. Topes de uso: en Bajo, 30 efectos usan ≤ 20 emisores y solo 4 dueños reciben cinta; en Ultra los 6.
+6. Reiniciar escena reaplica el perfil (sombras de 4 cascadas, SSR, SSAO y densidad) y los zombis nuevos usan la distancia del perfil.
+
 ### Siguiente
-- Fase B: perfil Ultra, FSR/escala 3D por perfil y densidad de efectos.
 - Fase C: menú de pausa nuevo con Reiniciar oleada y Reiniciar partida.
+- Etapa Modelos (propuesta, pendiente de OK): primitivas `HullMesh` (placas cónicas o achaflanadas, piezas torneadas), siluetas nuevas para los 7 chasis y los zombis, y paneles en el shader. Mismo presupuesto de mallas y sin luces nuevas.
