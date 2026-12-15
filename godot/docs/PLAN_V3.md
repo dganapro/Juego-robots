@@ -713,6 +713,46 @@ Rama `etapa-controles-movil-moba`. Nuevo preset **MOBA**, que es el preset por d
 - `quick_boost` queda sin tecla propia (lo pulsa `MechaInput` al detectar el doble toque); `sprint` = Shift / B. `sprint_factor()` vale en robot y vehículo de tierra.
 - Pruebas: 85 → 87 (`_test_sprint_dash_keys`, `_test_moba_jump_button`). Dos pruebas MOBA de la etapa anterior se ajustaron al nuevo comportamiento pedido (BOOST y ATAQUE mantenido).
 
+## Etapa 4.9a — Vuelo con inercia, postura y respuesta de cámara
+Rama `etapa-4.9a-vuelo-inercia` (sobre `main`). Objetivo: que volar se sienta pesado (estilo AC6/GB4), sin "subir en línea recta sin peso". Las velocidades punta no cambian (caza 52 m/s, jet sombra 76 m/s); cambian las curvas.
+
+### Física
+- **Régimen de propulsores** (`thrust_spool`, 0..1): sube en `thrust_spool_time · √masa` (0,28 s en el GV-3) y baja más rápido al soltar. El empuje arranca al 30 % y crece con el régimen; el Quick Boost lo deja al 100 % para encadenar.
+- **Empuje horizontal en curva** (`thrust_horizontal`): 1,3× de aceleración al arrancar → 0,55× cerca de la punta, × `inertia_scale()` (1/√masa, acotado 0,7–1,2).
+- **Al soltar** (`drag_horizontal`): arrastre exponencial `flight_drag` (0,3/s) + frenado lineal suave (30 % de `flight_brake`). Medido en el GV-3: llega al 50 % de la punta en 1,0 s y tarda 1,7 s en perderla.
+- **Vertical** (`thrust_vertical`): sube en curva y al soltar sigue subiendo un instante (`flight_vertical_carry` = 0,55) antes de estabilizar. El guardián/helicóptero conserva su sujeción firme a la altura fijada.
+- **Hover del robot** (`Airborne`): el empuje frena la caída y sube progresivamente con el régimen y la masa. Consumo de EN proporcional al empuje real (en vuelo y en hover).
+- **Quick Boost en aire/vuelo**: conserva el 70 % del momento horizontal previo, que decae a 1,5/s; la vertical arranca con el 35 % de la previa. En vuelo no se trunca la vertical al salir. **En suelo no cambia nada** (la distancia exacta la cubre `_test_quick_boost`).
+- **Carga**: `LoadModel.FLIGHT_ACCEL_KEYS` (`flight_acceleration`, `flight_vertical_acceleration`, `hover_thrust`) reciben la misma penalización que `ground_acceleration` en sobrecarga.
+
+### Postura y animación
+- **Robot en el aire**: el `RobotForm` gira alrededor de su centro de masa (no de los pies). Cabecea hacia delante al avanzar y hacia atrás al subir con los propulsores (`air_pose_pitch_deg` = 16°), y se alabea en giros y boost lateral (`air_pose_roll_deg` = 18°). Vuelve a 0 al aterrizar.
+- Las piernas se arrastran hacia atrás en vuelo rápido y los brazos se abren para equilibrar el alabeo. En melé la postura se reduce al 40 %.
+- **Caza**: el morro adelanta la aceleración vertical y se tumba hacia el lado del boost lateral.
+- **Helicóptero**: el cabeceo sigue a la velocidad real (con inercia) y el rotor gira más rápido con el empuje.
+
+### Cámara y FX
+- `CameraRig`: en el aire y a velocidad, el seguimiento se relaja (`flight_follow_sharpness` 9) y el retraso máximo sube a 7,5 m con **tope suave** (tanh desde el 60 %): sin tirón al llegar al límite. FOV total acotado a 96°.
+- **Vibración fina de propulsores** (`thrust_rumble_deg` 0,3°) solo en el aire, según el empuje real y la velocidad; se recorta con la cámara encajonada.
+- **Estelas**: el robot en boost aéreo o en vuelo rápido alimenta 2 ranuras del pool de cintas (8 y 9). El ancho de las estelas del caza también escala con el empuje.
+- **Polvo rasante**: bajo 7 m y a más del 55 % de la punta, 1 emisor del pool cada 0,14 s como máximo. Sin luces nuevas.
+
+### Pruebas (grupo `GODOT_TEST_ONLY=vuelo`, +6 → **93**)
+| Prueba | Comprueba |
+|---|---|
+| Vuelo con inercia | Arranque con régimen, punta exacta, frena más lento de lo que acelera, vertical en curva con inercia al soltar |
+| Quick Boost con momento | Boost lateral en caza y en robot aéreo conserva el avance previo |
+| Masa y carga | Masa 1,8 acelera menos que 1,0; la sobrecarga resta empuje de vuelo/hover |
+| Postura dinámica | Cabeceo y alabeo en el aire, morro arriba al subir en caza, vuelta a 0 al aterrizar |
+| Cámara de vuelo | Retraso ≤ tope, salto entre cuadros < 1,2 m, FOV ≤ 96°, sin vibración en suelo |
+| FX de vuelo | Cintas en boost aéreo (≤ 2), se apagan al aterrizar, polvo con ritmo limitado, sin luces nuevas |
+
+### Qué probar a mano (F6 en `Main.tscn`)
+1. **Q (caza)**: acelera hacia delante y suelta. Debe planear unos 2 s antes de quedar casi quieto.
+2. **Espacio sostenido en caza**: el morro sube y la subida es progresiva. Al soltar sigue subiendo un poco y se estabiliza.
+3. **Robot**: salta, mantén Espacio y avanza, y haz un boost lateral. El cuerpo se inclina y se alabea, la estela sale de la mochila y al aterrizar vuelve recto.
+4. **Encadenar 2–3 boosts en el aire**: cada boost debe sumar al anterior, sin cortes secos.
+5. **Con piezas pesadas** (sobrecarga): el caza tarda más en arrancar.
 ---
 
 ## Etapa UI · escalado (`etapa-ui-escalado`) — Fase A: puntero y resolución
@@ -789,3 +829,34 @@ Rama `etapa-controles-movil-moba`. Nuevo preset **MOBA**, que es el preset por d
 ### Siguiente
 - Fase C: menú de pausa nuevo con Reiniciar oleada y Reiniciar partida.
 - Etapa Modelos (propuesta, pendiente de OK): primitivas `HullMesh` (placas cónicas o achaflanadas, piezas torneadas), siluetas nuevas para los 7 chasis y los zombis, y paneles en el shader. Mismo presupuesto de mallas y sin luces nuevas.
+
+## Etapa Modelos · M1 + M2 (2026-12-14)
+Rama `etapa-modelos-m1`. Técnica procedural (sin Blender), piloto GV-3 + zombi runner.
+
+**M1 · `HullMesh` + `MeshMerge`**
+- `scripts/core/HullMesh.gd`: `shaped()` (caja biselada en tronco de pirámide, cuña o placa inclinada), `lathe()` (pieza torneada: articulaciones con anillos, toberas) y `blob()` (volumen orgánico con bultos). Misma convención de color de vértice que `BevelMesh`, con caché.
+- `scripts/core/MeshMerge.gd`: junta las piezas estáticas hijas directas de cada pivote en una sola malla (`HullMerged`). Las piezas de casco van en UNA superficie con un material único (`use_role_table` en `mecha_hull`: tabla de color/metálico/rugosidad/desgaste/energía/rim/calor por rol; CUSTOM0 = posición local + rol, CUSTOM1 = normal local, así los paneles se ven igual). Otros materiales: una superficie por material.
+- No se fusionan las piezas que el código busca o anima: `ChassisBuilder.MERGE_KEEP_NAMES` (Rifle, Cannon, JetGun, Visor, Saya, Core) y `MERGE_KEEP_PREFIXES` (Scarf, Wheel, Flame, BerserkVent, rotores, Vane, UnitMark, Model_). Zombis: placas del bruto y saco del escupidor quedan sueltos; piel + hueso en una superficie (`zombie_skin` con `merged`).
+- Interruptores: `ChassisBuilder.merge_enabled`, `Zombie.merge_enabled`. Informe: `res://tools/model_report.tscn`.
+
+**M2 · piloto**
+- GV-3 (`_v2`): torso, muslos, espinillas, pies, brazos, pelvis y cintura en tronco de pirámide; articulaciones torneadas; toberas en campana; hombreras en capas con rejilla; pistones de rodilla y codo; tomas de aire, flancos y abdomen segmentado. Cabeza y mochila siguen siendo los `.glb` de `gv3`.
+- Runner: piel con `HullMesh.blob`, cresta de púas y garras.
+- Capturas: `res://tools/snap_models.tscn -- <png> <ángulo> mecha|zombis`.
+
+**Medido (VM, llvmpipe, Compatibility)**
+| | Antes | Después |
+|---|---|---|
+| Superficies por mecha (forma robot) | 72–98 | 21–32 (−60 a −72 %) |
+| Superficies por zombi | 22–30 | 11–15 (−40 a −63 %) |
+| StressBench Bajo 1080p: draw calls media / máx | 338 / 511 | 288 / 396 |
+| Primitivas | 57 k | 65 k |
+En la VM solo hay ~5 zombis vivos (CPU lenta): con horda real el ahorro por zombi pesa más. El resto de llamadas es la arena: la meta ≤ 180 en Bajo queda para M4 (LOD + arena).
+
+Pruebas: 103 (99 + 4 `modelos`). `GODOT_TEST_ONLY=modelos`.
+
+## Integración 2026-12-14: 4.9a + UI escalado A+B + Modelos M1+M2 en `main`
+- La rama `etapa-4.9a-vuelo-inercia-v2` integra `main` (UI A+B) y `etapa-modelos-m1`. Conflictos solo aditivos (listas de `test_runner.gd`, secciones de este documento) y el build de `horda-beta/`, que se rehízo.
+- Interacción encontrada: las estelas aéreas del robot (4.9a) se encendían justo al volver de caza a robot en pleno vuelo y rompían `_test_vehicle_trails` ("sin colas al volver a robot"). Arreglo en `MechaController`: `AIR_TRAIL_HOLD_AFTER_TRANSFORM` = 1 s sin estelas aéreas tras la transformación. La prueba no se modificó.
+- Suite: **109/109** (87 + 6 vuelo + 6 ui + 6 calidad + 4 modelos).
+

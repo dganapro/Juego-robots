@@ -137,6 +137,8 @@ func _run() -> void:
 	await _test_moba_purge_lock_indicator()
 	await _test_sprint_dash_keys()
 	await _test_moba_jump_button()
+	# --- Etapa 4.9a: vuelo con inercia, postura y cámara ---
+	await _run_only("vuelo")
 	# --- UI: escalado de ventana/resolución y alineación del puntero ---
 	await _test_ui_resolution_math()
 	await _test_ui_resolution_persist()
@@ -151,6 +153,11 @@ func _run() -> void:
 	await _test_calidad_hot_switch()
 	await _test_calidad_fx_caps()
 	await _test_calidad_restart_scene()
+	# --- Etapa Modelos M1+M2: HullMesh, fusión por pivote, GV-3 y runner nuevos ---
+	await _test_modelos_hullmesh()
+	await _test_modelos_merge_chassis()
+	await _test_modelos_hull_material()
+	await _test_modelos_merge_zombies()
 
 	_finish()
 
@@ -203,6 +210,13 @@ func _run_only(group: String) -> void:
 			await _test_moba_purge_lock_indicator()
 			await _test_sprint_dash_keys()
 			await _test_moba_jump_button()
+		"vuelo":
+			await _test_flight_inertia()
+			await _test_boost_momentum()
+			await _test_flight_mass_load()
+			await _test_air_pose()
+			await _test_flight_camera()
+			await _test_flight_fx()
 		"ui":
 			await _test_ui_resolution_math()
 			await _test_ui_resolution_persist()
@@ -210,6 +224,11 @@ func _run_only(group: String) -> void:
 			await _test_ui_touch_click_alignment()
 			await _test_ui_popup_alignment()
 			await _test_ui_no_blockers_after_close()
+		"modelos":
+			await _test_modelos_hullmesh()
+			await _test_modelos_merge_chassis()
+			await _test_modelos_hull_material()
+			await _test_modelos_merge_zombies()
 		"calidad":
 			await _test_calidad_profiles_increase()
 			await _test_calidad_ultra_persist()
@@ -3830,6 +3849,221 @@ func _test_moba_jump_button() -> void:
 		jumped and released, "salto %s · suelto %s" % [jumped, released])
 
 # =====================================================================
+# Etapa 4.9a · Vuelo con inercia, postura y respuesta de cámara
+# =====================================================================
+## Pasa a caza (GV-3, armado limpio) y lo deja flotando a `alt` metros.
+func _to_jet(alt: float = 18.0) -> void:
+	await _reset_gv3(Vector3(20.0, 0.0, 100.0))
+	_clear_build(gv3.get_node("Build") as BuildManager)
+	await _frames(2)
+	await _tap(IN.TRANSFORM)
+	await _seconds(gv3.transform_duration + 0.15)
+	gv3.global_position.y = alt
+	gv3.velocity = Vector3.ZERO
+	gv3.thrust_spool = 0.0
+	gv3.energy = gv3.max_energy
+	gv3.reset_physics_interpolation()
+	await _frames(3)
+
+func _back_to_robot() -> void:
+	_release_all()
+	if gv3.mode != MechaController.Mode.ROBOT:
+		await _tap(IN.TRANSFORM)
+		await _seconds(gv3.transform_duration + 0.2)
+	await _seconds(1.5)
+
+## Empuje con régimen: arranca suave, llega a la punta y al soltar planea (frena
+## más lento de lo que acelera). La vertical también sube en curva y conserva inercia.
+func _test_flight_inertia() -> void:
+	await _to_jet()
+	var top: float = gv3.flight_speed
+	Input.action_press(IN.MOVE_FORWARD)
+	await _frames(6)
+	var early: float = gv3.horizontal_speed()
+	var t_up: float = 6.0 / 60.0
+	while gv3.horizontal_speed() < top * 0.5 and t_up < 5.0:
+		await _frames(1)
+		t_up += 1.0 / 60.0
+	await _seconds(3.0)
+	var peak: float = gv3.horizontal_speed()
+	Input.action_release(IN.MOVE_FORWARD)
+	var t_down: float = 0.0
+	while gv3.horizontal_speed() > peak * 0.5 and t_down < 8.0:
+		await _frames(1)
+		t_down += 1.0 / 60.0
+	# Vertical: subir en curva y seguir subiendo un instante al soltar.
+	gv3.velocity = Vector3.ZERO
+	gv3.thrust_spool = 0.0
+	Input.action_press(IN.JUMP_ASCEND)
+	await _frames(6)
+	var vy_early: float = gv3.velocity.y
+	await _seconds(1.2)
+	var vy_full: float = gv3.velocity.y
+	Input.action_release(IN.JUMP_ASCEND)
+	await _frames(8)
+	var vy_carry: float = gv3.velocity.y
+	await _seconds(1.5)
+	var vy_settled: float = absf(gv3.velocity.y)
+	await _back_to_robot()
+	var ok: bool = early < top * 0.12 and absf(peak - top) < top * 0.06 and t_down > t_up * 1.3 \
+		and vy_early < gv3.flight_vertical_speed * 0.4 and vy_full > gv3.flight_vertical_speed * 0.9 \
+		and vy_carry > vy_full * 0.4 and vy_settled < 1.0
+	_check("Vuelo con inercia: el empuje arranca con régimen (no instantáneo), alcanza la punta, al soltar planea (frena más lento de lo que acelera); la vertical sube en curva y conserva inercia al soltar",
+		ok, "0,1 s %.1f m/s · 50 %% en %.2f s · punta %.1f/%.0f · cae al 50 %% en %.2f s · vy 0,1 s %.1f → %.1f · al soltar %.1f · estable %.2f" % [
+			early, t_up, peak, top, t_down, vy_early, vy_full, vy_carry, vy_settled])
+
+## Quick Boost en vuelo y en el aire conserva el momento previo (encadenar sin cortes);
+## en suelo la distancia sigue exacta (la cubre _test_quick_boost).
+func _test_boost_momentum() -> void:
+	await _to_jet()
+	Input.action_press(IN.MOVE_FORWARD)
+	await _seconds(2.5)
+	Input.action_release(IN.MOVE_FORWARD)
+	var fwd0: float = -gv3.velocity.z
+	Input.action_press(IN.MOVE_RIGHT)
+	await _tap(IN.QUICK_BOOST)
+	var boosted: bool = gv3.state_machine.current_name() == &"QuickBoost"
+	await _seconds(gv3.boost_duration)
+	Input.action_release(IN.MOVE_RIGHT)
+	var fwd_jet: float = -gv3.velocity.z
+	var side_jet: float = gv3.velocity.x
+	await _back_to_robot()
+	# Robot en el aire: avanza, boost lateral y conserva parte del avance.
+	await _reset_gv3(Vector3(20.0, 0.0, 100.0))
+	await _tap(IN.JUMP_ASCEND)
+	Input.action_press(IN.JUMP_ASCEND)
+	Input.action_press(IN.MOVE_FORWARD)
+	await _seconds(0.8)
+	var fwd_r0: float = -gv3.velocity.z
+	Input.action_release(IN.MOVE_FORWARD)
+	Input.action_press(IN.MOVE_RIGHT)
+	await _tap(IN.QUICK_BOOST)
+	await _seconds(gv3.boost_duration - 2.0 / 60.0)
+	var fwd_r: float = -gv3.velocity.z
+	var side_r: float = gv3.velocity.x
+	_release_all()
+	await _seconds(2.0)
+	var ok: bool = boosted and fwd0 > gv3.flight_speed * 0.7 and fwd_jet > fwd0 * 0.3 and side_jet > 0.0 \
+		and fwd_r0 > 5.0 and fwd_r > 0.5 and side_r > 0.0
+	_check("Quick Boost con momento: en vuelo y en el aire el boost lateral suma al avance previo (no lo borra) y decae suave",
+		ok, "caza: avance %.1f → %.1f m/s, lateral %.1f · robot aéreo: avance %.1f → %.1f m/s, lateral %.1f" % [fwd0, fwd_jet, side_jet, fwd_r0, fwd_r, side_r])
+
+## Masa y carga: un chasis más pesado acelera y arranca más lento; la sobrecarga
+## resta empuje de vuelo (fórmula de LoadModel).
+func _test_flight_mass_load() -> void:
+	var speeds: Array[float] = []
+	var m0: float = gv3.mass
+	for m: float in [1.0, 1.8]:
+		await _to_jet()
+		gv3.mass = m
+		Input.action_press(IN.MOVE_FORWARD)
+		await _seconds(1.0)
+		speeds.append(gv3.horizontal_speed())
+		Input.action_release(IN.MOVE_FORWARD)
+		gv3.mass = m0
+		await _back_to_robot()
+	var c := ChassisData.new()
+	c.base_mass = 40.0
+	c.mass_limit = 78.0
+	c.en_capacity = 70.0
+	var heavy := PartData.new()
+	heavy.mass = 57.5
+	var mods: Dictionary = LoadModel.modifiers(LoadModel.compute(c, [heavy]))
+	var load_ok: bool = is_equal_approx(float(mods.get(&"flight_acceleration", 0.0)), -LoadModel.ACCEL_PEN * 0.5) \
+		and is_equal_approx(float(mods.get(&"hover_thrust", 0.0)), -LoadModel.ACCEL_PEN * 0.5) \
+		and LoadModel.modifiers(LoadModel.compute(c, [])).is_empty()
+	_check("Vuelo pesa según masa y carga: masa 1,8 acelera menos que 1,0 en el mismo tiempo; la sobrecarga resta empuje de vuelo/hover",
+		speeds[1] < speeds[0] * 0.9 and load_ok,
+		"1 s de empuje: masa 1,0 → %.1f m/s · masa 1,8 → %.1f m/s · carga %s" % [speeds[0], speeds[1], load_ok])
+
+## Postura: el robot se alabea en el boost lateral aéreo y cabecea al avanzar; el
+## caza levanta el morro al subir; al aterrizar todo vuelve a 0 (sin quedar rígido).
+func _test_air_pose() -> void:
+	await _reset_gv3(Vector3(20.0, 0.0, 100.0))
+	await _tap(IN.JUMP_ASCEND)
+	Input.action_press(IN.JUMP_ASCEND)
+	Input.action_press(IN.MOVE_FORWARD)
+	await _seconds(0.7)
+	var pitch_fwd: float = gv3.air_pose_deg().x
+	Input.action_release(IN.MOVE_FORWARD)
+	Input.action_press(IN.MOVE_RIGHT)
+	await _tap(IN.QUICK_BOOST)
+	var roll: float = 0.0
+	for i: int in 16:
+		await _frames(1)
+		roll = maxf(roll, absf(gv3.air_pose_deg().y))
+	_release_all()
+	await _seconds(2.5)
+	var grounded: bool = gv3.is_on_floor()
+	var rest: float = gv3.air_pose_deg().length()
+	var pos_ok: bool = gv3.robot_form.position.distance_to(gv3._robot_form_base) < 0.01
+	# Caza: morro arriba al ascender.
+	await _to_jet()
+	Input.action_press(IN.JUMP_ASCEND)
+	await _seconds(0.6)
+	var frame := gv3.get_pivot(&"Airframe")
+	var nose_up: float = rad_to_deg(frame.rotation.x) if frame != null else 0.0
+	Input.action_release(IN.JUMP_ASCEND)
+	await _back_to_robot()
+	_check("Postura dinámica: cabeceo al avanzar en el aire, alabeo en boost lateral, morro arriba al subir en caza y vuelta a 0 al aterrizar",
+		pitch_fwd < -4.0 and roll > 6.0 and grounded and rest < 0.5 and pos_ok and nose_up > 4.0,
+		"cabeceo %.1f° · alabeo máx %.1f° · en suelo %s → %.2f° (pos %s) · morro caza %.1f°" % [pitch_fwd, roll, grounded, rest, pos_ok, nose_up])
+
+## Cámara en vuelo: retraso mayor pero con tope suave (sin tirones entre cuadros),
+## FOV acotado y vibración de propulsores solo en el aire.
+func _test_flight_camera() -> void:
+	await _to_jet()
+	var rig := gv3.camera_rig
+	Input.action_press(IN.MOVE_FORWARD)
+	await _seconds(1.5)
+	rig.reset_flight_metrics()
+	var fov_max: float = 0.0
+	for i: int in 3:
+		gv3.energy = gv3.max_energy
+		await _tap(IN.QUICK_BOOST)
+		for f: int in 24:
+			await get_tree().process_frame
+			fov_max = maxf(fov_max, rig.camera.fov)
+	var lag_max: float = rig.max_lag_seen
+	var step: float = rig.max_lag_step
+	Input.action_release(IN.MOVE_FORWARD)
+	await _back_to_robot()
+	var calm_rot: float = rig.camera.rotation.length()
+	_check("Cámara de vuelo: más retraso con velocidad pero con tope suave (sin tirón entre cuadros), FOV acotado y sin vibración de propulsores en suelo",
+		lag_max <= rig.flight_max_lag + 0.01 and lag_max > rig.max_follow_lag * 0.5 and step < 1.2 and fov_max <= rig.max_total_fov + 0.01 and calm_rot < 0.01,
+		"retraso máx %.2f m (tope %.1f) · salto máx entre cuadros %.2f m · FOV máx %.1f° · rotación en suelo %.4f" % [lag_max, rig.flight_max_lag, step, fov_max, calm_rot])
+
+## FX: estelas del robot en boost aéreo (pool de cintas), polvo del vuelo rasante con
+## ritmo limitado, todo se apaga al aterrizar y no se crean luces nuevas.
+func _test_flight_fx() -> void:
+	var lights0: int = get_tree().root.find_children("*", "Light3D", true, false).size()
+	await _reset_gv3(Vector3(20.0, 0.0, 100.0))
+	await _tap(IN.JUMP_ASCEND)
+	Input.action_press(IN.JUMP_ASCEND)
+	await _seconds(0.5)
+	Input.action_press(IN.MOVE_RIGHT)
+	await _tap(IN.QUICK_BOOST)
+	var owned: int = 0
+	for i: int in 12:
+		await _frames(1)
+		owned = maxi(owned, FXRibbons.instance().owned_count(gv3))
+	_release_all()
+	await _seconds(2.5)
+	var after_land: int = FXRibbons.instance().owned_count(gv3)
+	# Vuelo rasante del caza a 4 m: polvo con ritmo limitado.
+	await _to_jet(4.0)
+	gv3.low_flight_dust_count = 0
+	Input.action_press(IN.MOVE_FORWARD)
+	await _seconds(2.0)
+	var dust_n: int = gv3.low_flight_dust_count
+	Input.action_release(IN.MOVE_FORWARD)
+	await _back_to_robot()
+	var lights1: int = get_tree().root.find_children("*", "Light3D", true, false).size()
+	_check("FX de vuelo: estelas del robot en boost aéreo, polvo rasante con ritmo limitado, se apagan al aterrizar y sin luces nuevas",
+		owned >= 1 and owned <= 2 and after_land == 0 and dust_n >= 3 and dust_n <= 15 and lights1 <= lights0,
+		"cintas en boost %d · tras aterrizar %d · polvo en 2 s %d · luces %d → %d" % [owned, after_land, dust_n, lights0, lights1])
+
+# =====================================================================
 # UI · escalado de ventana/resolución y alineación del puntero
 # =====================================================================
 ## Tamaños de ventana a simular: 16:9 (720p, 1080p, 1440p, 4K), 1366×768,
@@ -4304,3 +4538,130 @@ func _test_calidad_restart_scene() -> void:
 	_check("Calidad: Reiniciar escena reaplica el perfil y limpia lo pendiente",
 		pending_before and reapplied and not pending_after and (z == null or is_equal_approx(z_view, 240.0)),
 		"pendiente antes %s · reaplicado %s · pendiente después %s · zombi nuevo vista %.0f" % [pending_before, reapplied, pending_after, z_view])
+
+# =====================================================================
+# Etapa Modelos M1+M2
+# =====================================================================
+## HullMesh: piezas cerradas con normales hacia afuera, tamaño respetado y caché.
+func _test_modelos_hullmesh() -> void:
+	var shapes: Array[ArrayMesh] = [
+		HullMesh.shaped(Vector3(2.0, 1.5, 1.2), {"top": Vector2(0.7, 0.8)}),
+		HullMesh.shaped(Vector3(1.2, 0.4, 2.0), {"top": Vector2(0.8, 0.8), "front": 0.5}),
+		HullMesh.shaped(Vector3(1.0, 2.0, 1.0), {"top": Vector2(1.0, 0.4), "shift": Vector2(0.0, 0.3)}),
+	]
+	var outward: int = 0
+	var total: int = 0
+	for m: ArrayMesh in shapes:
+		var arr: Array = m.surface_get_arrays(0)
+		var v: PackedVector3Array = arr[Mesh.ARRAY_VERTEX]
+		var n: PackedVector3Array = arr[Mesh.ARRAY_NORMAL]
+		var c: Vector3 = m.get_aabb().get_center()
+		for i: int in range(0, v.size(), 3):
+			var cen: Vector3 = (v[i] + v[i + 1] + v[i + 2]) / 3.0
+			total += 1
+			if n[i].dot(cen - c) > -0.01:
+				outward += 1
+	var sz: Vector3 = shapes[0].get_aabb().size
+	var size_ok: bool = absf(sz.y - 1.5) < 0.01 and sz.x > 1.9 and sz.x <= 2.0 and sz.z > 1.14 and sz.z <= 1.2  # la base conserva el tamaño
+	var cached: bool = HullMesh.shaped(Vector3(2.0, 1.5, 1.2), {"top": Vector2(0.7, 0.8)}) == shapes[0]
+	var lathe := HullMesh.lathe(PackedVector2Array([Vector2(0.3, -0.5), Vector2(0.5, 0.0), Vector2(0.3, 0.5)]), 12)
+	var blob := HullMesh.blob(Vector3(1.0, 2.0, 1.0), 3, 0.12)
+	var lathe_ok: bool = absf(lathe.get_aabb().size.y - 1.0) < 0.01 and absf(lathe.get_aabb().size.x - 1.0) < 0.05
+	var blob_ok: bool = absf(blob.get_aabb().size.y - 2.0) < 0.05 and blob.get_aabb().size.x < 1.3
+	_check("Modelos: HullMesh cierra piezas con normales hacia afuera, respeta el tamaño y usa caché",
+		outward == total and size_ok and cached and lathe_ok and blob_ok,
+		"normales afuera %d/%d · tamaño %s · caché %s · torneada %s · orgánica %s" % [outward, total, size_ok, cached, lathe_ok, blob_ok])
+
+func _draws(n: Node) -> int:
+	return MeshMerge.surface_count(n)
+
+## Fusión por pivote: los 7 chasis bajan ≥ 55 % de llamadas de dibujo por forma, conservan
+## el contrato de pivotes/anclajes y las piezas que el código busca por nombre.
+func _test_modelos_merge_chassis() -> void:
+	var worst: float = 0.0
+	var detail: PackedStringArray = []
+	var contract_ok: bool = true
+	var names_ok: bool = true
+	for id: String in ["gv3", "sr5", "titan_v", "titan01", "ignis01", "kage_pyro", "m9_valkyr"]:
+		var d := _chassis(id)
+		ChassisBuilder.merge_enabled = false
+		var a := ChassisBuilder.build_visual(d)
+		ChassisBuilder.merge_enabled = true
+		var b := ChassisBuilder.build_visual(d)
+		var ra: int = _draws(a.get_node("RobotForm"))
+		var rb: int = _draws(b.get_node("RobotForm"))
+		worst = maxf(worst, float(rb) / float(ra))
+		detail.append("%s %d→%d" % [id, ra, rb])
+		for pn: String in ["Pelvis", "Spine", "Neck", "Shoulder_L", "Elbow_R", "Knee_L", "Ankle_R", "WeaponMount_R",
+				"Muzzle_Primary", "FootFX_L", "CameraTarget", "LockOnCenter"]:
+			if b.find_child(pn, true, false) == null:
+				contract_ok = false
+		var mount := b.find_child("WeaponMount_R", true, false)
+		if mount == null or (mount.get_node_or_null("Rifle") == null and mount.find_child("MinigunBarrels_R", true, false) == null):
+			names_ok = false
+		if _light_count(b) > 0:
+			contract_ok = false
+		a.free()
+		b.free()
+	var m9 := ChassisBuilder.build_visual(_chassis("m9_valkyr"))
+	var vents: int = m9.find_children("BerserkVent_*", "Node3D", true, false).size()
+	m9.free()
+	_check("Modelos: fusión por pivote baja las llamadas de dibujo ≥ 55 % y conserva pivotes y piezas con nombre",
+		worst <= 0.45 and contract_ok and names_ok and vents > 0,
+		"peor %.2f · %s · contrato %s · nombres %s · respiraderos %d" % [worst, ", ".join(detail), contract_ok, names_ok, vents])
+
+## Material único de casco: tabla por rol, restyle la actualiza y el calor/residuo llegan.
+func _test_modelos_hull_material() -> void:
+	await _reset_gv3()
+	gv3.apply_chassis(_chassis("gv3"))
+	await _frames(2)
+	var merged: MeshInstance3D = null
+	for n: Node in gv3.visual.find_children("HullMerged", "MeshInstance3D", true, false):
+		merged = n as MeshInstance3D
+		break
+	var sm: ShaderMaterial = merged.get_surface_override_material(0) as ShaderMaterial if merged != null else null
+	var table_ok: bool = sm != null and bool(sm.get_shader_parameter(&"use_role_table")) \
+		and (merged.mesh.surface_get_format(0) & Mesh.ARRAY_FORMAT_CUSTOM0) != 0
+	var tracked: bool = sm != null and gv3._hull_materials.has(sm)
+	var d := _chassis("gv3").duplicate() as ChassisData
+	d.color_primary = Color(0.9, 0.1, 0.1)
+	ChassisBuilder.restyle(gv3.visual, d)
+	var cols: Array = sm.get_shader_parameter(&"role_colors") if sm != null else []
+	var restyled: bool = not cols.is_empty() and (cols[0] as Color).is_equal_approx(Color(0.9, 0.1, 0.1))
+	gv3._on_weapon_heat(80.0, false)
+	var heat_ok: bool = sm != null and float(sm.get_shader_parameter(&"heat")) > 0.7
+	gv3._on_weapon_heat(0.0, false)
+	ChassisBuilder.restyle(gv3.visual, _chassis("gv3"))
+	_check("Modelos: material de casco único con tabla por rol; restyle, calor y residuo lo alcanzan",
+		table_ok and tracked and restyled and heat_ok,
+		"tabla %s · seguido %s · restyle %s · calor %s" % [table_ok, tracked, restyled, heat_ok])
+
+## Zombis: fusión de piel + hueso por pivote; placas del bruto y saco del escupidor quedan sueltos.
+func _test_modelos_merge_zombies() -> void:
+	var detail: PackedStringArray = []
+	var worst: float = 0.0
+	var parts_ok: bool = true
+	for zid: String in ["runner", "spitter", "brute"]:
+		var zd := load("res://data/zombies/%s.tres" % zid) as ZombieData
+		Zombie.merge_enabled = false
+		var a := Zombie.create(zd)
+		add_child(a)
+		Zombie.merge_enabled = true
+		var b := Zombie.create(zd)
+		add_child(b)
+		await _frames(1)
+		var da: int = _draws(a.get_node("Visual"))
+		var db: int = _draws(b.get_node("Visual"))
+		worst = maxf(worst, float(db) / float(da))
+		detail.append("%s %d→%d" % [zid, da, db])
+		if zid == "brute" and (b._plate_nodes.size() != 4 or b._plate_nodes.any(func(p: Node3D) -> bool: return not is_instance_valid(p))):
+			parts_ok = false
+		if zid == "spitter" and (b._sac == null or not is_instance_valid(b._sac)):
+			parts_ok = false
+		if b._meshes.is_empty() or b._meshes.any(func(m: MeshInstance3D) -> bool: return not is_instance_valid(m)):
+			parts_ok = false
+		a.queue_free()
+		b.queue_free()
+	await _frames(1)
+	_check("Modelos: zombis fusionados por pivote (≤ 60 % de llamadas) con placas y saco intactos",
+		worst <= 0.6 and parts_ok, "peor %.2f · %s · piezas %s" % [worst, ", ".join(detail), parts_ok])

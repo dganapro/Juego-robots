@@ -29,6 +29,16 @@ extends Node3D
 @export var speed_for_max_effect: float = 60.0
 @export var dynamic_sharpness: float = 4.0
 
+@export_group("Vuelo")
+## En vuelo/aire rápido la cámara se relaja (más retraso = sensación de velocidad)…
+@export var flight_follow_sharpness: float = 9.0
+## …con un retraso máximo mayor, pero con tope SUAVE (sin tirón al llegar al límite).
+@export var flight_max_lag: float = 7.5
+## Vibración fina por empuje real (grados): propulsores a plena potencia en vuelo.
+@export var thrust_rumble_deg: float = 0.3
+## Tope del FOV dinámico + golpes (anti mareo).
+@export var max_total_fov: float = 96.0
+
 @export_group("Trauma / shake")
 @export var trauma_decay: float = 1.5
 @export var max_shake_angle_deg: float = 3.5
@@ -73,6 +83,14 @@ var _base_pad_sens: float = 3.0
 var _imp_pos: Vector3 = Vector3.ZERO
 var _imp_vel: Vector3 = Vector3.ZERO
 var _dynamic_fov: float = 70.0
+var _mecha: MechaController
+## 0 = en suelo · 1 = en vuelo (suavizado): mezcla el seguimiento de vuelo.
+var _air_k: float = 0.0
+var _rumble_t: float = 0.0
+## Mayor salto de retraso entre dos cuadros (m) desde reset_flight_metrics (pruebas).
+var max_lag_step: float = 0.0
+var max_lag_seen: float = 0.0
+var _prev_lag_len: float = -1.0
 # Colisión propia: el SpringArm3D solo coloca la cámara a la longitud calculada aquí.
 var _cam_mask: int = 1
 var _probe: SphereShape3D = SphereShape3D.new()
@@ -86,6 +104,7 @@ var obstruction: float = 0.0
 
 func _ready() -> void:
 	_body = get_parent() as CharacterBody3D
+	_mecha = _body as MechaController
 	_target = get_node_or_null(target_path) as Node3D
 	if _target == null:
 		_target = _body
@@ -167,11 +186,27 @@ func _process(delta: float) -> void:
 
 	# Seguimiento con la posición interpolada del objetivo
 	var target_pos: Vector3 = _target.get_global_transform_interpolated().origin
-	var follow_k: float = 1.0 - exp(-follow_sharpness * delta)
+	var air: bool = _mecha != null and (_mecha.is_flying_form() or not _mecha.is_on_floor())
+	_air_k = lerpf(_air_k, 1.0 if air else 0.0, 1.0 - exp(-3.0 * real_dt))
+	var sp01: float = clampf(_body.velocity.length() / speed_for_max_effect, 0.0, 1.0)
+	var fk: float = _air_k * sp01
+	var sharp: float = lerpf(follow_sharpness, flight_follow_sharpness, fk)
+	var cap: float = lerpf(max_follow_lag, flight_max_lag, fk)
+	var follow_k: float = 1.0 - exp(-sharp * delta)
 	var new_pos: Vector3 = global_position.lerp(target_pos, follow_k)
 	var lag: Vector3 = new_pos - target_pos
-	if lag.length() > max_follow_lag:
-		new_pos = target_pos + lag.normalized() * max_follow_lag
+	var lag_len: float = lag.length()
+	# Tope suave: pasado el 60 % del límite el retraso se comprime (tanh) en vez de
+	# cortarse en seco; no hay tirón al llegar al tope en un boost.
+	var knee: float = cap * 0.6
+	if lag_len > knee:
+		var soft: float = knee + (cap - knee) * tanh((lag_len - knee) / maxf(cap - knee, 0.01))
+		new_pos = target_pos + lag / lag_len * soft
+		lag_len = soft
+	if _prev_lag_len >= 0.0:
+		max_lag_step = maxf(max_lag_step, absf(lag_len - _prev_lag_len))
+	_prev_lag_len = lag_len
+	max_lag_seen = maxf(max_lag_seen, lag_len)
 	global_position = new_pos
 	rotation = Vector3(0.0, yaw, 0.0)
 	pitch_node.rotation = Vector3(pitch, 0.0, 0.0)
@@ -196,7 +231,7 @@ func _process(delta: float) -> void:
 	_resolve_collision(real_dt)
 	_fov_kick = lerpf(_fov_kick, 0.0, 1.0 - exp(-7.0 * real_dt))
 	_dynamic_fov = lerpf(_dynamic_fov, base_fov + speed_fov_bonus * s, dyn_k)
-	camera.fov = clampf(_dynamic_fov + _fov_kick, 40.0, 110.0)
+	camera.fov = clampf(_dynamic_fov + _fov_kick, 40.0, max_total_fov)
 
 	# Shake por trauma (cuadrático: los golpes pequeños casi no sacuden)
 	trauma = maxf(trauma - trauma_decay * real_dt, 0.0)
@@ -209,6 +244,20 @@ func _process(delta: float) -> void:
 		max_a * shake * 0.6 * _noise.get_noise_2d(_noise_t, 200.0))
 	camera.h_offset = max_shake_offset * shake * _noise.get_noise_2d(_noise_t, 300.0)
 	camera.v_offset = max_shake_offset * shake * _noise.get_noise_2d(_noise_t, 400.0)
+	# Vibración fina de propulsores: solo en el aire, según empuje real y velocidad.
+	if _mecha != null and _air_k > 0.05:
+		var rumble: float = _mecha.thrust_level() * clampf(sp01 * 1.4, 0.25, 1.0) * _air_k * (1.0 - obstruction * obstructed_shake_cut)
+		if rumble > 0.02:
+			_rumble_t += real_dt * 38.0
+			var ra: float = deg_to_rad(thrust_rumble_deg) * rumble
+			camera.rotation.x += ra * _noise.get_noise_2d(_rumble_t, 500.0)
+			camera.rotation.y += ra * 0.6 * _noise.get_noise_2d(_rumble_t, 600.0)
+
+## Reinicia las métricas de seguimiento (pruebas de suavidad).
+func reset_flight_metrics() -> void:
+	max_lag_step = 0.0
+	max_lag_seen = 0.0
+	_prev_lag_len = -1.0
 
 ## Colisión de cámara: 1) el hombro se recoge si hay un muro a ese lado;
 ## 2) barrido esférico hacia atrás: se retrae al instante y vuelve suave.

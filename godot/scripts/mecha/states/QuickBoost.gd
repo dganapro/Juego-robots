@@ -7,6 +7,8 @@ var _dir: Vector3 = Vector3.FORWARD
 var _v0: float = 0.0
 var _duration: float = 0.3
 var _hang_air: bool = false
+## Momento previo conservado (aire/vuelo); decae durante el boost.
+var _carry: Vector3 = Vector3.ZERO
 
 func enter(_data: Dictionary) -> void:
 	# Embestida: se decide con la velocidad ANTES del dash (no con la del propio boost).
@@ -26,6 +28,7 @@ func enter(_data: Dictionary) -> void:
 		_dir = mecha.get_camera_forward()
 	_dir = _dir.normalized()
 	_hang_air = not mecha.is_on_floor()
+	var prev: Vector3 = mecha.velocity
 	mecha.spend_energy(mecha.boost_cost())
 	# Temperatura única: el boost también calienta (decidir boost/salva/purga).
 	var w := mecha.get_node_or_null("WeaponSystem") as WeaponSystem
@@ -34,7 +37,15 @@ func enter(_data: Dictionary) -> void:
 	# Esquiva relámpago (SR-5): ventana de invulnerabilidad al iniciar el boost.
 	if mecha.boost_iframes > 0.0:
 		mecha.invulnerable_time = maxf(mecha.invulnerable_time, mecha.boost_iframes)
-	mecha.velocity = Vector3(_dir.x * _v0, 0.0 if _hang_air or jet else mecha.velocity.y, _dir.z * _v0)
+	# En aire/vuelo se conserva parte del momento previo (encadenar sin cortes secos).
+	# En suelo, igual que antes: la distancia del boost es exacta.
+	_carry = Vector3.ZERO
+	var vy: float = mecha.velocity.y
+	if _hang_air or jet:
+		_carry = Vector3(prev.x, 0.0, prev.z) * mecha.boost_momentum_carry
+		vy = prev.y * 0.35
+	mecha.velocity = Vector3(_dir.x * _v0 + _carry.x, vy, _dir.z * _v0 + _carry.z)
+	mecha.thrust_spool = 1.0
 	thrust(1.0)
 	mecha.play_sfx(&"SFX_QuickBoost", 0.07)
 	mecha.camera_rig.fov_kick(7.0)
@@ -46,10 +57,11 @@ func enter(_data: Dictionary) -> void:
 
 func physics_update(delta: float) -> void:
 	var speed: float = _v0 * exp(-mecha.boost_decay * time_in_state)
-	mecha.velocity.x = _dir.x * speed
-	mecha.velocity.z = _dir.z * speed
+	var carry: Vector3 = _carry * exp(-mecha.boost_carry_decay * time_in_state)
+	mecha.velocity.x = _dir.x * speed + carry.x
+	mecha.velocity.z = _dir.z * speed + carry.z
 	if _hang_air or mecha.is_flying_form():
-		mecha.velocity.y = move_toward(mecha.velocity.y, 0.0, 80.0 * delta)
+		mecha.velocity.y = move_toward(mecha.velocity.y, 0.0, 40.0 * delta)
 	else:
 		mecha.apply_gravity(delta)
 
@@ -68,5 +80,6 @@ func physics_update(delta: float) -> void:
 
 func exit() -> void:
 	# El empuje lo libera la StateMachine; solo se asegura no quedar "colgado" en el aire.
-	if _hang_air and not mecha.is_on_floor():
+	# En vuelo se conserva la vertical (inercia); en modo robot no se queda "colgado".
+	if _hang_air and not mecha.is_on_floor() and not mecha.is_flying_form():
 		mecha.velocity.y = minf(mecha.velocity.y, 0.0)
