@@ -31,7 +31,7 @@ func _initialize() -> void:
 	root.add_child(v)
 	v.rotation_degrees.y = yaw
 	var frame := v.find_child("Airframe", true, false) as Node3D
-	var fold := TransformFold.create(v, data.height, frame.position.y if frame != null else 3.2)
+	var fold := TransformFold.create(v, data.height, frame.position.y if frame != null else 3.2, data.vehicle)
 	if fold == null:
 		push_error("Sin plegado para " + id)
 		quit(1)

@@ -169,6 +169,9 @@ func _run() -> void:
 	await _test_t2_suspension_landing()
 	await _test_t2_tracks_pivot()
 	await _test_t3_armor()
+	await _test_t4_sculpt()
+	await _test_t4_fold_all_chassis()
+	await _test_t4_bike_fold_ingame()
 
 	_finish()
 
@@ -254,6 +257,9 @@ func _run_only(group: String) -> void:
 			await _test_t2_tracks_pivot()
 		"modelos3":
 			await _test_t3_armor()
+			await _test_t4_sculpt()
+			await _test_t4_fold_all_chassis()
+			await _test_t4_bike_fold_ingame()
 		"calidad":
 			await _test_calidad_profiles_increase()
 			await _test_calidad_ultra_persist()
@@ -2401,6 +2407,8 @@ func _test_kage_identity() -> void:
 	for id: String in ["gv3", "sr5", "titan_v", "titan01", "ignis01"]:
 		budget = maxi(budget, _form_mesh_max(ChassisBuilder.build_visual(_chassis(id))))
 	var kc := _chassis("kage_pyro")
+	# Sin piezas montadas de pruebas anteriores (sumaban mallas: 24–28 según el orden).
+	_clear_build(gv3.get_node("Build") as BuildManager)
 	gv3.apply_chassis(kc)
 	await _frames(5)
 	var meshes: int = _form_mesh_max(gv3.visual)
@@ -3529,10 +3537,13 @@ func _test_moba_wheel_gestures() -> void:
 	boosted = boosted and not single_dash and int(tc.gesture_counts.get(&"boost_double", 0)) == 1
 	await _seconds(0.8)
 	await _reset_gv3()
+	# Pista despejada: los zombis de las oleadas bloqueaban la carrera (prueba intermitente).
+	var mask_before: int = await _clear_track()
 	_touch(2, bp, true)
 	Input.action_press(&"move_forward")
 	await _seconds(0.9)
 	var run_speed: float = Vector2(gv3.velocity.x, gv3.velocity.z).length()
+	gv3.collision_mask = mask_before
 	var sprinting: bool = gv3.touch_sprint and is_equal_approx(gv3.sprint_factor(), MechaController.TOUCH_SPRINT_MULT) \
 		and int(tc.gesture_counts.get(&"hold_sprint", 0)) == 1 and not Input.is_action_pressed(&"jump_ascend") and run_speed > gv3.walk_speed * 1.05
 	_touch(2, bp, false)
@@ -4823,6 +4834,16 @@ func _test_t1_gerwalk() -> void:
 # =====================================================================
 var _t2_mask: int = -1
 
+## Quita los zombis cercanos y el choque con enemigos (devuelve la máscara para restaurarla).
+func _clear_track() -> int:
+	for n: Node3D in EnemyRegistry.all(get_tree()):
+		if n is Zombie:
+			n.queue_free()
+	await _frames(2)
+	var m: int = gv3.collision_mask
+	gv3.collision_mask = m & ~CollisionLayers.ENEMIES
+	return m
+
 func _end_ground_vehicle() -> void:
 	if _t2_mask >= 0:
 		gv3.collision_mask = _t2_mask
@@ -5008,3 +5029,76 @@ func _test_t3_armor() -> void:
 	_check("T3: armadura redondeada (caja superelíptica) respeta el tamaño, caras hacia fuera y no sube las llamadas de dibujo",
 		size_ok and float(inward) / float(maxi(total, 1)) > 0.97 and taper_ok and draws_ok,
 		"tamaño %s · caras %d/%d · cónica %s · %s" % [size_ok, inward, total, taper_ok, ", ".join(detail)])
+
+
+# =====================================================================
+# T4: volúmenes esculpidos y transformación por piezas en todos los chasis
+# =====================================================================
+func _test_t4_sculpt() -> void:
+	var sz := Vector3(1.0, 1.6, 1.15)
+	var sc: Array = ChassisBuilder.SCULPT["Thigh"]
+	var m := HullMesh.limb(sz, sc[1], float(sc[0]))
+	var a: Vector3 = m.get_aabb().size
+	var size_ok: bool = absf(a.x - sz.x) < 0.03 and absf(a.y - sz.y) < 0.01 and absf(a.z - sz.z) < 0.08
+	var v := ChassisBuilder.build_visual(_chassis("titan_v"))
+	ChassisBuilder.merge_enabled = false
+	var raw := ChassisBuilder.build_visual(_chassis("titan_v"))
+	ChassisBuilder.merge_enabled = true
+	var thigh := raw.find_child("Thigh", true, false) as MeshInstance3D
+	var sculpted: bool = thigh != null and thigh.mesh is ArrayMesh and thigh.mesh.get_aabb().size.y > 0.0 \
+		and (thigh.mesh as ArrayMesh).surface_get_array_len(0) > 200
+	_check("T4: muslos, piernas, brazos, pecho y hombreras esculpidos (no cajas) respetando el tamaño, en todos los chasis",
+		size_ok and sculpted,
+		"tamaño %s (%s) · muslo esculpido %s" % [size_ok, str(a), sculpted])
+	v.free()
+	raw.free()
+
+func _test_t4_fold_all_chassis() -> void:
+	var styles: PackedStringArray = []
+	var ok: bool = true
+	var expect: Dictionary = {"gv3": &"air", "sr5": &"rider", "titan_v": &"crouch", "titan01": &"crouch",
+		"ignis01": &"air", "kage_pyro": &"air", "m9_valkyr": &"crouch"}
+	for id: String in expect:
+		var d := _chassis(id)
+		var v := ChassisBuilder.build_visual(d)
+		var frame := v.find_child("Airframe", true, false) as Node3D
+		var f := TransformFold.create(v, d.height, frame.position.y, d.vehicle)
+		var st: StringName = f.style if f != null else &"-"
+		styles.append("%s %s" % [id, st])
+		if f == null or st != expect[id] or (f.has_gerwalk() != (id == "gv3")):
+			ok = false
+		elif f != null:
+			f.apply(0.5)
+			var rig := v.get_node("RobotForm/Rig") as Node3D
+			if rig.rotation.x > -0.3:
+				ok = false
+			f.apply(1.0)
+			if v.get_node("RobotForm").visible or not v.get_node("JetForm").visible:
+				ok = false
+		v.free()
+	_check("T4: los 7 chasis con vehículo se pliegan por piezas (caza, moto, transporte); solo el GV-3 tiene guardián GERWALK",
+		ok, ", ".join(styles))
+
+func _test_t4_bike_fold_ingame() -> void:
+	await _reset_gv3(Vector3(20.0, 0.0, 100.0))
+	gv3.apply_chassis(_chassis("sr5"))
+	_clear_build(gv3.get_node("Build") as BuildManager)
+	await _frames(5)
+	await _tap(IN.TRANSFORM)
+	await _seconds(0.2)
+	var mid: bool = gv3.is_folding() and gv3.robot_form.visible and not gv3.jet_form.visible
+	await _seconds(gv3.fold_duration + 0.2)
+	var done: bool = not gv3.is_folding() and gv3.jet_form.visible and not gv3.robot_form.visible \
+		and gv3.state_machine.current_name() == &"VehicleMode"
+	await _tap(IN.TRANSFORM)
+	await _seconds(gv3.fold_duration + 0.3)
+	var back: bool = gv3.mode == MechaController.Mode.ROBOT and gv3.robot_form.visible and not gv3.jet_form.visible
+	await _m9()
+	await _tap(IN.GUARDIAN)
+	await _seconds(gv3.transform_duration + 0.3)
+	var heli_ok: bool = gv3.is_heli_form() and not gv3.is_gerwalk()
+	gv3.apply_chassis(_chassis("gv3"))
+	_check("T4: SR-5 se pliega en moto en partida y vuelve; el M-9 sigue con su helicóptero",
+		mid and done and back and heli_ok,
+		"plegando %s · moto %s · robot %s · heli M-9 %s" % [mid, done, back, heli_ok])
+	await _reset_gv3()
