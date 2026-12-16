@@ -102,6 +102,18 @@ enum Mode { ROBOT, JET, GUARDIAN }
 @export var vehicle_turn_speed: float = 2.6
 ## Agarre lateral (m/s²): bajo = derrapa más.
 @export var vehicle_grip: float = 55.0
+## T2 · física de vehículo: velocidad de marcha atrás (fracción de la punta).
+@export var vehicle_reverse_ratio: float = 0.4
+## Ángulo máximo de dirección parado y a velocidad punta (grados).
+@export var vehicle_steer_low_deg: float = 36.0
+@export var vehicle_steer_high_deg: float = 11.0
+## Rapidez con que el volante llega al ángulo pedido (rad/s).
+@export var vehicle_steer_rate: float = 3.2
+## Resistencia al rodar sin acelerar (m/s²): el vehículo rueda y se detiene solo.
+@export var vehicle_rolling_drag: float = 10.0
+## Suspensión visual: rigidez y amortiguación del muelle de la carrocería.
+@export var suspension_stiffness: float = 140.0
+@export var suspension_damping: float = 13.0
 ## Atropello: daño a velocidad máxima (escala con velocidad y masa).
 @export var ram_damage: float = 70.0
 @export var ram_min_speed: float = 14.0
@@ -205,6 +217,18 @@ var _prev_facing_yaw: float = 0.0
 ## Fracción de la velocidad punta desde la que el vehículo deja estela.
 @export_range(0.0, 1.0) var trail_speed_ratio: float = 0.45
 var _wheel_spin: float = 0.0
+## T2: estado de conducción (lo escribe VehicleMode, lo leen la animación y el HUD).
+var vehicle_steer: float = 0.0          # rad, + = a la izquierda
+var vehicle_reversing: bool = false
+var vehicle_braking: bool = false
+var wheelbase: float = 4.5
+var _wheel_rest: Dictionary = {}        # Node3D → Vector3 posición de reposo
+var _front_wheels: Array[Node3D] = []
+var _susp_y: float = 0.0
+var _susp_v: float = 0.0
+var _susp_pitch: float = 0.0
+var _susp_pitch_v: float = 0.0
+var _susp_on_floor: bool = true
 ## 0..1: régimen de los propulsores (sube con thrust_spool_time·√masa, baja más rápido).
 var thrust_spool: float = 0.0
 ## Postura aérea suavizada (x = cabeceo, y = alabeo) en radianes.
@@ -639,6 +663,7 @@ func _bind_visual() -> void:
 			_flames_jet.append(f as Node3D)
 		for w: Node in jet_form.find_children("Wheel*", "Node3D", true, false):
 			_wheels.append(w as Node3D)
+	_bind_wheels()
 	_trail_markers.clear()
 	if jet_form != null:
 		for mk: Node in jet_form.find_children("JetThrusterFX_*", "Node3D", true, false):
@@ -1202,12 +1227,62 @@ func _animate_jet(delta: float) -> void:
 	var speed_k: float = clampf(horizontal_speed() / maxf(vehicle_speed, 1.0), 0.0, 1.2)
 	var turn_lean: float = clampf(-_yaw_rate * vehicle_turn_bank * speed_k, -1.0, 1.0) * deg_to_rad(9.0) * lean_mult * 1.5
 	_bank = lerpf(_bank, lat * deg_to_rad(9.0) * lean_mult + turn_lean, 1.0 - exp(-6.0 * delta))
-	frame.rotation = Vector3(-_lean.x * 0.06 + (deg_to_rad(-4.0) if boosting else 0.0), 0.0, _bank)
+	_update_suspension(delta, local_v)
+	frame.rotation = Vector3(-_lean.x * 0.06 + (deg_to_rad(-4.0) if boosting else 0.0) + _susp_pitch, 0.0, _bank)
 	_vehicle_trails(boosting, ramming)
-	frame.position.y = _airframe_base_y + (sin(_anim_time * 18.0) * 0.03 if horizontal_speed() > 2.0 else 0.0)
+	var rumble: float = sin(_anim_time * 18.0) * 0.03 if horizontal_speed() > 2.0 else 0.0
+	frame.position.y = _airframe_base_y + rumble + _susp_y
 	_wheel_spin += -local_v.z / 0.9 * delta
 	for w: Node3D in _wheels:
-		w.rotation.x = _wheel_spin
+		var steer: float = vehicle_steer if _front_wheels.has(w) else 0.0
+		w.rotation = Vector3(_wheel_spin, steer, 0.0)
+		# Las ruedas se quedan en el suelo mientras la carrocería sube y baja.
+		if _wheel_rest.has(w):
+			w.position.y = (_wheel_rest[w] as Vector3).y - _susp_y * 0.85
+
+## Ruedas delanteras (las que giran con la dirección) y distancia entre ejes.
+func _bind_wheels() -> void:
+	_wheel_rest.clear()
+	_front_wheels.clear()
+	vehicle_steer = 0.0
+	_susp_y = 0.0
+	_susp_v = 0.0
+	_susp_pitch = 0.0
+	_susp_pitch_v = 0.0
+	if _wheels.is_empty():
+		wheelbase = maxf((chassis.radius if chassis != null else 2.5) * 1.8, 3.0)
+		return
+	var zmin: float = INF
+	var zmax: float = -INF
+	for w: Node3D in _wheels:
+		_wheel_rest[w] = w.position
+		zmin = minf(zmin, w.position.z)
+		zmax = maxf(zmax, w.position.z)
+	wheelbase = maxf(zmax - zmin, 2.5)
+	var mid: float = (zmin + zmax) * 0.5
+	# Orugas (muchas ruedas en línea): no hay dirección visible; el resto, eje delantero.
+	var tracked: bool = chassis != null and chassis.vehicle == ChassisData.Vehicle.LAND_SHIP
+	for w: Node3D in _wheels:
+		if not tracked and w.position.z < mid - 0.3:
+			_front_wheels.append(w)
+
+## Suspensión: muelle con amortiguación en altura y cabeceo de la carrocería.
+## Acelerar levanta el morro, frenar lo hunde, aterrizar comprime y rebota.
+func _update_suspension(delta: float, _local_v: Vector3) -> void:
+	var on_floor: bool = is_on_floor()
+	if on_floor and not _susp_on_floor:
+		_susp_v -= clampf(_fall_speed, 0.0, 30.0) * 0.12  # golpe de aterrizaje
+	_susp_on_floor = on_floor
+	var long_acc: float = clampf(-(global_basis.inverse() * (velocity - _prev_velocity)).z / maxf(delta, 0.0001), -60.0, 60.0)
+	var k: float = suspension_stiffness / sqrt(maxf(mass, 0.1))
+	var c: float = suspension_damping
+	# Altura: vuelve al reposo (0).
+	_susp_v += (-k * _susp_y - c * _susp_v) * delta
+	_susp_y = clampf(_susp_y + _susp_v * delta, -0.45, 0.3)
+	# Cabeceo: objetivo por transferencia de peso (acelera = morro arriba).
+	var pitch_target: float = clampf(long_acc / 60.0, -1.0, 1.0) * deg_to_rad(5.0)
+	_susp_pitch_v += (k * (pitch_target - _susp_pitch) - c * _susp_pitch_v) * delta
+	_susp_pitch = clampf(_susp_pitch + _susp_pitch_v * delta, -0.2, 0.2)
 
 ## Estelas del vehículo (pool de cintas de FX, sin luces):
 ##  · Aire: cinta por tobera, más ancha y caliente en boost/embestida; a baja altura

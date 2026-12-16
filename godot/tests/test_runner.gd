@@ -163,6 +163,11 @@ func _run() -> void:
 	await _test_t1_fold_to_jet()
 	await _test_t1_fold_back_and_cancel()
 	await _test_t1_gerwalk()
+	await _test_t2_bicycle_model()
+	await _test_t2_brake_then_reverse()
+	await _test_t2_reverse_steering()
+	await _test_t2_suspension_landing()
+	await _test_t2_tracks_pivot()
 
 	_finish()
 
@@ -240,6 +245,12 @@ func _run_only(group: String) -> void:
 			await _test_t1_fold_to_jet()
 			await _test_t1_fold_back_and_cancel()
 			await _test_t1_gerwalk()
+		"vehiculos":
+			await _test_t2_bicycle_model()
+			await _test_t2_brake_then_reverse()
+			await _test_t2_reverse_steering()
+			await _test_t2_suspension_landing()
+			await _test_t2_tracks_pivot()
 		"calidad":
 			await _test_calidad_profiles_increase()
 			await _test_calidad_ultra_persist()
@@ -4801,4 +4812,143 @@ func _test_t1_gerwalk() -> void:
 	_check("T1: guardián GV-3 tipo GERWALK (Robotech): morro, alas, piernas abajo; vuelve a robot de pie",
 		gw_ok and held and back,
 		"guardián %s · cabeceo %.0f° · cadera %.2f · mantiene %s · robot %s" % [gw_ok, pitch, hip.rotation.x, held, back])
+	await _reset_gv3()
+
+
+# =====================================================================
+# T2: física de vehículos de tierra (marcha atrás, freno, dirección, suspensión)
+# =====================================================================
+func _ground_vehicle(id: String) -> void:
+	# Pista despejada: fuera los zombis que dejaron otras pruebas (con mucha vida) delante.
+	for n: Node3D in EnemyRegistry.all(get_tree()):
+		if n is Zombie:
+			n.queue_free()
+	await _frames(2)
+	await _reset_gv3(Vector3(20.0, 0.0, 100.0))
+	gv3.apply_chassis(_chassis(id))
+	gv3.max_health = 99999.0
+	gv3.health = 99999.0
+	_clear_build(gv3.get_node("Build") as BuildManager)
+	await _frames(5)
+	await _tap(IN.TRANSFORM)
+	await _seconds(gv3.transform_duration + 0.2)
+
+func _v_fwd() -> float:
+	var fwd := Vector3(-sin(gv3.facing_yaw), 0.0, -cos(gv3.facing_yaw))
+	return Vector3(gv3.velocity.x, 0.0, gv3.velocity.z).dot(fwd)
+
+func _test_t2_bicycle_model() -> void:
+	var fwd_left: float = VehicleMode.yaw_rate(10.0, 0.3, 4.0)
+	var rev_left: float = VehicleMode.yaw_rate(-10.0, 0.3, 4.0)
+	var still: float = VehicleMode.yaw_rate(0.0, 0.5, 4.0)
+	var long_wb: float = VehicleMode.yaw_rate(10.0, 0.3, 8.0)
+	var lo: float = VehicleMode.steer_limit(0.0, 40.0, 36.0, 11.0)
+	var hi: float = VehicleMode.steer_limit(40.0, 40.0, 36.0, 11.0)
+	_check("T2: modelo de bicicleta (marcha atrás invierte el giro, parado no gira, más batalla gira menos, menos dirección a más velocidad)",
+		fwd_left > 0.0 and rev_left < 0.0 and absf(fwd_left + rev_left) < 1e-5 and still == 0.0 and long_wb < fwd_left and lo > hi * 3.0,
+		"adelante %.2f · atrás %.2f · parado %.2f · batalla larga %.2f · dirección %.0f°→%.0f°" % [fwd_left, rev_left, still, long_wb, rad_to_deg(lo), rad_to_deg(hi)])
+
+func _test_t2_brake_then_reverse() -> void:
+	await _ground_vehicle("m9_valkyr")
+	var st_ok: bool = gv3.state_machine.current_name() == &"VehicleMode"
+	Input.action_press(IN.MOVE_FORWARD)
+	await _seconds(1.5)
+	Input.action_release(IN.MOVE_FORWARD)
+	var v0: float = _v_fwd()
+	var yaw0: float = gv3.facing_yaw
+	Input.action_press(IN.MOVE_BACK)
+	var braked: bool = false
+	var min_v: float = v0
+	var t: float = 0.0
+	while t < 3.5:
+		await _frames(1)
+		t += 1.0 / 60.0
+		if _v_fwd() > 1.0 and gv3.vehicle_braking:
+			braked = true
+		min_v = minf(min_v, _v_fwd())
+	var reversing: bool = gv3.vehicle_reversing
+	Input.action_release(IN.MOVE_BACK)
+	var rev_top: float = gv3.vehicle_speed * gv3.vehicle_reverse_ratio
+	var turned: float = absf(rad_to_deg(angle_difference(yaw0, gv3.facing_yaw)))
+	await _seconds(2.5)
+	var rolled_stop: bool = absf(_v_fwd()) < 2.0
+	_check("T2: atrás del stick = frena y luego MARCHA ATRÁS (sin dar la vuelta), y sin acelerar se detiene",
+		st_ok and v0 > 10.0 and braked and min_v < -3.0 and min_v > -rev_top - 1.0 and reversing and turned < 25.0 and rolled_stop,
+		"vel. %.1f → %.1f m/s (tope atrás %.1f) · frenó %s · marcha atrás %s · giro %.0f° · se detiene %s" % [v0, min_v, rev_top, braked, reversing, turned, rolled_stop])
+
+func _test_t2_reverse_steering() -> void:
+	await _ground_vehicle("m9_valkyr")
+	# Atrás + derecha: la cola debe ir hacia la derecha de la cámara (dirección invertida).
+	var target: Vector3 = (gv3.camera_rig.get_yaw_basis() * Vector3(1.0, 0.0, 1.0)).normalized()
+	var rear0 := Vector3(sin(gv3.facing_yaw), 0.0, cos(gv3.facing_yaw))
+	var a0: float = rad_to_deg(rear0.angle_to(target))
+	Input.action_press(IN.MOVE_BACK)
+	Input.action_press(IN.MOVE_RIGHT)
+	var yaw_r0: float = gv3.facing_yaw
+	await _seconds(0.5)
+	var steer_rev: float = gv3.vehicle_steer
+	var dyaw_rev: float = angle_difference(yaw_r0, gv3.facing_yaw)
+	var front: int = 0
+	for w: Node3D in gv3._wheels:
+		if absf(w.rotation.y) > 0.05:
+			front += 1
+	await _seconds(1.1)
+	var rear1 := Vector3(sin(gv3.facing_yaw), 0.0, cos(gv3.facing_yaw))
+	var a1: float = rad_to_deg(rear1.angle_to(target))
+	var rev: bool = _v_fwd() < -1.0
+	Input.action_release(IN.MOVE_BACK)
+	Input.action_release(IN.MOVE_RIGHT)
+	await _seconds(2.0)
+	# Adelante + derecha: la dirección va al lado contrario que en marcha atrás.
+	var yaw_f0: float = gv3.facing_yaw
+	Input.action_press(IN.MOVE_FORWARD)
+	Input.action_press(IN.MOVE_RIGHT)
+	await _seconds(0.5)
+	var steer_fwd: float = gv3.vehicle_steer
+	var dyaw_fwd: float = angle_difference(yaw_f0, gv3.facing_yaw)
+	Input.action_release(IN.MOVE_FORWARD)
+	Input.action_release(IN.MOVE_RIGHT)
+	# Como un auto real: volante al mismo lado (derecha), pero en marcha atrás la carrocería gira al revés.
+	_check("T2: en marcha atrás la cola va hacia donde apuntas: volante al mismo lado, giro de la carrocería invertido",
+		rev and a1 < a0 - 15.0 and front == 2 and steer_rev * steer_fwd > 0.0 and dyaw_rev * dyaw_fwd < 0.0,
+		"ángulo cola→objetivo %.0f° → %.0f° · ruedas que giran %d · volante atrás %.2f / adelante %.2f · giro %.2f / %.2f rad" % [a0, a1, front, steer_rev, steer_fwd, dyaw_rev, dyaw_fwd])
+	await _reset_gv3()
+
+func _test_t2_suspension_landing() -> void:
+	await _ground_vehicle("titan_v")
+	var frame := gv3.get_pivot(&"Airframe")
+	var base: float = gv3._airframe_base_y
+	gv3.global_position += Vector3(0.0, 7.0, 0.0)
+	gv3.velocity = Vector3.ZERO
+	var dip: float = 0.0
+	for i: int in 120:
+		await _frames(1)
+		dip = minf(dip, frame.position.y - base)
+	await _seconds(1.5)
+	var settled: float = absf(frame.position.y - base)
+	Input.action_press(IN.MOVE_FORWARD)
+	var pitch_up: float = 0.0
+	for i: int in 30:
+		await _frames(1)
+		pitch_up = maxf(pitch_up, gv3._susp_pitch)
+	Input.action_release(IN.MOVE_FORWARD)
+	_check("T2: suspensión: al aterrizar la carrocería se hunde y vuelve; al acelerar levanta el morro",
+		dip < -0.08 and settled < 0.06 and pitch_up > deg_to_rad(0.8),
+		"hundimiento %.2f m · reposo %.3f m · morro %.1f°" % [dip, settled, rad_to_deg(pitch_up)])
+	await _reset_gv3()
+
+func _test_t2_tracks_pivot() -> void:
+	await _ground_vehicle("titan01")
+	var yaw0: float = gv3.facing_yaw
+	Input.action_press(IN.MOVE_RIGHT)
+	await _seconds(1.2)
+	Input.action_release(IN.MOVE_RIGHT)
+	var turned: float = absf(rad_to_deg(angle_difference(yaw0, gv3.facing_yaw)))
+	var no_steer_wheels: bool = true
+	for w: Node3D in gv3._wheels:
+		if absf(w.rotation.y) > 0.01:
+			no_steer_wheels = false
+	_check("T2: el acorazado de orugas pivota sobre sí mismo a poca velocidad (sin ruedas que doblen)",
+		turned > 20.0 and no_steer_wheels,
+		"giro %.0f° · ruedas sin dirección %s" % [turned, no_steer_wheels])
 	await _reset_gv3()
