@@ -102,6 +102,100 @@ static func lathe(profile: PackedVector2Array, segments: int = 14, caps: bool = 
 	_cache[key] = m
 	return m
 
+## Loft (T1): superficie lisa por secciones superelípticas a lo largo de un eje
+## (fuselajes, morros, alas, derivas). Normales suaves; cada extremo con tapa plana.
+## sections: Array de Dictionary {t, a, b, ca, cb, e}:
+##   t = posición en el eje · a/b = semiejes de la sección · ca/cb = centro · e = exponente
+##   (2 = elipse, 4+ = caja redondeada). Ejes de sección (a, b) según axis:
+##   axis 2 (Z): a = Y, b = X · axis 0 (X): a = Z, b = Y · axis 1 (Y): a = X, b = Z.
+## t puede crecer o decrecer (ala izquierda): la orientación de las caras se corrige sola.
+static func loft(sections: Array, segments: int = 18, axis: int = 2, caps: bool = true) -> ArrayMesh:
+	var key: String = "f_%d_%d_%s_%s" % [segments, axis, str(sections), str(caps)]
+	if _cache.has(key):
+		return _cache[key]
+	var ax: Vector3 = [Vector3.RIGHT, Vector3.UP, Vector3.BACK][axis]
+	var ua: Vector3 = [Vector3.BACK, Vector3.RIGHT, Vector3.UP][axis]
+	var ub: Vector3 = [Vector3.UP, Vector3.BACK, Vector3.RIGHT][axis]
+	var n: int = sections.size()
+	var rings: Array[PackedVector3Array] = []
+	var centers := PackedVector3Array()
+	for sec: Dictionary in sections:
+		var t: float = float(sec.get("t", 0.0))
+		var a: float = maxf(float(sec.get("a", 0.5)), 0.001)
+		var b: float = maxf(float(sec.get("b", 0.5)), 0.001)
+		var e: float = float(sec.get("e", 2.0))
+		var c: Vector3 = ax * t + ua * float(sec.get("ca", 0.0)) + ub * float(sec.get("cb", 0.0))
+		centers.append(c)
+		var row := PackedVector3Array()
+		for s: int in segments:
+			var th: float = TAU * float(s) / float(segments)
+			var co: float = cos(th)
+			var si: float = sin(th)
+			var pa: float = signf(co) * pow(absf(co), 2.0 / e) * a
+			var pb: float = signf(si) * pow(absf(si), 2.0 / e) * b
+			row.append(c + ua * pa + ub * pb)
+		rings.append(row)
+	# Normales suaves: derivada en el anillo × derivada a lo largo del eje, hacia fuera.
+	var norms: Array[PackedVector3Array] = []
+	for r: int in n:
+		var row := PackedVector3Array()
+		var r0: int = maxi(r - 1, 0)
+		var r1: int = mini(r + 1, n - 1)
+		for s: int in segments:
+			var p: Vector3 = rings[r][s]
+			var d_th: Vector3 = rings[r][(s + 1) % segments] - rings[r][(s - 1 + segments) % segments]
+			var d_t: Vector3 = rings[r1][s] - rings[r0][s]
+			var nn: Vector3 = d_th.cross(d_t)
+			if nn.length_squared() < 1e-12:
+				nn = p - centers[r]
+			if nn.dot(p - centers[r]) < 0.0:
+				nn = -nn
+			row.append(nn.normalized())
+		norms.append(row)
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var face := Color(0, 0, 0)
+	var edge := Color(1, 0, 0)
+	var emit := func(i: Vector2i, j: Vector2i, k: Vector2i) -> void:
+		var pa: Vector3 = rings[i.x][i.y]
+		var pb: Vector3 = rings[j.x][j.y]
+		var pc: Vector3 = rings[k.x][k.y]
+		var fn: Vector3 = (pb - pa).cross(pc - pa)
+		if fn.length_squared() < 1e-14:
+			return
+		var mid: Vector3 = (pa + pb + pc) / 3.0
+		var out: Vector3 = mid - (centers[i.x] + centers[k.x]) * 0.5
+		var order: Array = [i, k, j] if fn.dot(out) >= 0.0 else [i, j, k]
+		for v: Vector2i in order:
+			var q: Vector3 = rings[v.x][v.y]
+			st.set_normal(norms[v.x][v.y])
+			st.set_color(face)
+			st.set_uv(Vector2(q.x + q.z, q.y))
+			st.add_vertex(q)
+	for r: int in n - 1:
+		for s: int in segments:
+			var s1: int = (s + 1) % segments
+			emit.call(Vector2i(r, s), Vector2i(r, s1), Vector2i(r + 1, s1))
+			emit.call(Vector2i(r, s), Vector2i(r + 1, s1), Vector2i(r + 1, s))
+	if caps:
+		for end: int in [0, n - 1]:
+			var c: Vector3 = centers[end]
+			var other: Vector3 = centers[1 if end == 0 else n - 2]
+			var nn: Vector3 = (c - other).normalized()
+			for s: int in segments:
+				var q0: Vector3 = rings[end][s]
+				var q1: Vector3 = rings[end][(s + 1) % segments]
+				var fn: Vector3 = (q0 - c).cross(q1 - c)
+				var tri: Array = [c, q1, q0] if fn.dot(nn) >= 0.0 else [c, q0, q1]
+				for v: Vector3 in tri:
+					st.set_normal(nn)
+					st.set_color(edge)
+					st.set_uv(Vector2(v.x + v.z, v.y))
+					st.add_vertex(v)
+	var m: ArrayMesh = st.commit()
+	_cache[key] = m
+	return m
+
 ## Volumen orgánico: superelipsoide (exp 2.6, más "carnoso" que una esfera) con
 ## bultos de ruido estables por semilla. size = caja que lo contiene.
 static func blob(size: Vector3, seed_value: int = 0, lumps: float = 0.12, rings: int = 6, segments: int = 8) -> ArrayMesh:

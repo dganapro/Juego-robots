@@ -108,6 +108,10 @@ enum Mode { ROBOT, JET, GUARDIAN }
 
 @export_group("Transformación")
 @export var transform_duration: float = 0.38
+## T1: duración VISUAL del plegado mecánico robot ↔ caza (chasis con TransformFold).
+## La física cambia de forma a los transform_duration de siempre; el plegado
+## termina de verse después (no frena el control).
+@export var fold_duration: float = 0.75
 @export var transform_energy_cost: float = 8.0
 
 @export_group("Energía")
@@ -206,6 +210,11 @@ var thrust_spool: float = 0.0
 ## Postura aérea suavizada (x = cabeceo, y = alabeo) en radianes.
 var _air_pose: Vector2 = Vector2.ZERO
 var _robot_form_base: Vector3 = Vector3.ZERO
+## T1: plegado mecánico (null si el chasis no lo tiene).
+var _fold: TransformFold = null
+var _fold_p: float = 0.0
+var _fold_target: float = 0.0
+var _fold_running: bool = false
 var _vert_accel: float = 0.0
 var _air_fx_t: float = 0.0
 ## Polvo levantado por vuelo rasante (pruebas: el ritmo está limitado).
@@ -634,6 +643,10 @@ func _bind_visual() -> void:
 	FX.ribbon_release(self)
 	_spine_base_y = _pivots[&"Spine"].position.y if _pivots.has(&"Spine") else 4.1
 	_airframe_base_y = _pivots[&"Airframe"].position.y if _pivots.has(&"Airframe") else 3.2
+	_fold = TransformFold.create(visual, chassis.height if chassis != null else 8.0, _airframe_base_y)
+	_fold_running = false
+	_fold_p = 1.0 if mode == Mode.JET else 0.0
+	_fold_target = _fold_p
 	_hull_materials.clear()
 	# Materiales nuevos: forzar el próximo envío de calor/sobrecarga/suelo/residuos.
 	_hull_heat_sent = -1.0
@@ -660,6 +673,41 @@ func set_transform_blend(t: float, to_mode: Mode) -> void:
 	_transforming = true
 	_transform_to = to_mode
 	_transform_blend = clampf(t, 0.0, 1.0)
+	if _fold != null and _fold_handles(mode, to_mode):
+		var target: float = 1.0 if to_mode == Mode.JET else 0.0
+		if not _fold_running:
+			_fold_p = 0.0 if mode == Mode.ROBOT else 1.0
+			_fold_running = true
+		_fold_target = target
+
+## true si el plegado mecánico cubre este cambio (robot ↔ caza).
+func _fold_handles(from: Mode, to: Mode) -> bool:
+	return (from == Mode.ROBOT and to == Mode.JET) or (from == Mode.JET and to == Mode.ROBOT)
+
+## Avance del plegado (0 robot … 1 caza); al llegar deja las formas como el modo final.
+func _update_fold(delta: float) -> void:
+	_fold_p = move_toward(_fold_p, _fold_target, delta / maxf(fold_duration, 0.05))
+	_fold.apply(_fold_p)
+	if _fold_p == _fold_target and not _transforming:
+		_fold_running = false
+		_fold.reset()  # robot de pie (oculto si quedó en caza)
+		_apply_mode_visuals(mode)
+
+## Corta el plegado y deja el rig de pie; la forma visible pasa a ser la del modo.
+func cancel_fold() -> void:
+	if _fold == null:
+		return
+	_fold_running = false
+	_fold.reset()
+	_fold_p = 1.0 if mode == Mode.JET else 0.0
+	_fold_target = _fold_p
+
+## Progreso del plegado mecánico (0 robot … 1 caza; -1 si el chasis no lo tiene).
+func fold_progress() -> float:
+	return _fold_p if _fold != null else -1.0
+
+func is_folding() -> bool:
+	return _fold_running
 
 ## Modo vehículo actual: aire (caza, guardián) o tierra (moto, transporte, acorazado).
 func is_vehicle() -> bool:
@@ -697,12 +745,16 @@ func complete_transform(to_mode: Mode) -> void:
 	if mode != to_mode:
 		mode = to_mode
 		mode_changed.emit(mode)
+	if _fold_running and (mode == Mode.JET) != (_fold_target >= 1.0):
+		cancel_fold()  # cambio forzado (reaparición, guardián…): sin plegado a medias
 	if mode != Mode.JET:
 		FX.ribbon_release(self)  # al volver a robot no quedan colas del vehículo
 		_air_trail_hold = AIR_TRAIL_HOLD_AFTER_TRANSFORM  # ni estelas aéreas pegadas a las del vehículo
 	_apply_mode_visuals(mode)
 
 func _apply_mode_visuals(m: Mode) -> void:
+	if _fold_running:
+		return  # el plegado decide qué forma se ve hasta terminar
 	if robot_form != null:
 		robot_form.visible = m != Mode.JET and not (m == Mode.GUARDIAN and heli_form != null)
 		robot_form.scale = Vector3.ONE
@@ -936,10 +988,12 @@ func _animate(delta: float) -> void:
 	_vert_accel = lerpf(_vert_accel, accel.y, 1.0 - exp(-6.0 * delta))
 	_update_air_pose(delta)
 	_air_fx(delta)
-	if _transforming:
+	if _transforming and not _fold_running:
 		_animate_transform()
-	if mode != Mode.JET or _transforming:
+	if mode != Mode.JET or _transforming or _fold_running:
 		_animate_robot(delta)
+	if _fold_running:
+		_update_fold(delta)
 	if mode == Mode.JET or _transforming:
 		_animate_jet(delta)
 	if _heli_rotor != null:

@@ -158,6 +158,10 @@ func _run() -> void:
 	await _test_modelos_merge_chassis()
 	await _test_modelos_hull_material()
 	await _test_modelos_merge_zombies()
+	await _test_t1_loft_outward()
+	await _test_t1_jet_v2_contract()
+	await _test_t1_fold_to_jet()
+	await _test_t1_fold_back_and_cancel()
 
 	_finish()
 
@@ -229,6 +233,11 @@ func _run_only(group: String) -> void:
 			await _test_modelos_merge_chassis()
 			await _test_modelos_hull_material()
 			await _test_modelos_merge_zombies()
+		"transformacion":
+			await _test_t1_loft_outward()
+			await _test_t1_jet_v2_contract()
+			await _test_t1_fold_to_jet()
+			await _test_t1_fold_back_and_cancel()
 		"calidad":
 			await _test_calidad_profiles_increase()
 			await _test_calidad_ultra_persist()
@@ -4665,3 +4674,103 @@ func _test_modelos_merge_zombies() -> void:
 	await _frames(1)
 	_check("Modelos: zombis fusionados por pivote (≤ 60 % de llamadas) con placas y saco intactos",
 		worst <= 0.6 and parts_ok, "peor %.2f · %s · piezas %s" % [worst, ", ".join(detail), parts_ok])
+
+
+# =====================================================================
+# T1: transformación mecánica GV-3 y caza con superficies lisas
+# =====================================================================
+func _test_t1_loft_outward() -> void:
+	var secs: Array = [ChassisBuilder._sec(-2.0, 0.1, 0.1), ChassisBuilder._sec(0.0, 0.8, 1.0, 0.0, 0.0, 3.0),
+		ChassisBuilder._sec(2.0, 0.3, 0.4)]
+	var meshes: Array[ArrayMesh] = [HullMesh.loft(secs, 16, 2)]
+	# Ala izquierda: el eje decrece; la orientación de las caras debe seguir hacia fuera.
+	var wing: Array = [ChassisBuilder._sec(-0.5, 1.5, 0.15, 0.0, 0.0, 2.6), ChassisBuilder._sec(-4.0, 0.5, 0.06, 1.5, 0.0, 2.4)]
+	meshes.append(HullMesh.loft(wing, 12, 0))
+	meshes.append(HullMesh.loft([ChassisBuilder._sec(0.0, 0.1, 0.8), ChassisBuilder._sec(1.5, 0.05, 0.4, 0.0, 0.4)], 10, 1))
+	var outward: int = 0
+	var total: int = 0
+	for m: ArrayMesh in meshes:
+		var arr: Array = m.surface_get_arrays(0)
+		var v: PackedVector3Array = arr[Mesh.ARRAY_VERTEX]
+		for i: int in range(0, v.size(), 3):
+			# Godot: cara frontal en sentido horario visto desde fuera → (b−a)×(c−a) apunta hacia dentro.
+			var fn: Vector3 = (v[i + 1] - v[i]).cross(v[i + 2] - v[i])
+			var cen: Vector3 = (v[i] + v[i + 1] + v[i + 2]) / 3.0
+			var axis_c: Vector3 = m.get_aabb().get_center()
+			total += 1
+			if fn.dot(cen - axis_c) <= 0.0:
+				outward += 1
+	var sz: Vector3 = meshes[0].get_aabb().size
+	var cached: bool = HullMesh.loft(secs, 16, 2) == meshes[0]
+	_check("T1: loft cierra fuselajes y alas con caras hacia fuera (eje creciente o decreciente) y usa caché",
+		total > 0 and float(outward) / float(total) > 0.97 and absf(sz.z - 4.0) < 0.01 and absf(sz.x - 2.0) < 0.05 and cached,
+		"caras hacia fuera %d/%d · tamaño %s" % [outward, total, str(sz)])
+
+func _test_t1_jet_v2_contract() -> void:
+	var d := _chassis("gv3")
+	var v := ChassisBuilder.build_visual(d)
+	var jet := v.get_node("JetForm") as Node3D
+	var names_ok: bool = true
+	var missing: PackedStringArray = []
+	for n: String in ["Airframe", "JetThrusterFX_L", "JetThrusterFX_R", "JetWeaponMount_L", "JetWeaponMount_R",
+			"JetMuzzle_L", "JetMuzzle_R", "JetGun", "Flame"]:
+		if jet.find_child(n + "*", true, false) == null:
+			names_ok = false
+			missing.append(n)
+	var wings: int = v.find_children("DeployWing_*", "Node3D", true, false).size()
+	jet.visible = true
+	var draws: int = _draws(jet)
+	var aabb := AABB()
+	for mi: Node in jet.find_children("*", "MeshInstance3D", true, false):
+		var m := mi as MeshInstance3D
+		aabb = aabb.merge(ModelLibrary.xform_to(m, jet) * m.get_aabb()) if aabb.size != Vector3.ZERO else ModelLibrary.xform_to(m, jet) * m.get_aabb()
+	var other := ChassisBuilder.build_visual(_chassis("sr5"))
+	var others_plain: bool = other.find_child("DeployWing_L", true, false) == null
+	_check("T1: caza GV-3 liso conserva bocas, toberas y anclajes; alas plegadas solo en el GV-3",
+		names_ok and wings == 2 and draws > 0 and draws <= 20 and aabb.size.z > 11.0 and aabb.size.x > 10.0 and others_plain,
+		"faltan %s · alas %d · superficies %d · tamaño %s" % [str(missing), wings, draws, str(aabb.size)])
+	v.free()
+	other.free()
+
+func _test_t1_fold_to_jet() -> void:
+	await _reset_gv3()
+	var has_fold: bool = gv3.fold_progress() >= 0.0
+	var rig := gv3.robot_form.get_node("Rig") as Node3D
+	await _tap(IN.TRANSFORM)
+	await _seconds(gv3.transform_duration + 0.05)
+	# La física ya es caza, pero el robot sigue a la vista plegándose.
+	var jet_mode: bool = gv3.mode == MechaController.Mode.JET
+	var mid_p: float = gv3.fold_progress()
+	var mid_robot: bool = gv3.robot_form.visible
+	var mid_pitch: float = rad_to_deg(rig.rotation.x)
+	var wing := gv3.visual.find_child("DeployWing_L", true, false) as Node3D
+	await _seconds(gv3.fold_duration)
+	var done: bool = not gv3.is_folding() and gv3.fold_progress() == 1.0
+	var shown_jet: bool = gv3.jet_form.visible and not gv3.robot_form.visible
+	var rig_reset: bool = rig.rotation.length() < 0.001 and not wing.visible
+	_check("T1: GV-3 se pliega por etapas (robot tumbado → caza) sin frenar el cambio de física",
+		has_fold and jet_mode and mid_robot and mid_p > 0.3 and mid_p < 0.9 and mid_pitch < -30.0 and done and shown_jet and rig_reset,
+		"física caza %s · plegado %.2f · robot visible %s · cabeceo %.0f° · final caza %s" % [jet_mode, mid_p, mid_robot, mid_pitch, shown_jet])
+
+func _test_t1_fold_back_and_cancel() -> void:
+	await _reset_gv3()
+	await _tap(IN.TRANSFORM)
+	await _seconds(gv3.transform_duration + gv3.fold_duration + 0.1)
+	await _tap(IN.TRANSFORM)
+	await _frames(3)
+	var unfolding: bool = gv3.is_folding() and gv3.fold_progress() < 1.0 and gv3.robot_form.visible == false
+	await _seconds(gv3.fold_duration + 0.1)
+	var rig := gv3.robot_form.get_node("Rig") as Node3D
+	var robot_ok: bool = gv3.mode == MechaController.Mode.ROBOT and gv3.robot_form.visible and not gv3.jet_form.visible \
+		and rig.rotation.length() < 0.001 and gv3.fold_progress() == 0.0
+	# Reaparición a mitad del plegado: nada queda a medias.
+	await _tap(IN.TRANSFORM)
+	await _seconds(0.2)
+	gv3.state_machine.transition_to(&"Idle")  # corta el estado Transform (termina en caza)
+	gv3.complete_transform(MechaController.Mode.ROBOT)  # reaparición forzada en robot
+	await _frames(2)
+	var cancel_ok: bool = not gv3.is_folding() and gv3.robot_form.visible and not gv3.jet_form.visible and rig.rotation.length() < 0.001
+	_check("T1: de caza a robot se despliega al revés y un cambio forzado cancela el plegado",
+		unfolding and robot_ok and cancel_ok,
+		"desplegando %s · robot final %s · cancelación %s" % [unfolding, robot_ok, cancel_ok])
+	await _reset_gv3()

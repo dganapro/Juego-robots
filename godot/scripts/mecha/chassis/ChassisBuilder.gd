@@ -27,7 +27,7 @@ var _v2: bool = false
 ## Piezas que el código o las pruebas buscan por nombre (o animan, ocultan o giran):
 ## no se fusionan. Se compara por prefijo.
 const MERGE_KEEP_PREFIXES: PackedStringArray = ["Scarf", "Wheel", "Flame", "BerserkVent", "HeliRotor", "RotorFolded",
-	"TailRotor", "Vane", "UnitMark", "Model_"]
+	"TailRotor", "Vane", "UnitMark", "Model_", "DeployWing"]
 ## Nombres exactos: cañones con retroceso propio (WeaponSystem.BARREL_NAMES) y piezas que buscan las pruebas.
 const MERGE_KEEP_NAMES: PackedStringArray = ["Rifle", "Cannon", "JetGun", "Visor", "Saya", "Core"]
 ## Interruptor global (pruebas/bench): fusionar piezas estáticas por pivote.
@@ -131,7 +131,10 @@ func _build(data: ChassisData) -> Node3D:
 		visual.add_child(jet)
 		match data.vehicle:
 			ChassisData.Vehicle.JET:
-				_build_jet(jet)
+				if _v2:
+					_build_jet_v2(jet)
+				else:
+					_build_jet(jet)
 			ChassisData.Vehicle.BIKE:
 				_build_bike(jet)
 			ChassisData.Vehicle.APC:
@@ -371,6 +374,8 @@ func _build_gv3(rig: Node3D) -> void:
 		_part(k.pack, "FoldedWing_" + s, Vector3(0.2, 2.2, 1.3), Vector3(1.15 * side, 0.4, 0.35), "primary", Vector3(0.0, 0.0, -14.0 * side), {"top": Vector2(1.0, 0.45), "shift": Vector2(0.0, 0.3)})
 		_nozzle(k.pack, "Thruster_" + s, 0.32, 0.7, Vector3(0.55 * side, -0.45, 0.6), Vector3(90.0, 0.0, 0.0))
 		_marker(k.pack, "ThrusterFX_" + s, Vector3(0.55 * side, -0.45, 1.0))
+	if _v2:
+		_deploy_wings(k.pack)
 	_part(k.spine, "ChestPlate", Vector3(1.8, 0.55, 0.2), Vector3(0.0, 1.55, -1.02), "accent", Vector3(-8.0, 0.0, 0.0), {"bottom": Vector2(0.6, 1.0)})
 	if _v2:
 		# Tomas de aire con lamas, cuello en V y abdomen segmentado.
@@ -865,6 +870,90 @@ func _build_meteor(jet: Node3D) -> void:
 ## GV-3 · Caza: perfil de flecha. Morro largo en dos tramos, alas en delta con
 ## extensiones de raíz (LERX), canards, dos derivas inclinadas hacia fuera y
 ## toberas con anillo de energía. Desde atrás: dos toberas + dos derivas en V.
+# =====================================================================
+# T1: caza GV-3 con superficies lisas (loft) y alas que salen de la mochila
+# =====================================================================
+static func _sec(t: float, a: float, b: float, ca: float = 0.0, cb: float = 0.0, e: float = 2.0) -> Dictionary:
+	return {"t": t, "a": a, "b": b, "ca": ca, "cb": cb, "e": e}
+
+func _loft(parent: Node, n: String, sections: Array, role: String, pos: Vector3 = Vector3.ZERO,
+		rot: Vector3 = Vector3.ZERO, axis: int = 2, segments: int = 18) -> MeshInstance3D:
+	return _mesh(parent, n, HullMesh.loft(sections, segments, axis), pos, role, rot)
+
+## Alas plegadas en la mochila (ocultas en robot). TransformFold las despliega
+## durante la transformación: así el robot "se convierte" en el caza a la vista.
+## Pivote DeployWing_L/R; en pose caza la envergadura va en ±X, la cuerda hacia
+## atrás del cuerpo tumbado (−Y del rig) y el espesor en Z (arriba).
+func _deploy_wings(pack: Node3D) -> void:
+	for side: int in [-1, 1]:
+		var s: String = "L" if side < 0 else "R"
+		var piv := _pivot(pack, "DeployWing_" + s, Vector3(0.85 * side, 0.2, 0.15))
+		piv.visible = false
+		var span: Array = [
+			_sec(0.0, 1.3, 0.16, 0.0, 0.0, 2.6),
+			_sec(1.6 * side, 1.0, 0.12, 0.55, 0.0, 2.6),
+			_sec(3.3 * side, 0.45, 0.06, 1.3, 0.05, 2.4),
+			_sec(3.5 * side, 0.2, 0.04, 1.45, 0.05, 2.2)]
+		_loft(piv, "Wing", span, "primary", Vector3.ZERO, Vector3(90.0, 0.0, 0.0), 0, 14)
+		_box(piv, "WingStripe", Vector3(1.4, 0.32, 0.14), Vector3(2.0 * side, -0.9, 0.0), "accent", Vector3(0.0, 0.0, -18.0 * side))
+		_box(piv, "WingTip", Vector3(0.2, 0.5, 0.1), Vector3(3.45 * side, -1.45, 0.0), "glow")
+
+func _build_jet_v2(jet: Node3D) -> void:
+	var frame := _pivot(jet, "Airframe", Vector3(0.0, 3.2, 0.0))
+	# Fuselaje: morro afilado → cabina → cuerpo ancho → toberas.
+	_loft(frame, "Fuselage", [
+		_sec(-7.0, 0.05, 0.05, -0.28),
+		_sec(-6.2, 0.26, 0.3, -0.24, 0.0, 2.2),
+		_sec(-4.8, 0.5, 0.62, -0.14, 0.0, 2.4),
+		_sec(-3.2, 0.68, 0.9, -0.04, 0.0, 2.6),
+		_sec(-1.2, 0.78, 1.12, 0.02, 0.0, 2.9),
+		_sec(1.6, 0.76, 1.18, 0.04, 0.0, 3.0),
+		_sec(3.6, 0.6, 1.02, 0.06, 0.0, 3.0),
+		_sec(4.7, 0.5, 0.92, 0.06, 0.0, 3.0)], "primary", Vector3.ZERO, Vector3.ZERO, 2, 22)
+	_loft(frame, "NoseTip", [_sec(-7.15, 0.02, 0.02, -0.29), _sec(-6.7, 0.14, 0.16, -0.27), _sec(-6.4, 0.2, 0.23, -0.26)], "accent", Vector3.ZERO, Vector3.ZERO, 2, 14)
+	_loft(frame, "Belly", [_sec(-3.0, 0.08, 0.5, -0.62), _sec(-1.0, 0.22, 0.95, -0.66, 0.0, 3.0),
+		_sec(2.8, 0.22, 0.95, -0.62, 0.0, 3.0), _sec(4.2, 0.1, 0.7, -0.5, 0.0, 3.0)], "secondary")
+	_loft(frame, "Canopy", [_sec(-4.6, 0.04, 0.06, 0.42), _sec(-3.8, 0.34, 0.4, 0.6), _sec(-2.5, 0.42, 0.46, 0.72),
+		_sec(-1.2, 0.3, 0.38, 0.7), _sec(-0.3, 0.06, 0.12, 0.66)], "glass")
+	_loft(frame, "Spine", [_sec(-0.8, 0.06, 0.2, 0.66), _sec(0.4, 0.3, 0.42, 0.78, 0.0, 2.6),
+		_sec(3.4, 0.28, 0.4, 0.72, 0.0, 2.6), _sec(4.6, 0.12, 0.3, 0.62, 0.0, 2.6)], "dark")
+	for side: int in [-1, 1]:
+		var s: String = "L" if side < 0 else "R"
+		var sf: float = float(side)
+		# Ala delta en flecha: espesor de perfil, cuerda que se estrecha y punta hacia atrás.
+		_loft(frame, "Wing_" + s, [
+			_sec(0.9 * sf, 2.3, 0.17, 0.9, -0.12, 2.6),
+			_sec(2.8 * sf, 1.6, 0.12, 1.85, -0.1, 2.6),
+			_sec(5.2 * sf, 0.7, 0.07, 2.95, -0.05, 2.4),
+			_sec(5.7 * sf, 0.35, 0.05, 3.2, -0.04, 2.2)], "primary", Vector3.ZERO, Vector3.ZERO, 0, 14)
+		_loft(frame, "LERX_" + s, [_sec(0.8 * sf, 1.7, 0.1, -1.4, -0.05, 2.4), _sec(1.6 * sf, 0.6, 0.06, -0.2, -0.08, 2.4)],
+			"secondary", Vector3.ZERO, Vector3.ZERO, 0, 12)
+		_box(frame, "WingStripe_" + s, Vector3(1.8, 0.2, 0.42), Vector3(3.6 * sf, -0.05, 2.15), "accent", Vector3(0.0, 27.0 * sf, 0.0))
+		_box(frame, "WingTip_" + s, Vector3(0.14, 0.1, 0.55), Vector3(5.6 * sf, -0.04, 3.25), "glow")
+		_loft(frame, "Canard_" + s, [_sec(0.6 * sf, 0.55, 0.07, -3.3, 0.12, 2.4), _sec(1.9 * sf, 0.22, 0.04, -2.95, 0.16, 2.2)],
+			"secondary", Vector3.ZERO, Vector3.ZERO, 0, 12)
+		# Tomas de aire laterales (caja redondeada que se funde con el cuerpo).
+		_loft(frame, "Intake_" + s, [_sec(-2.4, 0.4, 0.3, -0.25, 1.15 * sf, 4.0), _sec(-0.8, 0.44, 0.34, -0.28, 1.2 * sf, 4.0),
+			_sec(1.2, 0.36, 0.28, -0.22, 1.05 * sf, 4.0)], "dark")
+		_box(frame, "IntakeLip_" + s, Vector3(0.66, 0.08, 0.1), Vector3(1.15 * sf, 0.15, -2.42), "accent")
+		# Derivas dobles inclinadas hacia fuera.
+		_loft(frame, "TailFin_" + s, [_sec(0.0, 0.08, 1.0, 0.0, 0.0, 2.4), _sec(1.2, 0.06, 0.7, 0.0, 0.45, 2.4),
+			_sec(1.95, 0.03, 0.35, 0.0, 0.85, 2.2)], "primary", Vector3(0.82 * sf, 0.6, 3.2), Vector3(0.0, 0.0, -20.0 * sf), 1, 12)
+		_box(frame, "FinStripe_" + s, Vector3(0.1, 0.36, 0.8), Vector3(1.12 * sf, 1.6, 3.75), "accent", Vector3(-24.0, 0.0, -20.0 * sf))
+		_loft(frame, "VentralFin_" + s, [_sec(0.0, 0.05, 0.5, 0.0, 0.0, 2.4), _sec(-0.6, 0.03, 0.25, 0.0, 0.25, 2.2)], "dark",
+			Vector3(0.75 * sf, -0.6, 3.3), Vector3(0.0, 0.0, 14.0 * sf), 1, 10)
+		# Motores: góndola lisa + tobera con anillo caliente.
+		_loft(frame, "Nacelle_" + s, [_sec(1.6, 0.42, 0.42, -0.05, 0.62 * sf), _sec(3.8, 0.5, 0.5, -0.05, 0.62 * sf),
+			_sec(4.7, 0.48, 0.48, -0.05, 0.62 * sf)], "dark", Vector3.ZERO, Vector3.ZERO, 2, 16)
+		_nozzle(frame, "Engine_" + s, 0.46, 0.7, Vector3(0.62 * sf, -0.05, 4.95), Vector3(90.0, 0.0, 0.0))
+		_mesh(frame, "EngineRing_" + s, HullMesh.lathe(PackedVector2Array([Vector2(0.3, -0.03), Vector2(0.38, 0.0), Vector2(0.38, 0.06)]), 14),
+			Vector3(0.62 * sf, -0.05, 5.1), "glow", Vector3(90.0, 0.0, 0.0))
+		_marker(frame, "JetThrusterFX_" + s, Vector3(0.62 * sf, -0.05, 5.25))
+		var mount := _marker(frame, "JetWeaponMount_" + s, Vector3(1.75 * sf, -0.45, -1.4))
+		_mesh(mount, "JetGun", HullMesh.lathe(PackedVector2Array([Vector2(0.1, -0.95), Vector2(0.14, -0.7), Vector2(0.14, 0.8),
+			Vector2(0.2, 0.95)]), 10), Vector3(0.0, 0.0, -0.5), "dark", Vector3(90.0, 0.0, 0.0))
+		_marker(mount, "JetMuzzle_" + s, Vector3(0.0, 0.0, -1.5))
+
 func _build_jet(jet: Node3D) -> void:
 	var frame := _pivot(jet, "Airframe", Vector3(0.0, 3.2, 0.0))
 	_box(frame, "Fuselage", Vector3(2.1, 1.1, 6.6), Vector3(0.0, 0.0, 0.6), "primary")
