@@ -53,6 +53,9 @@ var _mi: MeshInstance3D
 var _star: MeshInstance3D
 var _light: OmniLight3D
 var _active: bool = false
+## Red (N1): en el anfitrión NetGame escucha cada disparo para repetirlo (solo visual)
+## en los clientes. Callable(shooter, origin, direction, speed, params).
+static var net_hook: Callable = Callable()
 
 static func live_count(enemy: bool) -> int:
 	return (_live_enemy if enemy else _live_player).size()
@@ -136,6 +139,8 @@ static func fire(shooter: CollisionObject3D, origin: Vector3, direction: Vector3
 	p.global_position = origin
 	p.origin = origin
 	p.look_at(origin + p.velocity, Vector3.UP if absf(direction.normalized().y) < 0.99 else Vector3.RIGHT)
+	if net_hook.is_valid():
+		net_hook.call(shooter, origin, direction, speed, params)
 	return p
 
 func _reset() -> void:

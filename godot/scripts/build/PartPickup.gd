@@ -29,9 +29,16 @@ const MAX_PILLARS: int = 4
 static var _pillars_alive: int = 0
 var _has_pillar: bool = false
 var _pillar_node: MeshInstance3D = null
+## Red (N1): id en las instantáneas; en el cliente el botín es un títere visual.
+var net_id: int = 0
+static var _net_next_id: int = 0
+var net_puppet: bool = false
+var net_target: Vector3 = Vector3.ZERO
 
 static func spawn(pos: Vector3, p_kind: Kind, p_part: PartData = null) -> PartPickup:
 	var pk := PartPickup.new()
+	_net_next_id = (_net_next_id % 65535) + 1
+	pk.net_id = _net_next_id
 	pk.kind = p_kind
 	pk.part = p_part
 	pk.name = "Pickup"
@@ -93,6 +100,11 @@ func _ready() -> void:
 
 func _physics_process(delta: float) -> void:
 	_t += delta
+	if net_puppet:
+		_mesh.rotation.y += delta * 3.0
+		_mesh.rotation.x += delta * 1.7
+		global_position = global_position.lerp(net_target, 1.0 - exp(-12.0 * delta))
+		return
 	if _t > LIFETIME:
 		queue_free()
 		return

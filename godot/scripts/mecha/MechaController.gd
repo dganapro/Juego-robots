@@ -284,6 +284,13 @@ var _melee_ref: MeleeSystem
 
 ## Barra de Full Burst (0..burst_max). Se llena al infligir daño (más con la espada).
 var burst: float = 0.0
+## Red (N1), cliente: títere. El anfitrión simula este mecha; aquí solo se mueve hacia
+## lo recibido (net_target, de NetCodec) y se anima, sin estados, armas ni daño.
+var net_puppet: bool = false
+var net_target: Dictionary = {}
+var _net_age: float = 0.0
+var _net_tf_to: int = -1
+var _net_tf_t: float = 0.0
 @export_group("Full Burst")
 @export var burst_max: float = 100.0
 ## Pasivas de piezas: ganancia de barra y misiles extra por salva.
@@ -319,6 +326,9 @@ func _ready() -> void:
 	health_changed.emit(health, max_health)
 
 func _physics_process(delta: float) -> void:
+	if net_puppet:
+		_net_puppet_step(delta)
+		return
 	input.poll()
 	_update_input_buffer(delta)
 	_update_timers(delta)
@@ -338,6 +348,68 @@ func _physics_process(delta: float) -> void:
 	_detect_landing()
 	_update_facing(delta)
 	_animate(delta)
+
+## Red (N1): sigue la instantánea con corrección suave (extrapola como mucho 0,12 s).
+func _net_puppet_step(delta: float) -> void:
+	if net_target.is_empty():
+		return
+	var t: Dictionary = net_target
+	_net_age += delta
+	_prev_velocity = velocity
+	var tvel: Vector3 = t.vel
+	var goal: Vector3 = (t.pos as Vector3) + tvel * minf(_net_age, 0.12)
+	var err: Vector3 = goal - global_position
+	if err.length() > 12.0:
+		global_position = goal
+		reset_physics_interpolation()
+	else:
+		velocity = tvel + err * 10.0
+		if t.on_floor:
+			velocity.y = minf(velocity.y, -2.0)   # pegado al suelo: is_on_floor() vale para la animación
+		move_and_slide()
+	velocity = tvel
+	_fall_speed = -tvel.y
+	rotation.y = lerp_angle(rotation.y, float(t.yaw), 1.0 - exp(-18.0 * delta))
+	facing_yaw = rotation.y
+	# Vida: muerte y reaparición como en el anfitrión.
+	if bool(t.alive) != alive:
+		alive = bool(t.alive)
+		visual.visible = alive
+		if not alive:
+			release_all_thrust()
+			stop_loop(&"SFX_ThrusterLoop")
+			FX.explosion(global_position + Vector3.UP * 4.0, 7.0)
+			died.emit()
+		else:
+			global_position = t.pos
+			reset_physics_interpolation()
+			respawned.emit()
+	if not alive:
+		return
+	# Transformación: se reproduce con el reloj local (duración real, sin saltos por red).
+	var to_mode: int = int(t.to_mode)
+	if t.transforming and _net_tf_to != to_mode and to_mode != int(mode):
+		_net_tf_to = to_mode
+		_net_tf_t = float(t.blend)
+		play_sfx(&"SFX_Transform", 0.04)
+	if _net_tf_to >= 0:
+		_net_tf_t = minf(_net_tf_t + delta / maxf(transform_duration, 0.05), 1.0)
+		set_transform_blend(_net_tf_t, _net_tf_to as Mode)
+		if _net_tf_t >= 1.0 or (not t.transforming and int(t.mode) != _net_tf_to):
+			complete_transform((_net_tf_to if _net_tf_t >= 1.0 else int(t.mode)) as Mode)
+			_net_tf_to = -1
+	elif int(t.mode) != int(mode) and not t.transforming:
+		complete_transform(int(t.mode) as Mode)   # cambio forzado (reaparición, unirse a media partida)
+	request_thrust(&"net", float(t.thrust))
+	aim_hold_time = 0.25 if t.aiming else 0.0
+	set_melee_pose(bool(t.melee), float(t.melee_t), int(t.sweep), float(t.spin))
+	_detect_landing()
+	_animate(delta)
+
+## Red (N1): instantánea nueva para el títere.
+func net_set_target(t: Dictionary) -> void:
+	net_target = t
+	_net_age = 0.0
 
 func _on_state_changed(_previous: StringName, current: StringName) -> void:
 	# El empuje del estado saliente ya lo liberó la StateMachine (entre exit y enter).
