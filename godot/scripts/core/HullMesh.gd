@@ -102,6 +102,42 @@ static func lathe(profile: PackedVector2Array, segments: int = 14, caps: bool = 
 	_cache[key] = m
 	return m
 
+## T3: pieza de armadura REDONDEADA (caja superelíptica, sin aristas de cubo).
+## Mismas opciones que shaped(): top, bottom, shift, front; el tamaño se respeta.
+## Bordes con anillo de chaflán (color rojo = arista para el desgaste del shader).
+static func armor(size: Vector3, opts: Dictionary = {}) -> ArrayMesh:
+	var top: Vector2 = opts.get("top", Vector2.ONE)
+	var bottom: Vector2 = opts.get("bottom", Vector2.ONE)
+	var shift: Vector2 = opts.get("shift", Vector2.ZERO)
+	var front: float = opts.get("front", 1.0)
+	var e: float = opts.get("round", 3.4)
+	var key: String = "a_%.3f_%.3f_%.3f_%.3f_%.3f_%.3f_%.3f_%.3f_%.3f_%.3f_%.2f" % [size.x, size.y, size.z,
+		top.x, top.y, bottom.x, bottom.y, shift.x, shift.y, front, e]
+	if _cache.has(key):
+		return _cache[key]
+	var h: Vector3 = size * 0.5
+	var b: float = clampf(minf(size.x, minf(size.y, size.z)) * 0.14, 0.02, 0.3)
+	b = minf(b, h.y * 0.45)
+	# Cuña: el frente bajo se aproxima estrechando la cara superior hacia atrás.
+	if front < 1.0:
+		top = Vector2(top.x, top.y * lerpf(1.0, 0.55, 1.0 - front))
+		shift = shift + Vector2(0.0, h.z * (1.0 - front) * 0.45)
+	var chamfer: float = 1.0 - b / maxf(minf(h.x, h.z), 0.01) * 0.8
+	var lerp_s := func(t: float) -> Vector2:
+		return bottom.lerp(top, t)
+	var secs: Array = []
+	var ys: Array[float] = [-h.y, -h.y + b, h.y - b, h.y]
+	for i: int in ys.size():
+		var y: float = ys[i]
+		var t: float = (y + h.y) / size.y
+		var sc: Vector2 = lerp_s.call(t)
+		var inset: float = chamfer if (i == 0 or i == ys.size() - 1) else 1.0
+		var sh: Vector2 = shift * t
+		secs.append({"t": y, "a": h.x * sc.x * inset, "b": h.z * sc.y * inset, "ca": sh.x, "cb": sh.y, "e": e})
+	var m: ArrayMesh = loft(secs, 16, 1, true)
+	_cache[key] = m
+	return m
+
 ## Loft (T1): superficie lisa por secciones superelípticas a lo largo de un eje
 ## (fuselajes, morros, alas, derivas). Normales suaves; cada extremo con tapa plana.
 ## sections: Array de Dictionary {t, a, b, ca, cb, e}:

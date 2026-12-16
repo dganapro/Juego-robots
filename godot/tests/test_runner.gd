@@ -168,6 +168,7 @@ func _run() -> void:
 	await _test_t2_reverse_steering()
 	await _test_t2_suspension_landing()
 	await _test_t2_tracks_pivot()
+	await _test_t3_armor()
 
 	_finish()
 
@@ -251,6 +252,8 @@ func _run_only(group: String) -> void:
 			await _test_t2_reverse_steering()
 			await _test_t2_suspension_landing()
 			await _test_t2_tracks_pivot()
+		"modelos3":
+			await _test_t3_armor()
 		"calidad":
 			await _test_calidad_profiles_increase()
 			await _test_calidad_ultra_persist()
@@ -4964,3 +4967,44 @@ func _test_t2_tracks_pivot() -> void:
 		turned > 20.0 and no_steer_wheels,
 		"giro %.0f° · ruedas sin dirección %s" % [turned, no_steer_wheels])
 	await _end_ground_vehicle()
+
+
+# =====================================================================
+# T3: armadura redondeada en todos los chasis
+# =====================================================================
+func _test_t3_armor() -> void:
+	var sizes: Array[Vector3] = [Vector3(2.0, 1.5, 1.2), Vector3(0.6, 2.4, 0.8), Vector3(3.0, 0.4, 2.0)]
+	var size_ok: bool = true
+	var inward: int = 0
+	var total: int = 0
+	for sz: Vector3 in sizes:
+		var m := HullMesh.armor(sz)
+		var a: Vector3 = m.get_aabb().size
+		if absf(a.x - sz.x) > 0.02 or absf(a.y - sz.y) > 0.02 or absf(a.z - sz.z) > 0.02:
+			size_ok = false
+		var v: PackedVector3Array = m.surface_get_arrays(0)[Mesh.ARRAY_VERTEX]
+		var c: Vector3 = m.get_aabb().get_center()
+		for i: int in range(0, v.size(), 3):
+			total += 1
+			if (v[i + 1] - v[i]).cross(v[i + 2] - v[i]).dot((v[i] + v[i + 1] + v[i + 2]) / 3.0 - c) <= 0.0:
+				inward += 1
+	var shaped := HullMesh.armor(Vector3(2.0, 1.5, 1.2), {"top": Vector2(0.7, 0.8), "shift": Vector2(0.0, 0.2)})
+	var taper_ok: bool = shaped.get_aabb().size.y > 1.49 and shaped != HullMesh.armor(Vector3(2.0, 1.5, 1.2))
+	# Todos los chasis siguen construyéndose con la misma cantidad de llamadas de dibujo por forma.
+	var draws_ok: bool = true
+	var detail: PackedStringArray = []
+	for id: String in ["gv3", "sr5", "titan_v", "titan01", "ignis01", "kage_pyro", "m9_valkyr"]:
+		ChassisBuilder.smooth_armor = false
+		var a := ChassisBuilder.build_visual(_chassis(id))
+		ChassisBuilder.smooth_armor = true
+		var b := ChassisBuilder.build_visual(_chassis(id))
+		var da: int = _draws(a.get_node("RobotForm"))
+		var db: int = _draws(b.get_node("RobotForm"))
+		if db > da:
+			draws_ok = false
+		detail.append("%s %d→%d" % [id, da, db])
+		a.free()
+		b.free()
+	_check("T3: armadura redondeada (caja superelíptica) respeta el tamaño, caras hacia fuera y no sube las llamadas de dibujo",
+		size_ok and float(inward) / float(maxi(total, 1)) > 0.97 and taper_ok and draws_ok,
+		"tamaño %s · caras %d/%d · cónica %s · %s" % [size_ok, inward, total, taper_ok, ", ".join(detail)])

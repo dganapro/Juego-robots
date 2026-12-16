@@ -32,6 +32,8 @@ const MERGE_KEEP_PREFIXES: PackedStringArray = ["Scarf", "Wheel", "Flame", "Bers
 const MERGE_KEEP_NAMES: PackedStringArray = ["Rifle", "Cannon", "JetGun", "Visor", "Saya", "Core"]
 ## Interruptor global (pruebas/bench): fusionar piezas estáticas por pivote.
 static var merge_enabled: bool = true
+## T3: armadura redondeada (HullMesh.armor) en vez de cajas biseladas, en todos los chasis.
+static var smooth_armor: bool = true
 
 static func build_visual(data: ChassisData) -> Node3D:
 	var b := ChassisBuilder.new()
@@ -1216,6 +1218,8 @@ func _marker(parent: Node, n: String, pos: Vector3) -> Marker3D:
 
 ## Pieza de armadura: en chasis v2 (piloto GV-3) usa HullMesh.shaped con opts; si no, caja.
 func _part(parent: Node, n: String, size: Vector3, pos: Vector3, role: String, rot: Vector3 = Vector3.ZERO, opts: Dictionary = {}) -> MeshInstance3D:
+	if smooth_armor:
+		return _mesh(parent, n, HullMesh.armor(size, opts), pos, role, rot)
 	if _v2 and not opts.is_empty():
 		return _mesh(parent, n, HullMesh.shaped(size, opts), pos, role, rot)
 	return _box(parent, n, size, pos, role, rot)
@@ -1241,6 +1245,9 @@ func _nozzle(parent: Node, n: String, radius: float, height: float, pos: Vector3
 
 ## Pieza de armadura biselada (malla compartida en caché entre todos los mechas).
 func _box(parent: Node, n: String, size: Vector3, pos: Vector3, role: String, rot: Vector3 = Vector3.ZERO) -> MeshInstance3D:
+	# Las piezas finas (lamas, franjas, luces) quedan nítidas; el volumen se redondea.
+	if smooth_armor and minf(size.x, minf(size.y, size.z)) > 0.15 and role != "glow":
+		return _mesh(parent, n, HullMesh.armor(size), pos, role, rot)
 	return _mesh(parent, n, BevelMesh.box(size), pos, role, rot)
 
 func _cyl(parent: Node, n: String, radius: float, height: float, pos: Vector3, role: String, rot: Vector3 = Vector3.ZERO) -> MeshInstance3D:
