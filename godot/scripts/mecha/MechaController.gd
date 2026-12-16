@@ -123,7 +123,7 @@ enum Mode { ROBOT, JET, GUARDIAN }
 ## T1: duración VISUAL del plegado mecánico robot ↔ caza (chasis con TransformFold).
 ## La física cambia de forma a los transform_duration de siempre; el plegado
 ## termina de verse después (no frena el control).
-@export var fold_duration: float = 0.75
+@export var fold_duration: float = 0.6
 @export var transform_energy_cost: float = 8.0
 
 @export_group("Energía")
@@ -671,7 +671,8 @@ func _bind_visual() -> void:
 	FX.ribbon_release(self)
 	_spine_base_y = _pivots[&"Spine"].position.y if _pivots.has(&"Spine") else 4.1
 	_airframe_base_y = _pivots[&"Airframe"].position.y if _pivots.has(&"Airframe") else 3.2
-	_fold = TransformFold.create(visual, chassis.height if chassis != null else 8.0, _airframe_base_y)
+	_fold = TransformFold.create(visual, chassis.height if chassis != null else 8.0, _airframe_base_y,
+		chassis.vehicle if chassis != null else ChassisData.Vehicle.JET) if chassis != null and chassis.can_transform else null
 	_fold_running = false
 	_fold_p = 1.0 if mode == Mode.JET else 0.0
 	_fold_target = _fold_p
@@ -723,7 +724,7 @@ func _fold_handles(from: Mode, to: Mode) -> bool:
 ## Guardián que se arma con el plegado (GV-3): mitad avión, mitad robot, como en Robotech.
 ## El M-9 tiene su propio helicóptero y no usa esto.
 func _gerwalk(m: Mode) -> bool:
-	return m == Mode.GUARDIAN and _fold != null and heli_form == null
+	return m == Mode.GUARDIAN and _fold != null and heli_form == null and _fold.has_gerwalk()
 
 ## Avance del plegado (p: robot→caza, g: →guardián); al llegar deja las formas como el modo final.
 func _update_fold(delta: float) -> void:

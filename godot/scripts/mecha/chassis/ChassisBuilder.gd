@@ -34,6 +34,19 @@ const MERGE_KEEP_NAMES: PackedStringArray = ["Rifle", "Cannon", "JetGun", "Visor
 static var merge_enabled: bool = true
 ## T3: armadura redondeada (HullMesh.armor) en vez de cajas biseladas, en todos los chasis.
 static var smooth_armor: bool = true
+## T4: volúmenes principales ESCULPIDOS (HullMesh.limb) por nombre de pieza, en todos los
+## chasis: [redondez, perfil [f, sx, sz, cz] de abajo arriba]. Cz − = hacia delante.
+const SCULPT: Dictionary = {
+	"Thigh": [2.6, [[0.0, 0.76, 0.78], [0.14, 0.94, 0.95], [0.55, 1.0, 1.0, -0.03], [0.88, 0.96, 0.93], [1.0, 0.84, 0.82]]],
+	"Shin": [2.8, [[0.0, 0.74, 0.7], [0.12, 0.86, 0.86], [0.45, 1.0, 1.0, 0.05], [0.8, 0.93, 0.94, 0.03], [1.0, 0.8, 0.8]]],
+	"UpperArm": [2.5, [[0.0, 0.8, 0.84], [0.2, 1.0, 1.0], [0.78, 0.95, 0.95], [1.0, 0.8, 0.8]]],
+	"Forearm": [2.8, [[0.0, 0.84, 0.86], [0.25, 0.96, 0.96], [0.72, 1.0, 1.0], [1.0, 0.86, 0.88]]],
+	"Chest": [3.2, [[0.0, 0.72, 0.8], [0.25, 0.88, 0.94, -0.03], [0.62, 1.0, 1.0, -0.05], [0.9, 0.97, 0.94, -0.02], [1.0, 0.8, 0.82]]],
+	"Waist": [3.0, [[0.0, 0.9, 0.92], [0.5, 0.8, 0.84], [1.0, 0.92, 0.94]]],
+	"PelvisBlock": [3.2, [[0.0, 0.62, 0.72], [0.4, 0.94, 0.95], [1.0, 1.0, 1.0]]],
+	"ShoulderPad": [3.0, [[0.0, 0.94, 0.96], [0.55, 1.0, 1.0], [0.85, 0.9, 0.92], [1.0, 0.62, 0.66]]],
+	"Head": [2.8, [[0.0, 0.8, 0.84], [0.45, 1.0, 1.0], [0.85, 0.92, 0.95], [1.0, 0.62, 0.7]]],
+}
 
 static func build_visual(data: ChassisData) -> Node3D:
 	var b := ChassisBuilder.new()
@@ -1218,6 +1231,9 @@ func _marker(parent: Node, n: String, pos: Vector3) -> Marker3D:
 
 ## Pieza de armadura: en chasis v2 (piloto GV-3) usa HullMesh.shaped con opts; si no, caja.
 func _part(parent: Node, n: String, size: Vector3, pos: Vector3, role: String, rot: Vector3 = Vector3.ZERO, opts: Dictionary = {}) -> MeshInstance3D:
+	if smooth_armor and SCULPT.has(n):
+		var sc: Array = SCULPT[n]
+		return _mesh(parent, n, HullMesh.limb(size, sc[1], float(sc[0])), pos, role, rot)
 	if smooth_armor:
 		return _mesh(parent, n, HullMesh.armor(size, opts), pos, role, rot)
 	if _v2 and not opts.is_empty():

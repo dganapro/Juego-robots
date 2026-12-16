@@ -138,6 +138,24 @@ static func armor(size: Vector3, opts: Dictionary = {}) -> ArrayMesh:
 	_cache[key] = m
 	return m
 
+## T4: pieza ESCULPIDA (muslo con volumen, pantorrilla, pecho con pectoral, hombrera
+## en cúpula…). profile: Array de [f, sx, sz, cz] de abajo (f = 0) arriba (f = 1):
+## escala X/Z de la sección y desplazamiento Z (fracción del fondo; − = hacia delante).
+## e = redondez (2 elipse … 4 caja suave). El tamaño de la pieza se respeta.
+static func limb(size: Vector3, profile: Array, e: float = 2.8, segments: int = 18) -> ArrayMesh:
+	var key: String = "m_%.3f_%.3f_%.3f_%s_%.2f_%d" % [size.x, size.y, size.z, str(profile), e, segments]
+	if _cache.has(key):
+		return _cache[key]
+	var h: Vector3 = size * 0.5
+	var secs: Array = []
+	for row: Array in profile:
+		var f: float = float(row[0])
+		var cz: float = float(row[3]) if row.size() > 3 else 0.0
+		secs.append({"t": -h.y + f * size.y, "a": h.x * float(row[1]), "b": h.z * float(row[2]), "ca": 0.0, "cb": cz * size.z, "e": e})
+	var m: ArrayMesh = loft(secs, segments, 1, true)
+	_cache[key] = m
+	return m
+
 ## Loft (T1): superficie lisa por secciones superelípticas a lo largo de un eje
 ## (fuselajes, morros, alas, derivas). Normales suaves; cada extremo con tapa plana.
 ## sections: Array de Dictionary {t, a, b, ca, cb, e}:

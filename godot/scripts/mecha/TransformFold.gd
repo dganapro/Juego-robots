@@ -42,15 +42,27 @@ var _rest: Dictionary = {}  # StringName → Transform3D de reposo
 var _rig_target: Vector3 = Vector3.ZERO
 var _wings: Array[Node3D] = []
 var _nose: Node3D
+## T4: pose final según el vehículo (todos los chasis con forma vehículo).
+##   air    = caza, meteoro, planeador: tumbado, piernas-toberas, brazos pegados.
+##   rider  = moto: inclinado sobre el manillar, muslos adelante, brazos al frente.
+##   crouch = transporte, jeep, acorazado: tumbado y encogido como un bloque.
+var style: StringName = &"air"
+var _pitch: float = -PI * 0.5
+var _hip: float = 0.0
+var _knee: float = 0.0
+var _ankle: float = -PI * 0.45
+var _shoulder: float = 0.0
+var _elbow: float = 0.0
+var _arm_in: float = 0.1
 
 ## Devuelve null si el visual no tiene las piezas para plegarse (otros chasis).
-static func create(visual: Node3D, height: float, axis_y: float) -> TransformFold:
+static func create(visual: Node3D, height: float, axis_y: float, vehicle: int = ChassisData.Vehicle.JET) -> TransformFold:
 	if visual == null:
 		return null
 	var rf := visual.get_node_or_null("RobotForm") as Node3D
 	var jf := visual.get_node_or_null("JetForm") as Node3D
 	var r := rf.get_node_or_null("Rig") as Node3D if rf != null else null
-	if r == null or jf == null or visual.find_child("DeployWing_L", true, false) == null:
+	if r == null or jf == null or r.find_child("Hip_L", true, false) == null:
 		return null
 	var f := TransformFold.new()
 	f.rig = r
@@ -71,7 +83,31 @@ static func create(visual: Node3D, height: float, axis_y: float) -> TransformFol
 	var s: float = r.scale.y
 	var design_h: float = height / maxf(s, 0.001)
 	f._rig_target = Vector3(0.0, axis_y, -0.6 + design_h * 0.5 * s)
+	match vehicle:
+		ChassisData.Vehicle.BIKE:
+			f.style = &"rider"
+			f._pitch = -1.15
+			f._hip = 1.45
+			f._knee = -2.0
+			f._ankle = 0.55
+			f._shoulder = 1.25
+			f._elbow = 0.5
+			f._arm_in = 0.16
+			f._rig_target = Vector3(0.0, axis_y + 1.3 * s, -0.2 + design_h * 0.3 * s)
+		ChassisData.Vehicle.APC, ChassisData.Vehicle.LAND_SHIP, ChassisData.Vehicle.JEEP:
+			f.style = &"crouch"
+			f._hip = 1.5
+			f._knee = -2.4
+			f._ankle = 0.9
+			f._shoulder = 1.45
+			f._elbow = 1.9
+			f._arm_in = 0.2
+			f._rig_target = Vector3(0.0, maxf(axis_y, 1.0) + 1.6 * s, -0.4 + design_h * 0.42 * s)
 	return f
+
+## true si el chasis tiene morro y alas plegadas: guardián GERWALK (GV-3).
+func has_gerwalk() -> bool:
+	return _nose != null and not _wings.is_empty()
 
 static func seg(p: float, ph: Vector2) -> float:
 	return smoothstep(ph.x, ph.y, p)
@@ -85,22 +121,22 @@ func apply(p: float, g: float = 0.0, free_arms: bool = false) -> void:
 	var wp: float = maxf(seg(p, PH_PITCH), gp)
 	var rest_rig: Transform3D = _rest[&"Rig"]
 	rig.position = rest_rig.origin.lerp(_rig_target, wp)
-	rig.rotation = Vector3(-PI * 0.5 * wp + GW_NOSE_UP * gp, 0.0, 0.0)
+	rig.rotation = Vector3(lerpf(_pitch * seg(p, PH_PITCH), -PI * 0.5 + GW_NOSE_UP, gp), 0.0, 0.0)
 	var wl: float = seg(p, PH_LEGS)
 	var gl: float = seg(g, PH_LEGS)
 	for s: String in ["L", "R"]:
 		var side: float = -1.0 if s == "L" else 1.0
-		_pose2(StringName("Hip_" + s), Vector3(0.0, 0.0, -side * 0.06), wl, Vector3(GW_HIP, 0.0, -side * 0.05), gl)
-		_pose2(StringName("Knee_" + s), Vector3.ZERO, wl, Vector3(GW_KNEE, 0.0, 0.0), gl)
-		_pose2(StringName("Ankle_" + s), Vector3(-PI * 0.45, 0.0, 0.0), wl,
+		_pose2(StringName("Hip_" + s), Vector3(_hip, 0.0, -side * 0.06), wl, Vector3(GW_HIP, 0.0, -side * 0.05), gl)
+		_pose2(StringName("Knee_" + s), Vector3(_knee, 0.0, 0.0), wl, Vector3(GW_KNEE, 0.0, 0.0), gl)
+		_pose2(StringName("Ankle_" + s), Vector3(_ankle, 0.0, 0.0), wl,
 			Vector3(PI * 0.5 - GW_NOSE_UP - (GW_HIP + GW_KNEE), 0.0, 0.0), gl)
 	if not free_arms:
 		var wa: float = seg(p, PH_ARMS)
 		var ga: float = seg(g, PH_ARMS)
 		for s: String in ["L", "R"]:
 			var side: float = -1.0 if s == "L" else 1.0
-			_pose2(StringName("Shoulder_" + s), Vector3(0.0, 0.0, -side * 0.1), wa, Vector3(GW_SHOULDER, 0.0, -side * 0.12), ga)
-			_pose2(StringName("Elbow_" + s), Vector3.ZERO, wa, Vector3(GW_ELBOW, 0.0, 0.0), ga)
+			_pose2(StringName("Shoulder_" + s), Vector3(_shoulder, 0.0, -side * _arm_in), wa, Vector3(GW_SHOULDER, 0.0, -side * 0.12), ga)
+			_pose2(StringName("Elbow_" + s), Vector3(_elbow, 0.0, 0.0), wa, Vector3(GW_ELBOW, 0.0, 0.0), ga)
 	_pose2(&"Spine", Vector3.ZERO, wl, Vector3.ZERO, gl)
 	var wh: float = maxf(seg(p, PH_HEAD), seg(g, PH_HEAD))
 	if _piv.has(&"Neck"):
