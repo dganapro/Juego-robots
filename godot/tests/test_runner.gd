@@ -4818,6 +4818,13 @@ func _test_t1_gerwalk() -> void:
 # =====================================================================
 # T2: física de vehículos de tierra (marcha atrás, freno, dirección, suspensión)
 # =====================================================================
+var _t2_mask: int = -1
+
+func _end_ground_vehicle() -> void:
+	if _t2_mask >= 0:
+		gv3.collision_mask = _t2_mask
+	await _reset_gv3()
+
 func _ground_vehicle(id: String) -> void:
 	# Pista despejada: fuera los zombis que dejaron otras pruebas (con mucha vida) delante.
 	for n: Node3D in EnemyRegistry.all(get_tree()):
@@ -4825,6 +4832,10 @@ func _ground_vehicle(id: String) -> void:
 			n.queue_free()
 	await _frames(2)
 	await _reset_gv3(Vector3(20.0, 0.0, 100.0))
+	# Las oleadas siguen activas: sin choque con zombis durante la medición (se restaura al final).
+	if _t2_mask < 0:
+		_t2_mask = gv3.collision_mask
+	gv3.collision_mask = _t2_mask & ~CollisionLayers.ENEMIES
 	gv3.apply_chassis(_chassis(id))
 	gv3.max_health = 99999.0
 	gv3.health = 99999.0
@@ -4875,6 +4886,7 @@ func _test_t2_brake_then_reverse() -> void:
 	_check("T2: atrás del stick = frena y luego MARCHA ATRÁS (sin dar la vuelta), y sin acelerar se detiene",
 		st_ok and v0 > 10.0 and braked and min_v < -3.0 and min_v > -rev_top - 1.0 and reversing and turned < 25.0 and rolled_stop,
 		"vel. %.1f → %.1f m/s (tope atrás %.1f) · frenó %s · marcha atrás %s · giro %.0f° · se detiene %s" % [v0, min_v, rev_top, braked, reversing, turned, rolled_stop])
+	await _end_ground_vehicle()
 
 func _test_t2_reverse_steering() -> void:
 	await _ground_vehicle("m9_valkyr")
@@ -4912,7 +4924,7 @@ func _test_t2_reverse_steering() -> void:
 	_check("T2: en marcha atrás la cola va hacia donde apuntas: volante al mismo lado, giro de la carrocería invertido",
 		rev and a1 < a0 - 15.0 and front == 2 and steer_rev * steer_fwd > 0.0 and dyaw_rev * dyaw_fwd < 0.0,
 		"ángulo cola→objetivo %.0f° → %.0f° · ruedas que giran %d · volante atrás %.2f / adelante %.2f · giro %.2f / %.2f rad" % [a0, a1, front, steer_rev, steer_fwd, dyaw_rev, dyaw_fwd])
-	await _reset_gv3()
+	await _end_ground_vehicle()
 
 func _test_t2_suspension_landing() -> void:
 	await _ground_vehicle("titan_v")
@@ -4935,7 +4947,7 @@ func _test_t2_suspension_landing() -> void:
 	_check("T2: suspensión: al aterrizar la carrocería se hunde y vuelve; al acelerar levanta el morro",
 		dip < -0.08 and settled < 0.06 and pitch_up > deg_to_rad(0.8),
 		"hundimiento %.2f m · reposo %.3f m · morro %.1f°" % [dip, settled, rad_to_deg(pitch_up)])
-	await _reset_gv3()
+	await _end_ground_vehicle()
 
 func _test_t2_tracks_pivot() -> void:
 	await _ground_vehicle("titan01")
@@ -4951,4 +4963,4 @@ func _test_t2_tracks_pivot() -> void:
 	_check("T2: el acorazado de orugas pivota sobre sí mismo a poca velocidad (sin ruedas que doblen)",
 		turned > 20.0 and no_steer_wheels,
 		"giro %.0f° · ruedas sin dirección %s" % [turned, no_steer_wheels])
-	await _reset_gv3()
+	await _end_ground_vehicle()
