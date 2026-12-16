@@ -162,6 +162,7 @@ func _run() -> void:
 	await _test_t1_jet_v2_contract()
 	await _test_t1_fold_to_jet()
 	await _test_t1_fold_back_and_cancel()
+	await _test_t1_gerwalk()
 
 	_finish()
 
@@ -238,6 +239,7 @@ func _run_only(group: String) -> void:
 			await _test_t1_jet_v2_contract()
 			await _test_t1_fold_to_jet()
 			await _test_t1_fold_back_and_cancel()
+			await _test_t1_gerwalk()
 		"calidad":
 			await _test_calidad_profiles_increase()
 			await _test_calidad_ultra_persist()
@@ -4773,4 +4775,30 @@ func _test_t1_fold_back_and_cancel() -> void:
 	_check("T1: de caza a robot se despliega al revés y un cambio forzado cancela el plegado",
 		unfolding and robot_ok and cancel_ok,
 		"desplegando %s · robot final %s · cancelación %s" % [unfolding, robot_ok, cancel_ok])
+	await _reset_gv3()
+
+func _test_t1_gerwalk() -> void:
+	await _reset_gv3(Vector3(20.0, 0.0, 100.0))
+	var rig := gv3.robot_form.get_node("Rig") as Node3D
+	await _tap(IN.GUARDIAN)
+	await _seconds(gv3.transform_duration + gv3.fold_duration + 0.1)
+	var nose := gv3.visual.find_child("FoldNose", true, false) as Node3D
+	var wing := gv3.visual.find_child("DeployWing_R", true, false) as Node3D
+	var hip := gv3.robot_form.find_child("Hip_L", true, false) as Node3D
+	var pitch: float = rad_to_deg(rig.rotation.x)
+	var gw_ok: bool = gv3.mode == MechaController.Mode.GUARDIAN and gv3.is_gerwalk() and gv3.gerwalk_progress() == 1.0 \
+		and gv3.robot_form.visible and not gv3.jet_form.visible and nose.visible and wing.visible \
+		and pitch < -70.0 and pitch > -85.0 and hip.rotation.x > 1.0
+	# Se mantiene en vuelo (la pose no se pierde con la animación de cada cuadro).
+	Input.action_press(IN.MOVE_FORWARD)
+	await _seconds(0.6)
+	Input.action_release(IN.MOVE_FORWARD)
+	var held: bool = nose.visible and rad_to_deg(rig.rotation.x) < -70.0
+	await _tap(IN.TRANSFORM)
+	await _seconds(gv3.transform_duration + gv3.fold_duration + 0.1)
+	var back: bool = gv3.mode == MechaController.Mode.ROBOT and rig.rotation.length() < 0.001 and not nose.visible \
+		and not wing.visible and gv3.gerwalk_progress() == 0.0
+	_check("T1: guardián GV-3 tipo GERWALK (Robotech): morro, alas, piernas abajo; vuelve a robot de pie",
+		gw_ok and held and back,
+		"guardián %s · cabeceo %.0f° · cadera %.2f · mantiene %s · robot %s" % [gw_ok, pitch, hip.rotation.x, held, back])
 	await _reset_gv3()

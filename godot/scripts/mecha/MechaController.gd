@@ -214,6 +214,9 @@ var _robot_form_base: Vector3 = Vector3.ZERO
 var _fold: TransformFold = null
 var _fold_p: float = 0.0
 var _fold_target: float = 0.0
+## Guardián tipo GERWALK (Robotech) sobre el mismo plegado: 0 … 1.
+var _fold_g: float = 0.0
+var _fold_target_g: float = 0.0
 var _fold_running: bool = false
 var _vert_accel: float = 0.0
 var _air_fx_t: float = 0.0
@@ -647,6 +650,8 @@ func _bind_visual() -> void:
 	_fold_running = false
 	_fold_p = 1.0 if mode == Mode.JET else 0.0
 	_fold_target = _fold_p
+	_fold_g = 1.0 if _gerwalk(mode) else 0.0
+	_fold_target_g = _fold_g
 	_hull_materials.clear()
 	# Materiales nuevos: forzar el próximo envío de calor/sobrecarga/suelo/residuos.
 	_hull_heat_sent = -1.0
@@ -674,24 +679,42 @@ func set_transform_blend(t: float, to_mode: Mode) -> void:
 	_transform_to = to_mode
 	_transform_blend = clampf(t, 0.0, 1.0)
 	if _fold != null and _fold_handles(mode, to_mode):
-		var target: float = 1.0 if to_mode == Mode.JET else 0.0
 		if not _fold_running:
-			_fold_p = 0.0 if mode == Mode.ROBOT else 1.0
+			_fold_p = 1.0 if mode == Mode.JET else 0.0
+			_fold_g = 1.0 if _gerwalk(mode) else 0.0
 			_fold_running = true
-		_fold_target = target
+		_fold_target = 1.0 if to_mode == Mode.JET else 0.0
+		_fold_target_g = 1.0 if to_mode == Mode.GUARDIAN else 0.0
 
-## true si el plegado mecánico cubre este cambio (robot ↔ caza).
+## true si el plegado mecánico cubre este cambio (robot, caza y guardián GERWALK).
 func _fold_handles(from: Mode, to: Mode) -> bool:
-	return (from == Mode.ROBOT and to == Mode.JET) or (from == Mode.JET and to == Mode.ROBOT)
+	if from == to:
+		return false
+	for m: Mode in [from, to]:
+		if m == Mode.GUARDIAN and not _gerwalk(m):
+			return false
+	return true
 
-## Avance del plegado (0 robot … 1 caza); al llegar deja las formas como el modo final.
+## Guardián que se arma con el plegado (GV-3): mitad avión, mitad robot, como en Robotech.
+## El M-9 tiene su propio helicóptero y no usa esto.
+func _gerwalk(m: Mode) -> bool:
+	return m == Mode.GUARDIAN and _fold != null and heli_form == null
+
+## Avance del plegado (p: robot→caza, g: →guardián); al llegar deja las formas como el modo final.
 func _update_fold(delta: float) -> void:
-	_fold_p = move_toward(_fold_p, _fold_target, delta / maxf(fold_duration, 0.05))
-	_fold.apply(_fold_p)
-	if _fold_p == _fold_target and not _transforming:
+	var step: float = delta / maxf(fold_duration, 0.05)
+	_fold_p = move_toward(_fold_p, _fold_target, step)
+	_fold_g = move_toward(_fold_g, _fold_target_g, step)
+	_fold.apply(_fold_p, _fold_g, _melee_active)
+	if _fold_p == _fold_target and _fold_g == _fold_target_g and not _transforming:
 		_fold_running = false
-		_fold.reset()  # robot de pie (oculto si quedó en caza)
+		if not _gerwalk(mode):
+			_fold.reset()  # robot de pie (oculto si quedó en caza)
 		_apply_mode_visuals(mode)
+
+## true si está en guardián tipo GERWALK (pose de avión con piernas y brazos).
+func is_gerwalk() -> bool:
+	return _gerwalk(mode)
 
 ## Corta el plegado y deja el rig de pie; la forma visible pasa a ser la del modo.
 func cancel_fold() -> void:
@@ -701,6 +724,12 @@ func cancel_fold() -> void:
 	_fold.reset()
 	_fold_p = 1.0 if mode == Mode.JET else 0.0
 	_fold_target = _fold_p
+	_fold_g = 1.0 if _gerwalk(mode) else 0.0
+	_fold_target_g = _fold_g
+
+## Mezcla de guardián GERWALK (0 … 1; -1 si el chasis no lo tiene).
+func gerwalk_progress() -> float:
+	return _fold_g if _fold != null else -1.0
 
 ## Progreso del plegado mecánico (0 robot … 1 caza; -1 si el chasis no lo tiene).
 func fold_progress() -> float:
@@ -745,8 +774,10 @@ func complete_transform(to_mode: Mode) -> void:
 	if mode != to_mode:
 		mode = to_mode
 		mode_changed.emit(mode)
-	if _fold_running and (mode == Mode.JET) != (_fold_target >= 1.0):
-		cancel_fold()  # cambio forzado (reaparición, guardián…): sin plegado a medias
+	if _fold_running and ((mode == Mode.JET) != (_fold_target >= 1.0) or (mode == Mode.GUARDIAN) != (_fold_target_g >= 1.0)):
+		cancel_fold()  # cambio forzado (reaparición…): sin plegado a medias
+	elif _fold != null and not _fold_running:
+		_fold.reset()  # sin pose de guardián pegada al volver por la fuerza a robot o caza
 	if mode != Mode.JET:
 		FX.ribbon_release(self)  # al volver a robot no quedan colas del vehículo
 		_air_trail_hold = AIR_TRAIL_HOLD_AFTER_TRANSFORM  # ni estelas aéreas pegadas a las del vehículo
@@ -994,6 +1025,8 @@ func _animate(delta: float) -> void:
 		_animate_robot(delta)
 	if _fold_running:
 		_update_fold(delta)
+	elif _gerwalk(mode):
+		_fold.apply(0.0, 1.0, _melee_active)
 	if mode == Mode.JET or _transforming:
 		_animate_jet(delta)
 	if _heli_rotor != null:

@@ -1,6 +1,6 @@
 extends SceneTree
 ## Capturas del plegado mecánico (T1):
-## godot --path . -s res://tools/snap_fold.gd -- <id> <prefijo_salida> [yaw] [p1,p2,...]
+## godot --path . -s res://tools/snap_fold.gd -- <id> <prefijo_salida> [yaw] [p1,p2,...|g1,...]
 func _initialize() -> void:
 	var args: PackedStringArray = OS.get_cmdline_user_args()
 	var id: String = args[0] if args.size() > 0 else "gv3"
@@ -42,7 +42,11 @@ func _initialize() -> void:
 	cam.look_at_from_position(Vector3(h * 1.3, h * 0.85, -h * 1.5), Vector3(0, h * 0.42, 0))
 	cam.fov = 50
 	for i: int in steps.size():
-		fold.apply(float(steps[i]))
+		# "g0.5" = guardián (GERWALK) al 50 %; un número solo = plegado hacia caza.
+		if steps[i].begins_with("g"):
+			fold.apply(0.0, float(steps[i].substr(1)))
+		else:
+			fold.apply(float(steps[i]))
 		for f in 6:
 			await process_frame
 		get_root().get_texture().get_image().save_png("%s_%d.png" % [out, i])

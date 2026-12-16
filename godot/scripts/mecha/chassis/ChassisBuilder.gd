@@ -27,7 +27,7 @@ var _v2: bool = false
 ## Piezas que el código o las pruebas buscan por nombre (o animan, ocultan o giran):
 ## no se fusionan. Se compara por prefijo.
 const MERGE_KEEP_PREFIXES: PackedStringArray = ["Scarf", "Wheel", "Flame", "BerserkVent", "HeliRotor", "RotorFolded",
-	"TailRotor", "Vane", "UnitMark", "Model_", "DeployWing"]
+	"TailRotor", "Vane", "UnitMark", "Model_", "DeployWing", "FoldNose"]
 ## Nombres exactos: cañones con retroceso propio (WeaponSystem.BARREL_NAMES) y piezas que buscan las pruebas.
 const MERGE_KEEP_NAMES: PackedStringArray = ["Rifle", "Cannon", "JetGun", "Visor", "Saya", "Core"]
 ## Interruptor global (pruebas/bench): fusionar piezas estáticas por pivote.
@@ -376,6 +376,7 @@ func _build_gv3(rig: Node3D) -> void:
 		_marker(k.pack, "ThrusterFX_" + s, Vector3(0.55 * side, -0.45, 1.0))
 	if _v2:
 		_deploy_wings(k.pack)
+		_fold_nose(k.spine)
 	_part(k.spine, "ChestPlate", Vector3(1.8, 0.55, 0.2), Vector3(0.0, 1.55, -1.02), "accent", Vector3(-8.0, 0.0, 0.0), {"bottom": Vector2(0.6, 1.0)})
 	if _v2:
 		# Tomas de aire con lamas, cuello en V y abdomen segmentado.
@@ -897,6 +898,24 @@ func _deploy_wings(pack: Node3D) -> void:
 		_loft(piv, "Wing", span, "primary", Vector3.ZERO, Vector3(90.0, 0.0, 0.0), 0, 14)
 		_box(piv, "WingStripe", Vector3(1.4, 0.32, 0.14), Vector3(2.0 * side, -0.9, 0.0), "accent", Vector3(0.0, 0.0, -18.0 * side))
 		_box(piv, "WingTip", Vector3(0.2, 0.5, 0.1), Vector3(3.45 * side, -1.45, 0.0), "glow")
+
+## Morro y cabina que salen del pecho (oculto en robot): en modo guardián (GERWALK,
+## mitad avión mitad robot, como en Robotech) y al final del plegado hacia caza.
+## Pivote FoldNose en Spine; con el cuerpo tumbado, +Y es hacia delante y +Z arriba.
+func _fold_nose(spine: Node3D) -> void:
+	var piv := _pivot(spine, "FoldNose", Vector3(0.0, 1.9, 0.0))
+	piv.visible = false
+	_loft(piv, "Nose", [
+		_sec(0.0, 1.05, 0.85, 0.0, 0.05, 2.8),
+		_sec(1.4, 0.8, 0.62, 0.0, 0.0, 2.6),
+		_sec(2.9, 0.46, 0.38, 0.0, -0.12, 2.3),
+		_sec(4.0, 0.16, 0.14, 0.0, -0.22),
+		_sec(4.35, 0.03, 0.03, 0.0, -0.25)], "primary", Vector3.ZERO, Vector3.ZERO, 1, 18)
+	_loft(piv, "NoseTip", [_sec(3.8, 0.2, 0.17, 0.0, -0.2), _sec(4.45, 0.02, 0.02, 0.0, -0.26)], "accent", Vector3.ZERO, Vector3.ZERO, 1, 12)
+	_loft(piv, "Canopy", [_sec(0.1, 0.36, 0.06, 0.0, 0.62), _sec(0.7, 0.42, 0.34, 0.0, 0.78), _sec(1.7, 0.36, 0.3, 0.0, 0.64),
+		_sec(2.4, 0.08, 0.06, 0.0, 0.46)], "glass", Vector3.ZERO, Vector3.ZERO, 1, 14)
+	for side: float in [-1.0, 1.0]:
+		_box(piv, "NoseStripe", Vector3(0.08, 1.2, 0.2), Vector3(0.79 * side, 1.5, 0.05), "accent", Vector3(0.0, 0.0, 10.0 * side))
 
 func _build_jet_v2(jet: Node3D) -> void:
 	var frame := _pivot(jet, "Airframe", Vector3(0.0, 3.2, 0.0))
