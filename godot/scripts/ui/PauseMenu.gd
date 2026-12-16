@@ -29,6 +29,12 @@ var render_scale_slider: HSlider
 var restart_hint: Label
 var restart_scene_btn: Button
 var touch_opacity_slider: HSlider
+## Multijugador N1: crear / unirse / salir (página "net").
+var net_status_label: Label
+var net_ip_edit: LineEdit
+var net_host_btn: Button
+var net_join_btn: Button
+var net_leave_btn: Button
 var mecha: MechaController
 var hud: HUD
 var director: WaveDirector
@@ -96,7 +102,7 @@ func open() -> void:
 	if visible:
 		return
 	visible = true
-	get_tree().paused = true
+	get_tree().paused = not NetSession.blocks_pause()   # en línea el juego sigue
 	_was_captured = Input.mouse_mode == Input.MOUSE_MODE_CAPTURED
 	if DisplayServer.get_name() != "headless":
 		Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
@@ -216,11 +222,16 @@ func _build() -> void:
 	_pages["settings"] = _build_settings(area)
 	_pages["build"] = _build_build(area)
 	_pages["stats"] = _build_stats(area)
+	_pages["net"] = _build_net(area)
+	NetSession.status_changed.connect(func(_t: String) -> void: _refresh_net())
 
 func _show_page(page: String) -> void:
 	for k: String in _pages:
 		(_pages[k] as Control).visible = k == page
-	_title.text = {"main": "PAUSA", "settings": "AJUSTES", "build": "BUILD", "stats": "ESTADÍSTICAS DE LA PARTIDA"}[page]
+	_title.text = {"main": "PAUSA", "settings": "AJUSTES", "build": "BUILD", "stats": "ESTADÍSTICAS DE LA PARTIDA",
+		"net": "MULTIJUGADOR"}[page]
+	if page == "net":
+		_refresh_net()
 	if page == "build":
 		_refresh_build()
 	if page == "stats" and stats != null:
@@ -243,6 +254,7 @@ func _build_main(area: Control) -> Control:
 	_button(col, "Ajustes", func() -> void: _show_page("settings"))
 	_button(col, "Build y piezas", func() -> void: _show_page("build"))
 	_button(col, "Estadísticas", func() -> void: _show_page("stats"))
+	_button(col, "Multijugador", func() -> void: _show_page("net"))
 	_restart_btn = _button(col, "Reiniciar oleada", restart_wave)
 	_hangar_btn = _button(col, "Hangar", open_hangar)
 	_quit_btn = _button(col, "Salir del juego", quit_game)
@@ -262,7 +274,7 @@ func _refresh() -> void:
 	lines.append("")
 	lines.append("Esc / Start: reanudar · flechas o stick: navegar")
 	_summary.text = "\n".join(lines)
-	_restart_btn.disabled = director == null or not director.is_running()
+	_restart_btn.disabled = director == null or not director.is_running() or NetSession.is_client()
 	_hangar_btn.disabled = not _hangar_allowed()
 	_hangar_btn.text = "Hangar" if _hangar_allowed() else "Hangar (entre oleadas)"
 
@@ -479,6 +491,52 @@ func copy_summary() -> String:
 # =====================================================================
 # Helpers de widgets
 # =====================================================================
+# =====================================================================
+# Multijugador (N1)
+# =====================================================================
+func _build_net(area: Control) -> Control:
+	var page := VBoxContainer.new()
+	page.set_anchors_preset(Control.PRESET_FULL_RECT)
+	page.add_theme_constant_override(&"separation", 12)
+	area.add_child(page)
+	net_status_label = _label(page, "", 20, C_OK)
+	net_status_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	var help := _label(page, "Cooperativo de hasta %d jugadores contra la horda. Quien crea la partida es el anfitrión: su PC simula todo." % NetSession.MAX_PLAYERS
+		+ "\nEntre casas: instalen Tailscale (gratis) y usen la IP 100.x.x.x del anfitrión. Puerto UDP %d." % NetSession.DEFAULT_PORT, 17, C_DIM)
+	help.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	help.custom_minimum_size = Vector2(860, 0)
+	net_host_btn = _button(page, "Crear partida (anfitrión)", func() -> void: NetSession.host())
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override(&"separation", 12)
+	page.add_child(row)
+	net_ip_edit = LineEdit.new()
+	net_ip_edit.placeholder_text = "IP del anfitrión (ej. 100.101.102.103)"
+	net_ip_edit.text = NetSession.last_ip
+	net_ip_edit.custom_minimum_size = Vector2(520, 50)
+	net_ip_edit.add_theme_font_size_override(&"font_size", 20)
+	net_ip_edit.text_submitted.connect(func(t: String) -> void: NetSession.join(t))
+	row.add_child(net_ip_edit)
+	net_join_btn = _button(row, "Unirse", func() -> void: NetSession.join(net_ip_edit.text))
+	net_join_btn.custom_minimum_size = Vector2(200, 50)
+	net_leave_btn = _button(page, "Salir de la partida en línea", func() -> void: NetSession.leave())
+	_button(page, "Volver", func() -> void: _show_page("main"))
+	_first_focus["net"] = net_host_btn
+	return page
+
+func _refresh_net() -> void:
+	if net_status_label == null:
+		return
+	net_status_label.text = NetSession.status
+	var ok: bool = NetSession.available()
+	net_host_btn.disabled = not ok or NetSession.is_online()
+	net_join_btn.disabled = not ok or NetSession.is_online()
+	net_ip_edit.editable = ok and not NetSession.is_online()
+	net_leave_btn.visible = NetSession.is_online()
+	if not ok:
+		net_status_label.text = "El multijugador necesita la versión de PC (en el navegador no está disponible)."
+	if _restart_btn != null:
+		_restart_btn.disabled = NetSession.is_client()   # la oleada la controla el anfitrión
+
 func _label(parent: Node, text: String, size: int, color: Color) -> Label:
 	var l := Label.new()
 	l.text = text

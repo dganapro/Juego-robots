@@ -31,3 +31,5 @@ jobs:
           code=${PIPESTATUS[0]}
           grep -E "^FALLO" /tmp/tests.log | sed 's/^/::error title=Prueba fallida::/' || true
           exit $code
+      - name: Humo multijugador (anfitrión + 3 invitados en localhost)
+        run: GODOT=$GODOT timeout 120 tools/net_smoke.sh
