@@ -149,6 +149,11 @@ func _on_peer_connected(id: int) -> void:
 		_peer.disconnect_peer(id)
 		return
 	slots[id] = free_slot
+	# Si un invitado se corta sin despedirse, ENet puede tardar hasta 30 s en notarlo y su
+	# mecha queda parada. 15 s da margen a un PC lento que está cargando la escena.
+	var enet_peer: Object = _peer.call(&"get_peer", id)
+	if enet_peer != null:
+		enet_peer.call(&"set_timeout", 0, 5000, 15000)
 	_set_status("Anfitrión · puerto %d · %d/%d jugadores" % [port, slots.size() + 1, MAX_PLAYERS])
 	peers_changed.emit(slots.size())
 	var g: Node = net_game()
