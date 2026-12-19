@@ -92,7 +92,7 @@ func open(list: Array[ChassisData], current: ChassisData, pause_game: bool, canc
 	_loading.visible = false
 	_back_btn.visible = cancelable
 	_title.text = "HANGAR · CAMBIAR DE MECHA" if cancelable else "HANGAR · ELIGE TU MECHA"
-	if pause_game and not get_tree().paused:
+	if pause_game and not get_tree().paused and not NetSession.blocks_pause():
 		get_tree().paused = true
 		_paused_by_me = true
 	_fill_list()

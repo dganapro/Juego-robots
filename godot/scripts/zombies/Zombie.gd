@@ -57,6 +57,13 @@ var _sep: Vector3 = Vector3.ZERO
 var _avoid_n: Vector3 = Vector3.ZERO
 var _scale_var: float = 1.0
 var _halo: MeshInstance3D            # anillo de aturdimiento (malla y material compartidos)
+## Red (N1): id que viaja en las instantáneas (lo asigna el anfitrión al activar).
+var net_id: int = 0
+static var _net_next_id: int = 0
+## Red (N1), cliente: títere que solo sigue lo que manda el anfitrión (sin IA ni daño).
+var net_puppet: bool = false
+var net_target: Dictionary = {}
+var _net_hp: float = 1.0
 static var _halo_mesh: TorusMesh
 static var _halo_mats: Dictionary = {}
 
@@ -77,6 +84,8 @@ func _ready() -> void:
 	floor_max_angle = deg_to_rad(50.0)
 	_mass = data.height / 3.6
 	_tick = randi() % 3
+	if net_puppet:
+		collision_mask = 0   # se mueve por instantáneas; la capa ENEMIES queda para los disparos visuales
 	_build()
 	_load_streams()
 	deactivate()
@@ -85,6 +94,11 @@ func _ready() -> void:
 # Pool
 # =====================================================================
 func activate(pos: Vector3) -> void:
+	if not net_puppet:
+		_net_next_id = (_net_next_id % 65535) + 1
+		net_id = _net_next_id
+	_net_hp = 1.0
+	net_target = {}
 	global_position = pos
 	velocity = Vector3.ZERO
 	health = data.max_health
@@ -152,6 +166,9 @@ func _physics_process(delta: float) -> void:
 		_animate_death(delta)
 		return
 	if not active:
+		return
+	if net_puppet:
+		_net_step(delta)
 		return
 	_tick += 1
 	_state_t += delta
@@ -311,6 +328,8 @@ func _spit() -> void:
 ## break_damage < 0 → daño a distancia: rompe a un 35 % del daño (la espada rompe mejor).
 func take_damage(amount: float, hit_position: Vector3, knockback: Vector3 = Vector3.ZERO, heavy: bool = false,
 		source_position: Vector3 = Vector3.ZERO, poise_multiplier: float = 1.0, break_damage: float = -1.0) -> void:
+	if net_puppet:
+		return
 	if not active or state == Z.DEAD or amount <= 0.0:
 		return
 	var melee: bool = poise_multiplier >= 1.5
@@ -431,6 +450,55 @@ func _die(hit_position: Vector3) -> void:
 	_set_overlay(false)
 	_halo.visible = false
 	died.emit(self)
+
+# =====================================================================
+# Red (N1): títere en el cliente
+# =====================================================================
+## Sigue la posición, giro, estado y vida que manda el anfitrión y se anima igual.
+func _net_step(delta: float) -> void:
+	if net_target.is_empty():
+		return
+	var t: Dictionary = net_target
+	velocity = t.vel
+	var err: Vector3 = (t.pos as Vector3) - global_position
+	if err.length() > 8.0:
+		global_position = t.pos
+		reset_physics_interpolation()
+	else:
+		global_position += velocity * delta + err * (1.0 - exp(-10.0 * delta))
+	rotation.y = lerp_angle(rotation.y, float(t.yaw), 1.0 - exp(-14.0 * delta))
+	var st: int = int(t.state)
+	if st != state and st != Z.DEAD:
+		_set_state(st as Z)
+	else:
+		_state_t += delta
+	var hp: float = float(t.hp)
+	if hp < _net_hp - 0.002:
+		_flash()
+		_flinch = 1.0
+	_net_hp = hp
+	if not t.plates and plates > 0.0:
+		_break_plates()
+	_broken_t = 1.0 if t.broken else 0.0
+	_break = float(t.brk) * data.break_gauge
+	_update_flash(delta)
+	_animate(delta)
+	_update_halo(delta)
+
+## El anfitrión dejó de mandarlo: muere aquí con el mismo efecto (sin botín ni señal).
+func net_kill() -> void:
+	if not active:
+		return
+	_set_state(Z.DEAD)
+	FX.gore(get_aim_point(), Vector3.UP, true)
+	FX.ground_stain(global_position, data.height * 0.35)
+	_play(&"death", 1.0 / sqrt(_mass))
+	active = false
+	dying = true
+	remove_from_group(&"enemies")
+	_shape.set_deferred("disabled", true)
+	_set_overlay(false)
+	_halo.visible = false
 
 func _animate_death(delta: float) -> void:
 	_state_t += delta

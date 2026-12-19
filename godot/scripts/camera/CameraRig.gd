@@ -101,6 +101,9 @@ var _cur_len: float = 16.0
 var _cur_shoulder: float = 2.4
 ## 0 = cámara libre · 1 = totalmente encajonada (para sacudida, HUD y pruebas).
 var obstruction: float = 0.0
+## Red (N1): cámara de un jugador remoto en el anfitrión. yaw/pitch llegan por red
+## (NetInput); no lee ratón ni mando de este equipo ni captura el puntero.
+var remote_control: bool = false
 
 func _ready() -> void:
 	_body = get_parent() as CharacterBody3D
@@ -151,6 +154,8 @@ func _apply_settings() -> void:
 	invert_y = Settings.invert_y
 
 func _unhandled_input(event: InputEvent) -> void:
+	if remote_control:
+		return
 	if event is InputEventMouseMotion and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED:
 		var motion := event as InputEventMouseMotion
 		yaw -= motion.relative.x * mouse_sensitivity
@@ -168,13 +173,13 @@ func _process(delta: float) -> void:
 	real_dt = minf(real_dt, 0.1)
 
 	# Stick derecho
-	var look: Vector2 = Input.get_vector(InputSetup.LOOK_LEFT, InputSetup.LOOK_RIGHT, InputSetup.LOOK_UP, InputSetup.LOOK_DOWN)
+	var look: Vector2 = Vector2.ZERO if remote_control else Input.get_vector(InputSetup.LOOK_LEFT, InputSetup.LOOK_RIGHT, InputSetup.LOOK_UP, InputSetup.LOOK_DOWN)
 	if look != Vector2.ZERO:
 		yaw -= look.x * joystick_sensitivity * real_dt
 		pitch -= look.y * joystick_sensitivity * real_dt * (-1.0 if invert_y else 1.0)
 
 	# Asistencia hacia el blanco fijado (suave, el jugador sigue mandando)
-	if is_instance_valid(lock_target):
+	if is_instance_valid(lock_target) and not remote_control:
 		var to_target: Vector3 = lock_target.global_position - camera.global_position
 		if to_target.length() > 1.0:
 			var desired_yaw: float = atan2(-to_target.x, -to_target.z)
@@ -354,6 +359,8 @@ func capture_mouse(capture: bool) -> void:
 	_capture_mouse(capture)
 
 func _capture_mouse(capture: bool) -> void:
+	if remote_control:
+		return
 	if DisplayServer.get_name() == "headless" or DisplayServer.is_touchscreen_available():
 		return
 	Input.mouse_mode = Input.MOUSE_MODE_CAPTURED if capture else Input.MOUSE_MODE_VISIBLE

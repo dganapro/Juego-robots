@@ -172,6 +172,13 @@ func _run() -> void:
 	await _test_t4_sculpt()
 	await _test_t4_fold_all_chassis()
 	await _test_t4_bike_fold_ingame()
+	# --- N1 multijugador ---
+	await _test_red_codec()
+	await _test_red_input_edges()
+	await _test_red_host_remote_mecha()
+	await _test_red_client_puppets()
+	await _test_red_cosmetic_shot()
+	await _test_red_online_no_pause()
 
 	_finish()
 
@@ -260,6 +267,13 @@ func _run_only(group: String) -> void:
 			await _test_t4_sculpt()
 			await _test_t4_fold_all_chassis()
 			await _test_t4_bike_fold_ingame()
+		"red":
+			await _test_red_codec()
+			await _test_red_input_edges()
+			await _test_red_host_remote_mecha()
+			await _test_red_client_puppets()
+			await _test_red_cosmetic_shot()
+			await _test_red_online_no_pause()
 		"calidad":
 			await _test_calidad_profiles_increase()
 			await _test_calidad_ultra_persist()
@@ -5102,3 +5116,212 @@ func _test_t4_bike_fold_ingame() -> void:
 		mid and done and back and heli_ok,
 		"plegando %s · moto %s · robot %s · heli M-9 %s" % [mid, done, back, heli_ok])
 	await _reset_gv3()
+
+# =====================================================================
+# N1 · Multijugador (anfitrión-jugador, ENet). Sin red real: se prueban el
+# códec, la entrada remota, el mecha del invitado y los títeres del cliente.
+# La prueba con dos procesos está en tools/net_smoke.sh.
+# =====================================================================
+func _red_packet(seq: int, held: int, counters: PackedByteArray, mv: Vector2, yaw: float = 0.0) -> Array:
+	return [seq, held, counters, mv.x, mv.y, yaw, 0.0, 0]
+
+func _test_red_codec() -> void:
+	var s: Dictionary = {"tick": 123, "phase": 1, "wave": 4, "score": 98765, "kills": 321, "time_left": 7.5, "alive": 36}
+	var ms: Array = []
+	for i: int in 4:
+		ms.append({"slot": i, "alive": i != 2, "on_floor": true, "aiming": i == 1, "melee": i == 3, "transforming": i == 0,
+			"mode": i % 3, "to_mode": 1, "blend": 0.5, "pos": Vector3(10.25 * i, 3.5, -40.75), "vel": Vector3(1.5, -2.0, 30.0),
+			"yaw": 1.25, "cam_yaw": -7.5, "cam_pitch": -0.3, "hp": 987.5, "hp_max": 1200.0, "en": 55.0, "en_max": 100.0,
+			"burst": 40.0, "heat": 63.0, "overheated": i == 1, "melee_t": 0.4, "sweep": -1, "spin": 3.0, "lock": 77,
+			"thrust": 0.8, "state": &"FlightMode"})
+	s.mechas = ms
+	var zs: Array = []
+	for i: int in 36:
+		zs.append({"id": 1000 + i, "type": i % 3, "state": i % 7, "plates": i % 2 == 0, "broken": i == 5,
+			"pos": Vector3(-120.0 + i * 6.0, 0.5, 90.0 - i), "yaw": 2.0, "vel": Vector3(4.0, 0.0, -3.0), "hp": 0.5, "brk": 0.25})
+	s.zombies = zs
+	var ps: Array = []
+	for i: int in 10:
+		ps.append({"id": 500 + i, "kind": i % 3, "rarity": i % 3, "pos": Vector3(i, 2.0, -i)})
+	s.pickups = ps
+	var bytes: PackedByteArray = NetCodec.encode(s)
+	var d: Dictionary = NetCodec.decode(bytes)
+	var m1: Dictionary = d.mechas[1]
+	var z5: Dictionary = d.zombies[5]
+	var ok_head: bool = d.tick == 123 and d.wave == 4 and d.score == 98765 and d.kills == 321 and d.alive == 36 and is_equal_approx(d.time_left, 7.5)
+	var ok_mecha: bool = d.mechas.size() == 4 and m1.slot == 1 and m1.aiming and m1.overheated and not m1.melee \
+		and (m1.pos as Vector3).is_equal_approx(Vector3(10.25, 3.5, -40.75)) and absf(m1.hp - 987.5) < 0.01 \
+		and m1.lock == 77 and m1.state == &"FlightMode" and m1.sweep == -1 and not (d.mechas[2] as Dictionary).alive
+	var ok_z: bool = d.zombies.size() == 36 and z5.id == 1005 and z5.broken and z5.state == 5 \
+		and (z5.pos as Vector3).distance_to(Vector3(-90.0, 0.5, 85.0)) < 0.1 and absf(angle_difference(z5.yaw, 2.0)) < 0.03 \
+		and absf(z5.hp - 0.5) < 0.01
+	var ok_p: bool = d.pickups.size() == 10 and (d.pickups[3] as Dictionary).id == 503
+	_check("Red: la instantánea (4 mechas, 36 zombis, 10 botines) se codifica y decodifica bien y cabe en un paquete UDP",
+		ok_head and ok_mecha and ok_z and ok_p and bytes.size() < 1300,
+		"cabecera %s · mechas %s · zombis %s · botín %s · %d bytes" % [ok_head, ok_mecha, ok_z, ok_p, bytes.size()])
+
+func _test_red_input_edges() -> void:
+	var ni := NetInput.new(1)
+	var c := PackedByteArray()
+	c.resize(NetInput.BUTTONS.size())
+	ni.apply_packet(_red_packet(1, 0, c.duplicate(), Vector2(0.0, -1.0)))
+	await _frames(1)
+	var none: bool = not ni.just_pressed(&"melee")
+	var fire_bit: int = 1 << NetInput.BUTTONS.find(&"fire_primary")
+	var mi: int = NetInput.BUTTONS.find(&"melee")
+	c[mi] = 1
+	ni.apply_packet(_red_packet(2, fire_bit, c.duplicate(), Vector2(0.0, -1.0)))
+	await _frames(1)
+	var jp1: bool = ni.just_pressed(&"melee") and ni.pressed(&"fire_primary") and ni.move_vector().y < -0.9
+	await _frames(1)
+	var jp2: bool = ni.just_pressed(&"melee")   # mismo contador: ya no es flanco
+	# Un paquete viejo (seq 1) se descarta; un toque perdido igual se nota en el contador.
+	var old_ok: bool = not ni.apply_packet(_red_packet(1, 0, c.duplicate(), Vector2.ZERO))
+	c[mi] = 2
+	ni.apply_packet(_red_packet(4, 0, c.duplicate(), Vector2.ZERO))
+	await _frames(1)
+	var late: bool = ni.just_pressed(&"melee") and not ni.pressed(&"fire_primary")
+	# Doble toque de correr en un mismo paquete = dash.
+	var si: int = NetInput.BUTTONS.find(&"sprint")
+	c[si] = 2
+	ni.apply_packet(_red_packet(5, 0, c.duplicate(), Vector2.ZERO))
+	await _frames(1)
+	var dash: bool = ni.just_pressed(&"quick_boost")
+	_check("Red: la entrada remota detecta cada pulsación una sola vez (aunque se pierdan paquetes), descarta paquetes viejos y el doble toque = dash",
+		none and jp1 and not jp2 and old_ok and late and dash,
+		"inicio %s · toque %s · repetido %s · viejo descartado %s · toque tardío %s · dash %s" % [none, jp1, jp2, old_ok, late, dash])
+
+func _test_red_host_remote_mecha() -> void:
+	await _reset_gv3(Vector3(-60.0, 0.0, 95.0))
+	var ng := NetGame.new()
+	ng.name = "NetGameTest"
+	main.add_child(ng)
+	ng.setup(main, true, false)
+	var hooked: bool = Projectile.net_hook.is_valid()
+	var rm: MechaController = ng.host_spawn_remote(1)
+	await _frames(5)
+	rm.global_position = Vector3(-40.0, 0.0, 95.0)
+	rm.reset_physics_interpolation()
+	await _frames(5)
+	var cam := rm.get_node("CameraRig/Pitch/SpringArm3D/Camera3D") as Camera3D
+	var own_cam := gv3.get_node("CameraRig/Pitch/SpringArm3D/Camera3D") as Camera3D
+	var setup_ok: bool = rm.is_in_group(&"player") and rm.player_index == 1 and rm.input is NetInput \
+		and rm.camera_rig.remote_control and not cam.current and own_cam.current
+	var c := PackedByteArray()
+	c.resize(NetInput.BUTTONS.size())
+	var start: Vector3 = rm.global_position
+	for i: int in 60:
+		ng.host_apply_input(1, _red_packet(i + 1, 0, c, Vector2(0.0, -1.0), 0.0))
+		ng._host_physics()
+		await _frames(1)
+	var moved: float = start.z - rm.global_position.z
+	# Transformar desde la red (contador de "transform").
+	c[NetInput.BUTTONS.find(&"transform")] = 1
+	ng.host_apply_input(1, _red_packet(100, 0, c, Vector2.ZERO, 0.0))
+	ng._host_physics()
+	await _seconds(rm.transform_duration + rm.fold_duration + 0.3)
+	var jet: bool = rm.mode == MechaController.Mode.JET
+	var snap: Dictionary = NetCodec.decode(NetCodec.encode(ng.build_snapshot()))
+	var in_snap: bool = snap.mechas.size() == 2 and (snap.mechas as Array).any(func(m: Dictionary) -> bool: return m.slot == 1 and m.mode == 1)
+	ng.host_remove_peer(0, 1)
+	await _frames(2)
+	var removed: bool = not is_instance_valid(rm) or rm.is_queued_for_deletion()
+	ng.queue_free()
+	await _frames(2)
+	var unhooked: bool = not Projectile.net_hook.is_valid()
+	_check("Red: el anfitrión crea el mecha del invitado (cámara propia sin robar la vista), lo mueve y transforma con la entrada remota, lo manda en la instantánea y lo quita al salir",
+		setup_ok and hooked and moved > 6.0 and jet and in_snap and removed and unhooked,
+		"armado %s · gancho %s · avanzó %.1f m · caza %s · en instantánea %s · quitado %s · gancho limpio %s" % [setup_ok, hooked, moved, jet, in_snap, removed, unhooked])
+	await _reset_gv3()
+
+func _test_red_client_puppets() -> void:
+	var ng := NetGame.new()
+	ng.name = "NetGameClientTest"
+	ng.scene = main
+	main.add_child(ng)
+	ng._load_zombie_types()
+	var prev_slot: int = NetSession.local_slot
+	NetSession.local_slot = 3
+	var runner_t: int = ng._zombie_types.find(&"runner")
+	var mpos := Vector3(-40.0, 0.0, 100.0)
+	var zpos := Vector3(-30.0, 0.0, 100.0)
+	var mrec: Dictionary = {"slot": 1, "alive": true, "on_floor": true, "aiming": false, "melee": false, "transforming": false,
+		"mode": 0, "to_mode": 0, "blend": 0.0, "pos": mpos, "vel": Vector3.ZERO, "yaw": 0.5, "cam_yaw": 0.0, "cam_pitch": 0.0,
+		"hp": 1200.0, "hp_max": 1200.0, "en": 100.0, "en_max": 100.0, "burst": 0.0, "heat": 0.0, "overheated": false,
+		"melee_t": 0.0, "sweep": 1, "spin": 0.0, "lock": 0, "thrust": 0.0, "state": &"Idle"}
+	var zrec: Dictionary = {"id": 4242, "type": runner_t, "state": 0, "plates": false, "broken": false, "pos": zpos,
+		"yaw": 0.0, "vel": Vector3.ZERO, "hp": 1.0, "brk": 0.0}
+	var prec: Dictionary = {"id": 9, "kind": 1, "rarity": 0, "pos": Vector3(-35.0, 2.0, 100.0)}
+	var snap: Dictionary = {"tick": 1, "phase": 1, "wave": 1, "score": 0, "kills": 0, "time_left": 0.0, "alive": 1,
+		"mechas": [mrec], "zombies": [zrec], "pickups": [prec]}
+	ng.client_apply_snapshot(snap)
+	await _frames(20)
+	var pm: MechaController = ng.mechas.get(1)
+	var pz: Zombie = ng.zombie_puppets.get(4242)
+	var pk: PartPickup = ng.pickup_puppets.get(9)
+	var placed: bool = pm != null and pm.net_puppet and pm.player_index != 0 and pm.global_position.distance_to(mpos) < 1.0 \
+		and pz != null and pz.net_puppet and pz.global_position.distance_to(zpos) < 0.5 and pk != null and pk.net_puppet
+	var hp_before: float = pz.health if pz != null else 0.0
+	if pz != null:
+		pz.take_damage(500.0, pz.global_position, Vector3.ZERO, true)
+	var no_damage: bool = pz != null and pz.active and is_equal_approx(pz.health, hp_before)
+	# El anfitrión transforma ese mecha: el títere lo reproduce con su propio reloj.
+	var t2: Dictionary = mrec.duplicate()
+	t2.transforming = true
+	t2.to_mode = 1
+	t2.pos = mpos + Vector3(0.0, 0.0, -6.0)
+	t2.vel = Vector3(0.0, 0.0, -20.0)
+	snap.mechas = [t2]
+	snap.zombies = []    # el zombi murió en el anfitrión
+	snap.pickups = []    # y alguien recogió el botín
+	ng.client_apply_snapshot(snap)
+	await _frames(3)
+	var dying: bool = pz != null and pz.dying
+	await _seconds(pm.transform_duration + pm.fold_duration + 0.3)
+	var jet: bool = pm.mode == MechaController.Mode.JET
+	var gone: bool = pz != null and pz.is_free() and not is_instance_valid(pk)
+	ng.queue_free()
+	if pm != null:
+		pm.queue_free()
+	NetSession.local_slot = prev_slot
+	await _frames(2)
+	_check("Red: en el cliente el mecha, el zombi y el botín son títeres que siguen la instantánea, no reciben daño, se transforman y desaparecen cuando el anfitrión lo dice",
+		placed and no_damage and dying and jet and gone,
+		"ubicados %s · sin daño %s · muere %s · caza %s · retirados %s" % [placed, no_damage, dying, jet, gone])
+
+func _test_red_cosmetic_shot() -> void:
+	var ng := NetGame.new()
+	ng.name = "NetGameShotTest"
+	ng.scene = main
+	main.add_child(ng)
+	ng._dummy_shooter = StaticBody3D.new()
+	ng.add_child(ng._dummy_shooter)
+	var before: int = Projectile.live_count(false)
+	ng.client_apply_shot([0, Vector3(0.0, 5.0, 60.0), Vector3.FORWARD, 200.0, false, 0.35, 4.0, Color.RED, 1.0, 0.0, "", 0.0, true, 0, 0.0])
+	var after: int = Projectile.live_count(false)
+	var p: Projectile = Projectile._live_player.back() if not Projectile._live_player.is_empty() else null
+	var cosmetic: bool = p != null and is_equal_approx(p.damage, 0.0) and p.heavy and p.collision_mask == CollisionLayers.PLAYER_PROJECTILE_MASK
+	ng.queue_free()
+	await _frames(2)
+	_check("Red: los disparos que llegan del anfitrión se ven igual pero no hacen daño (el daño ya lo resolvió el anfitrión)",
+		after == before + 1 and cosmetic, "vivos %d → %d · sin daño %s" % [before, after, cosmetic])
+
+func _test_red_online_no_pause() -> void:
+	var pm := main.find_child("PauseMenu", true, false) as PauseMenu
+	var prev: int = NetSession.role
+	NetSession.role = NetSession.Role.HOST
+	pm.open()
+	var running: bool = not get_tree().paused
+	pm.close()
+	var ts: float = Engine.time_scale
+	_gfm().hit_stop(0.2)
+	var no_stop: bool = is_equal_approx(Engine.time_scale, ts)
+	NetSession.role = prev as NetSession.Role
+	pm.open()
+	var paused_offline: bool = get_tree().paused
+	pm.close()
+	var src: String = FileAccess.get_file_as_string("res://autoloads/NetSession.gd")
+	var web_safe: bool = not src.contains("ENetMultiplayerPeer.new") and NetSession.available()
+	_check("Red: en línea la pausa y el hit-stop no congelan a los demás (sin red sí pausa) y el código compila en la build web",
+		running and no_stop and paused_offline and web_safe,
+		"juego sigue %s · sin hit-stop %s · pausa local %s · web %s" % [running, no_stop, paused_offline, web_safe])

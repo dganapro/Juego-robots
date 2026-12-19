@@ -39,6 +39,11 @@ var _phase_t: float = 0.0
 var _current: WaveData
 var _spawn_points: Array[Node3D] = []
 var _pending_picks: Dictionary = {}   # player_index → Array[UpgradeData]
+## Red (N1): en un CLIENTE la horda la simula el anfitrión. Con net_proxy (NetGame)
+## este nodo no hace aparecer zombis: refleja el estado recibido (net_apply) y
+## manda al anfitrión la mejora elegida (net_proxy.request_upgrade).
+var net_proxy: Object = null
+var _net_alive: int = 0
 
 const SAVE_PATH: String = "user://progress.cfg"
 
@@ -71,6 +76,8 @@ static func _list(dir: String) -> Array[String]:
 
 ## Empieza (o reinicia) la partida de hordas.
 func start() -> void:
+	if net_proxy != null:
+		return
 	for z: Zombie in _alive.duplicate():
 		z.deactivate()
 	_alive.clear()
@@ -83,6 +90,8 @@ func start() -> void:
 ## Menú de pausa → "Reiniciar oleada": retira la horda viva y vuelve a empezar
 ## la oleada actual tras una cuenta atrás corta (las mejoras se conservan).
 func restart_wave() -> void:
+	if net_proxy != null:
+		return
 	for z: Zombie in _alive.duplicate():
 		z.deactivate()
 	_alive.clear()
@@ -103,9 +112,11 @@ func is_running() -> bool:
 	return phase != Phase.IDLE
 
 func alive_count() -> int:
-	return _alive.size()
+	return _net_alive if net_proxy != null else _alive.size()
 
 func _physics_process(delta: float) -> void:
+	if net_proxy != null:
+		return
 	_phase_t += delta
 	match phase:
 		Phase.SPAWNING:
@@ -175,6 +186,10 @@ func choose_upgrade(player_index: int, choice: int) -> bool:
 	var choices: Array = _pending_picks[player_index]
 	if choice < 0 or choice >= choices.size():
 		return false
+	if net_proxy != null:
+		_pending_picks.erase(player_index)
+		net_proxy.call(&"request_upgrade", choice)
+		return true
 	for p: Node in get_tree().get_nodes_in_group(&"player"):
 		if int(p.get("player_index")) == player_index:
 			(p.get_node("Upgrades") as UpgradeManager).apply(choices[choice])
@@ -183,6 +198,32 @@ func choose_upgrade(player_index: int, choice: int) -> bool:
 
 func pending_choices(player_index: int) -> Array:
 	return _pending_picks.get(player_index, [])
+
+## Red (N1), cliente: aplica el estado de la partida que manda el anfitrión y emite
+## las mismas señales que emitiría la simulación local (el HUD no nota la diferencia).
+func net_apply(p_phase: int, p_wave: int, p_score: int, p_kills: int, p_time_left: float, p_alive: int) -> void:
+	var prev_phase: Phase = phase
+	var prev_wave: int = wave
+	phase = p_phase as Phase
+	score = p_score
+	kills = p_kills
+	if phase == Phase.INTERMISSION:
+		_phase_t = intermission_time - p_time_left
+	if p_wave != prev_wave:
+		wave = p_wave
+		if p_wave > prev_wave and p_wave > 0:
+			wave_started.emit(p_wave)
+	if phase == Phase.INTERMISSION and prev_phase != Phase.INTERMISSION and prev_phase != Phase.IDLE:
+		wave_cleared.emit(wave)
+		intermission_started.emit(p_time_left)
+	if p_alive != _net_alive:
+		_net_alive = p_alive
+		alive_changed.emit(p_alive, 0)
+
+## Red (N1), cliente: el anfitrión ofrece mejoras a este jugador.
+func net_offer(choices: Array) -> void:
+	_pending_picks[0] = choices
+	upgrade_offered.emit(0, choices)
 
 func time_left() -> float:
 	return maxf(intermission_time - _phase_t, 0.0) if phase == Phase.INTERMISSION else 0.0

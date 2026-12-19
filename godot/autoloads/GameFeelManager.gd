@@ -57,6 +57,8 @@ func _process(_delta: float) -> void:
 
 ## Congela el juego 'duration' segundos reales. Hit-stops superpuestos se extienden.
 func hit_stop(duration: float) -> void:
+	if NetSession.is_online():
+		return  # en línea el anfitrión no puede congelar el tiempo de todos
 	duration = budgeted_hitstop(duration)
 	if duration <= 0.0:
 		return
