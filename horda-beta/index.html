@@ -70,7 +70,7 @@ body.touch .keys,body.touch .desk-only{display:none}
 <div id="boot">
   <div class="card">
     <h1>Escuadrón Gaviota · Horda</h1>
-    <p class="sub">4 mechas contra hordas de zombis · Godot 4.7 para web · <b>build 2026-12-16 17:29</b></p>
+    <p class="sub">4 mechas contra hordas de zombis · Godot 4.7 para web · <b>build 2026-12-19 13:39</b></p>
     <ul class="keys">
       <li><kbd>WASD</kbd>Mover</li>
       <li><kbd>Mouse</kbd>Mirar (flechas si no se captura)</li>
@@ -105,6 +105,27 @@ body.touch .keys,body.touch .desk-only{display:none}
 <button id="fs" aria-label="Pantalla completa">⛶ Pantalla completa</button>
 <div id="fsmsg">Este visor no permite pantalla completa en el teléfono. Para jugar a pantalla completa usa la versión instalable del juego (GitHub Pages → «Añadir a pantalla de inicio»).</div>
 <div id="rotate"><div><div class="ph"></div><p>Gira el teléfono para jugar</p></div></div>
+<script>
+// Rendimiento en PC. Con escala 3D < 1 Godot (Compatibility) copia la PROFUNDIDAD del
+// búfer 3D al del lienzo con otro tamaño. En Windows, WebGL va sobre D3D11, que no sabe
+// escalar profundidad en la GPU: la baja a la CPU en cada cuadro (medido en una Radeon
+// 740M: 59 ms por cuadro con la copia, 19 ms sin ella). Después solo se dibuja el HUD 2D,
+// que no usa profundidad, así que esa copia se omite. El color y las copias 1:1 no cambian.
+{
+  const proto = window.WebGL2RenderingContext && WebGL2RenderingContext.prototype;
+  if (proto) {
+    const blit = proto.blitFramebuffer;
+    const DEPTH_STENCIL = 0x100 | 0x400;
+    proto.blitFramebuffer = function (sx0, sy0, sx1, sy1, dx0, dy0, dx1, dy1, mask, filter) {
+      if ((mask & DEPTH_STENCIL) && (Math.abs(sx1 - sx0) !== Math.abs(dx1 - dx0) || Math.abs(sy1 - sy0) !== Math.abs(dy1 - dy0))) {
+        mask &= ~DEPTH_STENCIL;
+        if (!mask) return undefined;
+      }
+      return blit.call(this, sx0, sy0, sx1, sy1, dx0, dy0, dx1, dy1, mask, filter);
+    };
+  }
+}
+</script>
 <script src="index.pck.js"></script>
 <script src="index.js"></script>
 <script>
@@ -119,13 +140,18 @@ body.touch .keys,body.touch .desk-only{display:none}
   const err = document.getElementById('err');
   const boot = document.getElementById('boot');
   const hint = document.getElementById('hint');
+  const isTouch = matchMedia('(pointer: coarse)').matches || 'ontouchstart' in window;
   const loaded = new Array(PARTS.length).fill(0);
   const nativeFetch = window.fetch.bind(window);
+
+  let ready = false;
+  let warm = '';
 
   const showProgress = () => {
     const done = loaded.reduce((a, b) => a + b, 0);
     fill.style.width = Math.min(100, done / TOTAL * 100).toFixed(1) + '%';
-    state.textContent = done < TOTAL ? `Descargando motor… ${(done / 1048576).toFixed(1)} / ${(TOTAL / 1048576).toFixed(1)} MB` : 'Listo para despegar';
+    state.textContent = done < TOTAL ? `Descargando motor… ${(done / 1048576).toFixed(1)} / ${(TOTAL / 1048576).toFixed(1)} MB`
+      : ready ? 'Listo para despegar' : `Preparando gráficos (solo la primera vez)… ${warm}`;
   };
 
   const fetchPart = async (part, i) => {
@@ -167,6 +193,58 @@ body.touch .keys,body.touch .desk-only{display:none}
     return nativeFetch(input, init);
   };
 
+  // Primera visita en PC: Godot compila ~130 programas de shader uno por uno y bloquea la
+  // página (30–50 s en Windows). Aquí se compilan antes, en paralelo y sin bloquear, en un
+  // contexto aparte: quedan en la caché del navegador y el juego los encuentra listos.
+  // index.shaders.json lo genera tools/web/capture_shaders.py. Si falta, no coincide o el
+  // navegador no puede, el juego arranca igual (compila como antes).
+  const SHADERS = "index.shaders.json?v=111596cfa0";
+  const WARM_LIMIT_MS = 45000;
+  const warmShaders = async () => {
+    if (!SHADERS || isTouch) return;
+    const gl = document.createElement('canvas').getContext('webgl2', { alpha: false, antialias: false, preserveDrawingBuffer: true });
+    const par = gl && gl.getExtension('KHR_parallel_shader_compile');
+    if (!par) return;
+    const nextTick = (ms) => new Promise((r) => { setTimeout(r, ms); });
+    try {
+      const res = await nativeFetch(SHADERS);
+      if (!res.ok) return;
+      const data = await res.json();
+      // Cada fuente = tramos [inicio, cantidad] de una tabla de líneas compartida.
+      const sources = data.sources.map((runs) => {
+        const out = [];
+        for (let i = 0; i < runs.length; i += 2) out.push(...data.lines.slice(runs[i], runs[i] + runs[i + 1]));
+        return out.join('\n');
+      });
+      const t0 = performance.now();
+      let pending = [];
+      for (const prog of data.programs) {
+        const p = gl.createProgram();
+        for (const [type, src] of prog.s) {
+          const sh = gl.createShader(type);
+          gl.shaderSource(sh, sources[src]);
+          gl.compileShader(sh);
+          gl.attachShader(p, sh);
+        }
+        for (const [i, name] of prog.a || []) gl.bindAttribLocation(p, i, name);
+        if (prog.tf) gl.transformFeedbackVaryings(p, prog.tf[0], prog.tf[1]);
+        gl.linkProgram(p);
+        pending.push(p);
+        if (pending.length % 8 === 0) await nextTick(0);
+      }
+      const total = pending.length;
+      while (pending.length && performance.now() - t0 < WARM_LIMIT_MS && !gl.isContextLost()) {
+        pending = pending.filter((p) => !gl.getProgramParameter(p, par.COMPLETION_STATUS_KHR));
+        warm = `${total - pending.length} / ${total}`;
+        showProgress();
+        if (pending.length) await nextTick(60);
+      }
+    } finally {
+      const lose = gl.getExtension('WEBGL_lose_context');
+      if (lose) lose.loseContext();
+    }
+  };
+
   const fail = (e) => {
     console.error(e);
     err.style.display = 'block';
@@ -180,10 +258,10 @@ body.touch .keys,body.touch .desk-only{display:none}
   if (missing.length) {
     fail(new Error('Al navegador le faltan funciones: ' + missing.join(', ') + '. Prueba con Chrome, Edge o Firefox actualizados.'));
   } else {
-    wasmPromise.then(() => { play.disabled = false; play.focus(); }, fail);
+    const warmed = warmShaders().catch((e) => { console.warn('Precompilación omitida:', e); });
+    Promise.all([wasmPromise, warmed]).then(() => { ready = true; showProgress(); play.disabled = false; play.focus(); }, fail);
   }
 
-  const isTouch = matchMedia('(pointer: coarse)').matches || 'ontouchstart' in window;
   if (isTouch) document.body.classList.add('touch');
   const fsBtn = document.getElementById('fs');
   const fsElement = () => document.fullscreenElement || document.webkitFullscreenElement;
