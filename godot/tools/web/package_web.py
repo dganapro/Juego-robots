@@ -91,12 +91,22 @@ def main() -> None:
     if os.path.isfile(SHADERS):
         shutil.copy2(SHADERS, os.path.join(OUT, "index.shaders.json"))
         shaders = json.dumps("index.shaders.json?v=" + hashlib.sha1(open(SHADERS, "rb").read()).hexdigest()[:10])
+    shell = shell.replace("__EXTENSIONS__", json.dumps(engine_extensions(os.path.join(SRC, "index.js"))))
     shell = shell.replace("__SHADERS__", shaders).replace("__PARTS__", json.dumps(parts)).replace("__CONFIG__", json.dumps(config)).replace("__BUILD__", build)
     with open(os.path.join(OUT, "index.html"), "w", encoding="utf-8") as f:
         f.write(shell)
     print("OK", build, "·", ", ".join(f"{p['file']} {p['size'] / 1048576:.1f} MB" for p in parts))
     for name in sorted(os.listdir(OUT)):
         print("  ", name, os.path.getsize(os.path.join(OUT, name)))
+
+
+def engine_extensions(path: str) -> list:
+    """Extensiones WebGL que activa el motor al crear su contexto (leídas de index.js)."""
+    js = open(path, encoding="utf-8").read()
+    m = re.search(r"supportedExtensions=(\[[^\]]*\])", js)
+    assert m, "lista de extensiones no encontrada en index.js"
+    names = [e for e in json.loads(m.group(1)) if "lose_context" not in e and "debug" not in e]
+    return names + [e for e in re.findall(r'getExtension\("([A-Za-z0-9_]+)"\)', js) if e not in names]
 
 
 # Archivos que se piden SIEMPRE a la red primero (la caché solo sirve sin conexión).

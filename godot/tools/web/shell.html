@@ -196,12 +196,16 @@ body.touch .keys,body.touch .desk-only{display:none}
   // index.shaders.json lo genera tools/web/capture_shaders.py. Si falta, no coincide o el
   // navegador no puede, el juego arranca igual (compila como antes).
   const SHADERS = __SHADERS__;
+  const EXTENSIONS = __EXTENSIONS__;
   const WARM_LIMIT_MS = 45000;
   const warmShaders = async () => {
     if (!SHADERS || isTouch) return;
     const gl = document.createElement('canvas').getContext('webgl2', { alpha: false, antialias: false, preserveDrawingBuffer: true });
     const par = gl && gl.getExtension('KHR_parallel_shader_compile');
     if (!par) return;
+    // Las mismas extensiones que activa el motor: forman parte de la clave de la caché de
+    // programas (sin esto el juego no reutiliza nada y vuelve a compilar todo).
+    for (const name of EXTENSIONS) gl.getExtension(name);
     const nextTick = (ms) => new Promise((r) => { setTimeout(r, ms); });
     try {
       const res = await nativeFetch(SHADERS);
