@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-capable" content="yes">
-<title>GV-3 Corte Vertical</title>
+<title>Escuadrón Gaviota · Horda</title>
 <!--HEAD_EXTRA-->
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Chakra+Petch:wght@500;700&family=Inter:wght@400;600&display=swap" rel="stylesheet">
@@ -39,6 +39,10 @@ button:disabled{background:#34505a;color:#8fb3c0;cursor:wait}
 button:focus-visible{outline:3px solid var(--sig);outline-offset:3px}
 .note{margin:16px 0 0;font-size:13px;color:var(--dim)}
 #err{display:none;margin-top:14px;padding:12px;border:1px solid #9b3943;background:#3a1c22;border-radius:6px;font-size:14px;white-space:pre-wrap}
+#crash{position:fixed;inset:0;z-index:20;display:none;place-items:center;padding:16px;background:rgba(7,18,25,.94)}
+button.alt{background:transparent;color:var(--hud);border:1px solid var(--line)}
+#prev{display:none;margin:14px 0 0;padding:10px 12px;border:1px solid var(--sig);border-radius:6px;font-size:14px}
+#prev button{font-size:14px;padding:6px 14px;min-height:44px;margin-top:8px;display:block}
 #hint{position:fixed;left:50%;bottom:16px;transform:translateX(-50%);font:500 13px Inter,sans-serif;color:var(--dim);background:rgba(6,18,26,.7);padding:6px 12px;border-radius:6px;z-index:4;display:none}
 @media(max-width:600px){.keys{grid-template-columns:minmax(0,1fr)}}
 .touch-only{display:none}
@@ -95,7 +99,15 @@ body.touch .keys,body.touch .desk-only{display:none}
     </div>
     <p class="note desk-only">En computador: teclado y mouse. Si el mouse no gira la cámara, haz clic sobre el juego o usa las flechas.</p>
     <p class="note touch-only">Gira el teléfono en horizontal. Al tocar Jugar se abre en pantalla completa.</p>
+    <div id="prev"><span></span><button class="alt" type="button">Copiar informe</button></div>
     <div id="err"></div>
+  </div>
+</div>
+<div id="crash" role="alertdialog" aria-labelledby="crashTitle">
+  <div class="card">
+    <h1 id="crashTitle">Se perdió la conexión con la GPU</h1>
+    <p class="sub">El navegador detuvo el juego. Tu partida está guardada desde la última oleada superada: recarga y pulsa <b>CONTINUAR</b> en el hangar. Arrancará con gráficos más livianos.</p>
+    <div class="row"><button id="crashReload">Recargar</button><button id="crashCopy" class="alt">Copiar informe</button></div>
   </div>
 </div>
 <div id="hint">Clic en el juego para capturar el mouse · Esc para liberarlo</div>
@@ -122,6 +134,89 @@ body.touch .keys,body.touch .desk-only{display:none}
     };
   }
 }
+</script>
+<script>
+// Estabilidad: registra errores en este navegador (no se envían a ningún sitio), detecta si la
+// partida anterior se cerró de golpe y muestra cómo seguir si se pierde la GPU. El juego guarda
+// al superar cada oleada, así que recargar retoma la partida (hangar → CONTINUAR).
+window.GavGuard = (() => {
+  const KEY = 'gaviota.guard';
+  const MAX_LINES = 40;
+  const STABLE_MS = 5 * 60 * 1000;
+  let st = { crashes: 0, alive: 0, lines: [], last: '' };
+  try { st = Object.assign(st, JSON.parse(localStorage.getItem(KEY) || '{}')); } catch (e) { /* sin almacenamiento */ }
+  const save = () => { try { localStorage.setItem(KEY, JSON.stringify(st)); } catch (e) { /* lleno o bloqueado */ } };
+  const log = (text) => {
+    const line = new Date().toISOString().slice(0, 19) + ' ' + String(text).slice(0, 300);
+    if (st.lines.length && st.lines[st.lines.length - 1].slice(20) === line.slice(20)) return;
+    st.lines.push(line);
+    st.lines = st.lines.slice(-MAX_LINES);
+  };
+  // "alive" queda puesto si la pestaña muere sin avisar (falta de memoria, GPU…).
+  const died = st.alive > 0;
+  if (died) {
+    st.crashes += 1;
+    st.last = new Date(st.alive).toLocaleString();
+    log('CIERRE INESPERADO de la partida anterior');
+    st.alive = 0;
+    save();
+  }
+  window.__gavCrashes = st.crashes;
+  let playing = false;
+  let shown = false;
+  let t0 = 0;
+  const beat = () => {
+    if (!playing || document.hidden) return;
+    st.alive = Date.now();
+    if (st.crashes && Date.now() - t0 > STABLE_MS) st.crashes = 0;   // partida estable: calidad normal la próxima vez
+    save();
+  };
+  const rest = () => { st.alive = 0; save(); };
+  addEventListener('pagehide', rest);
+  // En segundo plano el sistema puede cerrar la pestaña: eso no es un fallo del juego.
+  document.addEventListener('visibilitychange', () => (document.hidden ? rest() : beat()));
+  const report = () => {
+    let gpu = '';
+    try {
+      const gl = document.createElement('canvas').getContext('webgl2');
+      const ext = gl.getExtension('WEBGL_debug_renderer_info');
+      gpu = gl.getParameter(ext ? ext.UNMASKED_RENDERER_WEBGL : gl.RENDERER);
+    } catch (e) { gpu = 'sin WebGL'; }
+    return ['Escuadrón Gaviota · __BUILD__', navigator.userAgent, 'GPU: ' + gpu,
+      `Pantalla: ${innerWidth}×${innerHeight} @${devicePixelRatio} · memoria: ${navigator.deviceMemory || '?'} GB`,
+      'Cierres seguidos: ' + st.crashes, ...st.lines].join('\n');
+  };
+  const copy = async (btn) => {
+    try { await navigator.clipboard.writeText(report()); btn.textContent = 'Copiado'; } catch (e) { prompt('Copia este informe:', report()); }
+  };
+  const crash = (why) => {
+    log(why);
+    if (playing) { st.crashes += 1; playing = false; }
+    st.alive = 0;
+    save();
+    if (shown) return;
+    shown = true;
+    if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
+    if (document.pointerLockElement) document.exitPointerLock();
+    document.getElementById('crash').style.display = 'grid';
+    document.getElementById('crashReload').focus();
+  };
+  const fatal = (m) => /RuntimeError|memory access|unreachable|out of memory|table index|null function|Aborted/i.test(m);
+  addEventListener('error', (e) => { const m = e.message || ''; log('ERROR ' + m); if (playing && fatal(m)) crash('MOTOR DETENIDO ' + m); });
+  addEventListener('unhandledrejection', (e) => { const m = String((e.reason && e.reason.message) || e.reason); log('ERROR ' + m); if (playing && fatal(m)) crash('MOTOR DETENIDO ' + m); });
+  return {
+    start() { playing = true; t0 = Date.now(); beat(); setInterval(beat, 5000); },
+    log, copy, crash,
+    engineError(text) { if (/ERROR/.test(text)) { log(text); } },
+    note: () => (died ? `La partida anterior se cerró de golpe (${st.last}). Se inicia en modo liviano; en el hangar pulsa CONTINUAR.` : ''),
+  };
+})();
+// Antes que el oyente de Godot, que solo muestra una alerta y deja la pantalla muerta.
+document.getElementById('canvas').addEventListener('webglcontextlost', (e) => {
+  e.preventDefault();
+  e.stopImmediatePropagation();
+  window.GavGuard.crash('GPU PERDIDA (webglcontextlost)');
+});
 </script>
 <script src="index.pck.js"></script>
 <script src="index.js"></script>
@@ -166,7 +261,7 @@ body.touch .keys,body.touch .desk-only{display:none}
     return new Blob(chunks);
   };
 
-  const wasmPromise = Promise.all(PARTS.map(fetchPart)).then((blobs) => new Blob(blobs, { type: 'application/wasm' }));
+  let wasmPromise = Promise.all(PARTS.map(fetchPart)).then((blobs) => new Blob(blobs, { type: 'application/wasm' }));
 
   const pckBlob = () => {
     const bin = atob(window.GV3_PCK_B64);
@@ -248,13 +343,23 @@ body.touch .keys,body.touch .desk-only{display:none}
 
   const fail = (e) => {
     console.error(e);
+    window.GavGuard.log('INICIO ' + (e && e.message ? e.message : e));
     err.style.display = 'block';
     err.textContent = 'No se pudo iniciar el juego:\n' + (e && e.message ? e.message : String(e));
     state.textContent = 'Error';
   };
 
   const config = __CONFIG__;
+  config.onPrintError = (...a) => { console.error(...a); window.GavGuard.engineError(a.join(' ')); };
   const engine = new Engine(config);
+  document.getElementById('crashReload').addEventListener('click', () => location.reload());
+  document.getElementById('crashCopy').addEventListener('click', (e) => window.GavGuard.copy(e.target));
+  const prev = document.getElementById('prev');
+  if (window.GavGuard.note()) {
+    prev.style.display = 'block';
+    prev.querySelector('span').textContent = window.GavGuard.note();
+    prev.querySelector('button').addEventListener('click', (e) => window.GavGuard.copy(e.target));
+  }
   const missing = Engine.getMissingFeatures({ threads: false });
   if (missing.length) {
     fail(new Error('Al navegador le faltan funciones: ' + missing.join(', ') + '. Prueba con Chrome, Edge o Firefox actualizados.'));
@@ -317,6 +422,10 @@ body.touch .keys,body.touch .desk-only{display:none}
       if (config.serviceWorker && 'serviceWorker' in navigator) {
         try { engine.installServiceWorker(); } catch (e) { /* no disponible aquí */ }
       }
+      window.GavGuard.start();
+      // El motor ya copió ambos: soltar ~43 MB (en el celular la memoria es lo que cierra la pestaña).
+      window.GV3_PCK_B64 = null;
+      wasmPromise = null;
       boot.classList.add('gone');
       document.body.classList.add('started');
       updateFsButton();

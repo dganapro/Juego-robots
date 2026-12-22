@@ -93,6 +93,10 @@ var _applied_window_key: String = ""
 var vsync: bool = true
 var render_scale: float = 1.0
 var max_fps: int = 0
+## Mantener 60 FPS: PerfGovernor baja resolución y efectos cuando hace falta.
+var adaptive: bool = true
+var governor: PerfGovernor = PerfGovernor.new()
+var _last_frame_us: int = 0
 # --- Gráficos ---
 var quality: Quality = Quality.HIGH
 ## Salto visual B: Auto = el perfil lo decide la detección (GPU dedicada/integrada, web, móvil).
@@ -127,6 +131,12 @@ func _ready() -> void:
 	quality = detected_quality
 	if OS.has_feature("web") or OS.has_feature("mobile") or DisplayServer.is_touchscreen_available():
 		render_scale = 0.8
+	if is_web_or_mobile():
+		# Con cuadros lentos, repetir hasta 8 ticks de física por cuadro empeora la caída.
+		Engine.max_physics_steps_per_frame = 4
+		if DisplayServer.is_touchscreen_available():
+			max_fps = 60   # pantallas de 90/120 Hz: el doble de calor sin ganar nada aquí
+	governor.reset(_first_step())
 	load_settings()
 	if quality_auto:
 		quality = detected_quality
@@ -135,12 +145,25 @@ func _ready() -> void:
 	_update_fps_overlay(true)
 	_maybe_start_bench.call_deferred()
 
+## Paso inicial del gobernador: los celulares empiezan recortados y suben si hay margen;
+## tras un cierre inesperado (shell.html los cuenta) se arranca aún más liviano.
+func _first_step() -> int:
+	var crashes: int = 0
+	if OS.has_feature("web"):
+		crashes = int(JavaScriptBridge.eval("window.__gavCrashes|0", true))
+	if crashes > 0:
+		return 5 if crashes == 1 else 7
+	return 2 if is_web_or_mobile() and DisplayServer.is_touchscreen_available() else 0
+
 ## Web: ?bench=1 abre StressBench en lugar del juego (medir en el celular sin editor).
 ## Escritorio: argumento -- --bench.
 func _maybe_start_bench() -> void:
 	var want: bool = "--bench" in OS.get_cmdline_user_args()
 	if OS.has_feature("web"):
 		want = want or bool(JavaScriptBridge.eval("new URLSearchParams(location.search).has('bench')", true))
+	if OS.has_feature("web") and bool(JavaScriptBridge.eval("new URLSearchParams(location.search).has('soak')", true)):
+		get_tree().change_scene_to_file("res://tools/bench/SoakTest.tscn")
+		return
 	if want and get_tree().current_scene != null and get_tree().current_scene.scene_file_path != BENCH_SCENE:
 		get_tree().change_scene_to_file(BENCH_SCENE)
 
@@ -155,6 +178,7 @@ func save_settings() -> Error:
 	cf.set_value("display", "vsync", vsync)
 	cf.set_value("display", "render_scale", render_scale)
 	cf.set_value("display", "max_fps", max_fps)
+	cf.set_value("display", "adaptive", adaptive)
 	cf.set_value("graphics", "quality", int(quality))
 	cf.set_value("graphics", "profiles", PROFILES.size())  # 4 = con Ultra (informativo)
 	cf.set_value("graphics", "quality_auto", quality_auto)
@@ -186,6 +210,7 @@ func load_settings() -> bool:
 	vsync = cf.get_value("display", "vsync", vsync)
 	render_scale = clampf(float(cf.get_value("display", "render_scale", render_scale)), 0.5, 1.0)
 	max_fps = int(cf.get_value("display", "max_fps", max_fps))
+	adaptive = bool(cf.get_value("display", "adaptive", adaptive))
 	quality = clampi(int(cf.get_value("graphics", "quality", int(quality))), 0, PROFILES.size() - 1) as Quality
 	# Archivos anteriores sin la clave: si ya tenían una calidad guardada, respetarla.
 	quality_auto = bool(cf.get_value("graphics", "quality_auto", not cf.has_section_key("graphics", "quality")))
@@ -218,8 +243,36 @@ func _apply_display() -> void:
 		_apply_window(vp)
 		DisplayServer.window_set_vsync_mode(DisplayServer.VSYNC_ENABLED if vsync else DisplayServer.VSYNC_DISABLED)
 	Engine.max_fps = max_fps
-	vp.scaling_3d_scale = effective_3d_scale(render_scale, resolution_size(), vp.size, window_mode != WindowMode.WINDOWED)
+	governor.target_ms = 1000.0 / (float(max_fps) if max_fps > 0 and max_fps < 60 else 60.0)
+	_apply_3d_scale()
 	vp.scaling_3d_mode = scaling_mode_for(String(profile().scaling), RenderingServer.get_current_rendering_method())
+
+func _apply_3d_scale() -> void:
+	var vp: Window = get_tree().root
+	var s: float = effective_3d_scale(render_scale, resolution_size(), vp.size, window_mode != WindowMode.WINDOWED)
+	if adaptive:
+		s = clampf(s * governor.scale_mult(), minf(s, 0.4), 1.0)
+	vp.scaling_3d_scale = s
+
+func set_adaptive(on: bool) -> void:
+	adaptive = on
+	governor.reset()
+	apply()
+
+## Solo en partida real: ni pruebas, ni StressBench (mide perfiles fijos), ni menús en pausa.
+func _govern() -> void:
+	var now: int = Time.get_ticks_usec()
+	var ms: float = (now - _last_frame_us) / 1000.0
+	_last_frame_us = now
+	var cs: Node = get_tree().current_scene
+	if not adaptive or get_tree().paused or cs == null or cs.scene_file_path != "res://scenes/Main.tscn" \
+			or DisplayServer.get_name() == "headless":
+		return
+	var lvl: int = governor.level()
+	if governor.feed(ms):
+		_apply_3d_scale()
+		if governor.level() != lvl:
+			_apply_graphics()
 
 ## Desfase del puntero en PC: una ventana de 1920×1080 en un monitor 1080p con Windows
 ## al 125–150 % no cabe en el área útil (barra de título y de tareas). Windows la recorta
@@ -321,7 +374,7 @@ func profile() -> Dictionary:
 		prof.decor = minf(float(prof.decor), 1.0) * float(WEB_MOD.decor)
 		prof.proj = [int(prof.proj[0] * float(WEB_MOD.proj)), int(prof.proj[1] * float(WEB_MOD.proj))]
 		prof.name = String(prof.name) + " · Web"
-	return prof
+	return PerfGovernor.trim(prof, governor.level()) if adaptive else prof
 
 func is_web_or_mobile() -> bool:
 	return OS.has_feature("web") or OS.has_feature("mobile") or force_web_profile
@@ -489,6 +542,7 @@ func set_show_fps(on: bool) -> void:
 	_update_fps_overlay(true)
 
 func _process(delta: float) -> void:
+	_govern()
 	if show_fps or _fps_layer != null:
 		_fps_t -= delta
 		if _fps_t <= 0.0:
@@ -518,7 +572,7 @@ func _update_fps_overlay(force: bool) -> void:
 		_fps_label.offset_top = 8.0
 		_fps_layer.add_child(_fps_label)
 	var fps: float = Engine.get_frames_per_second()
-	_fps_label.text = "%s · FPS %d · %.1f ms · DC %d" % [String(profile().name), int(fps), 1000.0 / maxf(fps, 1.0),
+	_fps_label.text = "%s · 3D %d%% · FPS %d · %.1f ms · DC %d" % [String(profile().name), roundi(get_tree().root.scaling_3d_scale * 100.0), int(fps), 1000.0 / maxf(fps, 1.0),
 		int(Performance.get_monitor(Performance.RENDER_TOTAL_DRAW_CALLS_IN_FRAME))]
 	if force:
 		_fps_t = 0.5

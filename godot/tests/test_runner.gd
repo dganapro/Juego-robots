@@ -179,6 +179,8 @@ func _run() -> void:
 	await _test_red_client_puppets()
 	await _test_red_cosmetic_shot()
 	await _test_red_online_no_pause()
+	# --- E1: estabilidad y 60 Hz ---
+	await _run_only("estabilidad")
 
 	_finish()
 
@@ -191,6 +193,13 @@ func _finish() -> void:
 
 func _run_only(group: String) -> void:
 	match group:
+		"estabilidad":
+			_test_e1_governor()
+			_test_e1_trim()
+			await _test_e1_run_save()
+			await _test_e1_single_death()
+			await _test_e1_prewarm()
+			await _test_e1_far_anim()
 		"tactil":
 			await _test_touch_controls()
 			await _test_touch_layout_screens()
@@ -5325,3 +5334,164 @@ func _test_red_online_no_pause() -> void:
 	_check("Red: en línea la pausa y el hit-stop no congelan a los demás (sin red sí pausa) y el código compila en la build web",
 		running and no_stop and paused_offline and web_safe,
 		"juego sigue %s · sin hit-stop %s · pausa local %s · web %s" % [running, no_stop, paused_offline, web_safe])
+
+# =====================================================================
+# E1: estabilidad y 60 Hz
+# =====================================================================
+func _feed_s(g: PerfGovernor, ms: float, secs: float) -> void:
+	for i: int in int(secs * 1000.0 / ms):
+		g.feed(ms)
+
+func _test_e1_governor() -> void:
+	var g := PerfGovernor.new()
+	_feed_s(g, 16.7, 60.0)
+	var steady: bool = g.step == 0
+	_feed_s(g, 25.0, 2.6)
+	var down: int = g.step
+	g.feed(4000.0)            # carga o pestaña oculta: no cuenta
+	var ignores_spike: bool = g.step == down
+	_feed_s(g, 30.0, 60.0)
+	var floor_ok: bool = g.step == PerfGovernor.STEPS.size() - 1
+	_feed_s(g, 16.7, 12.0)
+	var up: bool = g.step == PerfGovernor.STEPS.size() - 2
+	# Subir empeoró: baja y la próxima subida tarda más (sin vaivén).
+	_feed_s(g, 25.0, 2.1)
+	var back: int = g.step
+	_feed_s(g, 16.7, 12.0)
+	var waits: bool = g.step == back
+	_feed_s(g, 16.7, 12.0)
+	var retries: bool = g.step == back - 1
+	_check("60 Hz: el gobernador baja con cuadros lentos, ignora cargas, respeta el mínimo y sube con espera creciente",
+		steady and down == 1 and ignores_spike and floor_ok and up and back == PerfGovernor.STEPS.size() - 1 and waits and retries,
+		"estable %s · baja %d · carga %s · mínimo %s · sube %s · espera %s · reintenta %s" % [steady, down, ignores_spike, floor_ok, up, waits, retries])
+
+func _test_e1_trim() -> void:
+	var ok: bool = true
+	for q: Dictionary in Settings.PROFILES:
+		var prev: Dictionary = q.duplicate(true)
+		for lvl: int in [1, 2, 3]:
+			var t: Dictionary = PerfGovernor.trim(q.duplicate(true), lvl)
+			ok = ok and t.particles < prev.particles and t.decor < prev.decor and t.dist <= prev.dist and t.fx_cap <= prev.fx_cap
+			# Lo que cambia variantes de shader no se toca en caliente.
+			for k: String in ["shadows", "splits", "filter", "glow", "ssao", "height_fog", "msaa", "ssr"]:
+				ok = ok and t[k] == q[k]
+			prev = t
+	_check("60 Hz: cada nivel recorta más y nunca cambia opciones que recompilan shaders", ok, "")
+
+## Otras pruebas liberan zombis del director (el juego nunca lo hace): fuera de sus listas.
+func _drop_freed(d: WaveDirector) -> void:
+	d._alive.assign(d._alive.filter(func(z: Variant) -> bool: return is_instance_valid(z)))
+	for id: Variant in d._pools:
+		d._pools[id] = (d._pools[id] as Array).filter(func(z: Variant) -> bool: return is_instance_valid(z))
+
+func _test_e1_run_save() -> void:
+	await _reset_gv3()
+	var d := main.get_node("WaveDirector") as WaveDirector
+	_drop_freed(d)
+	var up := gv3.get_node("Upgrades") as UpgradeManager
+	var build := gv3.get_node("Build") as BuildManager
+	var path: String = "user://test_run.json"
+	var old_levels: Dictionary = up.levels.duplicate()
+	var old: Array = [d.wave, d.score, d.kills]
+	_clear_build(build)
+	var u: UpgradeData = up.catalog[0]
+	up.set_levels({u.id: 1})
+	build.equip(BuildManager.catalog()[0])
+	d.wave = 6
+	d.score = 1234
+	d.kills = 77
+	var saved: bool = RunSave.save(RunSave.capture(d, gv3), path)
+	var run: Dictionary = RunSave.read(path)
+	up.set_levels({})
+	_clear_build(build)
+	d.wave = 0
+	RunSave.restore(run, d, gv3)
+	var back: bool = d.wave == 6 and d.score == 1234 and d.kills == 77 and up.level_of(u.id) == 1 \
+		and build.to_ids() == [BuildManager.catalog()[0].id] and RunSave.chassis_of(run) == gv3.chassis
+	d._begin_wave()
+	var next: bool = d.wave == 7
+	d.phase = WaveDirector.Phase.IDLE
+	# Archivo dañado o de otra versión: se ignora sin error.
+	var f := FileAccess.open(path, FileAccess.WRITE)
+	f.store_string("{roto")
+	f.close()
+	var bad: bool = RunSave.read(path).is_empty() and RunSave.read("user://no_existe.json").is_empty()
+	DirAccess.remove_absolute(path)
+	# El hangar inicial ofrece continuar; entre oleadas no.
+	var hs := _hs()
+	var hud := main.get_node("HUD") as HUD
+	hs.open(hud._chassis_list, gv3.chassis, false, false)
+	hs.offer_run(run)
+	var offered: bool = hs._continue_btn.visible and hs._continue_btn.text.contains("7")
+	hs.offer_run({})
+	var hidden: bool = not hs._continue_btn.visible
+	hs.close(true)
+	_clear_build(build)
+	up.set_levels(old_levels)
+	d.wave = old[0]
+	d.score = old[1]
+	d.kills = old[2]
+	d.phase = WaveDirector.Phase.IDLE
+	_park_enemies()
+	_check("Estabilidad: la partida se guarda por oleada, se recupera entera y un archivo dañado no rompe nada",
+		saved and back and next and bad and offered and hidden,
+		"guardada %s · recuperada %s · sigue en la 7 %s · dañado %s · botón %s/%s" % [saved, back, next, bad, offered, hidden])
+
+func _test_e1_single_death() -> void:
+	await _reset_gv3()
+	# Dos blindados casi muertos y casi rotos: la ruptura de uno rompe al otro, cuya
+	# explosión remata al primero mientras aún procesa su propio golpe.
+	var a: Zombie = await _spawn_zombie("brute", Vector3(60.0, 0.0, 60.0))
+	var b: Zombie = await _spawn_zombie("brute", Vector3(64.0, 0.0, 60.0))
+	await _frames(3)
+	var deaths: Dictionary = {a: 0, b: 0}
+	for z: Zombie in [a, b]:
+		z.died.connect(func(who: Zombie) -> void: deaths[who] += 1)
+		z.plates = 0.0
+		z.health = 10.0
+		z._break = z.data.break_gauge - 1.0
+	a.take_damage(50.0, a.get_aim_point(), Vector3.ZERO, true, gv3.global_position, 2.0, 50.0)
+	var counts: Array = [deaths[a], deaths[b]]
+	a.queue_free()
+	b.queue_free()
+	await _frames(2)
+	_check("Estabilidad: dos rupturas encadenadas cuentan una sola muerte por zombi", counts == [1, 1], "muertes %s" % [counts])
+
+func _test_e1_prewarm() -> void:
+	var d := main.get_node("WaveDirector") as WaveDirector
+	_drop_freed(d)
+	d.prewarm()
+	d.prewarm()   # repetir no duplica
+	var twice: int = d.find_children("HordeWarmup*", "", false, false).size()
+	for i: int in 200:
+		await get_tree().process_frame
+		if d.get_node_or_null("HordeWarmup") == null:
+			break
+	var sizes: Dictionary = {}
+	var quiet: bool = true
+	for id: StringName in HordeWarmup.COUNT:
+		sizes[id] = (d._pools[id] as Array).size()
+		for z: Zombie in d._pools[id]:
+			quiet = quiet and z.is_free() and not z.visible and not z.is_in_group(&"enemies")
+	var enough: bool = true
+	for id: StringName in HordeWarmup.COUNT:
+		enough = enough and sizes[id] >= HordeWarmup.COUNT[id]
+	# Con el pool lleno, aparecer no crea nada.
+	var before: int = d.get_child_count()
+	var z: Zombie = d._take_from_pool(&"runner")
+	var reused: bool = d.get_child_count() == before and z.is_free()
+	_check("60 Hz: la horda se construye por adelantado, oculta e inactiva, y aparecer no crea zombis nuevos",
+		twice == 1 and enough and quiet and reused, "%s · inactivos %s · reutiliza %s" % [sizes, quiet, reused])
+
+func _test_e1_far_anim() -> void:
+	await _reset_gv3()
+	var z: Zombie = await _spawn_zombie("runner", gv3.global_position + Vector3(20.0, 0.0, 0.0))
+	z._target = gv3
+	var near: int = z._anim_interval()
+	z.global_position = gv3.global_position + Vector3(80.0, 0.0, 0.0)
+	var mid: int = z._anim_interval()
+	z.global_position = gv3.global_position + Vector3(130.0, 0.0, 0.0)
+	var far: int = z._anim_interval()
+	z.queue_free()
+	await _frames(2)
+	_check("60 Hz: los zombis lejanos animan 1 de cada 2 o 4 ticks; los cercanos, siempre", [near, mid, far] == [1, 2, 4], "%d/%d/%d" % [near, mid, far])

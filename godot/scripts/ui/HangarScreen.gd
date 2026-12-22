@@ -12,6 +12,8 @@ extends CanvasLayer
 
 signal chassis_chosen(chassis: ChassisData)
 signal closed
+## El jugador eligió continuar la partida guardada (RunSave).
+signal continue_chosen(run: Dictionary)
 
 const C_HUD := Color(0.50, 0.91, 1.0)
 const C_DIM := Color(0.50, 0.91, 1.0, 0.45)
@@ -53,6 +55,8 @@ var _info: Panel
 var _info_box: VBoxContainer
 var _choose_btn: Button
 var _back_btn: Button
+var _continue_btn: Button
+var _saved_run: Dictionary = {}
 var _hint: Label
 var _loading: Control
 var _loading_label: Label
@@ -189,6 +193,10 @@ func _build() -> void:
 	_style_button(_choose_btn, Color(1.0, 0.62, 0.24))
 	_back_btn = _button(_root, "VOLVER", 20, Vector2(170, 52))
 	_back_btn.pressed.connect(func() -> void: close())
+	_continue_btn = _button(_root, "CONTINUAR", 22, Vector2(420, 56))
+	_continue_btn.visible = false
+	_continue_btn.pressed.connect(continue_run)
+	_style_button(_continue_btn, C_OK)
 	_hint = _label(_root, "", 17, C_DIM)
 	# Pantalla de carga
 	_loading = ColorRect.new()
@@ -284,6 +292,7 @@ func layout_for(s: Vector2) -> Dictionary:
 	rects["hint"] = Rect2(m, s.y - 60.0, vx + vw - m, 30.0)
 	_place(_title, rects.title)
 	_place(_back_btn, rects.back)
+	_place(_continue_btn, Rect2(s.x - m - 420.0, 28.0, 420.0, 56.0))
 	_place(_list_box, rects.list)
 	_place(_info, rects.info)
 	_place(_view_frame, rects.view)
@@ -670,8 +679,28 @@ func confirm() -> void:
 	_loading_t = 0.0
 	_loading_applied = false
 	_loading.visible = true
+	_continue_btn.visible = false
 	_loading_label.text = "CARGANDO · %s" % _pending.display_name.to_upper()
 	_loading_bar.value = 0.0
+
+## Muestra "CONTINUAR · OLEADA N" (solo en el primer hangar, sin botón VOLVER).
+func offer_run(run: Dictionary) -> void:
+	_saved_run = run
+	_continue_btn.visible = _open and not can_cancel and not run.is_empty()
+	if _continue_btn.visible:
+		_continue_btn.text = "CONTINUAR · OLEADA %d" % (int(run.wave) + 1)
+		var c: ChassisData = RunSave.chassis_of(run)
+		if c != null and chassis_list.has(c):
+			_select(chassis_list.find(c))
+
+func continue_run() -> void:
+	if _saved_run.is_empty() or not _open or is_loading():
+		return
+	var c: ChassisData = RunSave.chassis_of(_saved_run)
+	if c != null and chassis_list.has(c):
+		_select(chassis_list.find(c))
+	continue_chosen.emit(_saved_run)
+	confirm()
 
 func _process(delta: float) -> void:
 	if not _open:
@@ -694,7 +723,12 @@ func _process(delta: float) -> void:
 		var rotor := _model.find_child("HeliRotor", true, false) as Node3D if is_instance_valid(_model) else null
 		if rotor != null and rotor.visible:
 			rotor.rotate_y(dt * 18.0)
-	_poll_keys()
+
+## Teclas y mando en el tick de física: con un cuadro lento (cargar un modelo) una
+## pulsación corta empezaba y terminaba entre dos _process y se perdía.
+func _physics_process(_delta: float) -> void:
+	if _open and not is_loading():
+		_poll_keys()
 
 func _poll_keys() -> void:
 	if Input.is_action_just_pressed(&"ui_down"):
