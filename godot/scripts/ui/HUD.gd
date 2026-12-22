@@ -114,6 +114,8 @@ var _chassis_list: Array[ChassisData] = []
 var _first_hangar_done: bool = false
 ## Etapa 4.6: hangar estilo GB4 (modelo 3D, ficha y carga).
 var hangar_screen: HangarScreen
+var _resume_run: Dictionary = {}
+var _cards_token: int = 0
 var _touch_layout_on: bool = false
 
 func _ready() -> void:
@@ -134,6 +136,7 @@ func _ready() -> void:
 	add_child(hangar_screen)
 	hangar_screen.chassis_chosen.connect(_on_hangar_chosen)
 	hangar_screen.closed.connect(_on_hangar_closed)
+	hangar_screen.continue_chosen.connect(func(r: Dictionary) -> void: _resume_run = r)
 	Input.joy_connection_changed.connect(_on_joy_connection)
 	_bind.call_deferred()
 
@@ -519,8 +522,14 @@ func _bind() -> void:
 				hangar_screen.close(true))
 		director.wave_cleared.connect(func(w: int) -> void: _show_banner("OLEADA %d SUPERADA" % w, C_OK))
 		director.upgrade_offered.connect(_on_upgrade_offered)
+		if _saves_run():
+			director.wave_cleared.connect(func(_w: int) -> void: save_run())
+			director.wave_started.connect(func(_w: int) -> void: save_run(true))
+			director.prewarm()
 		if not director.is_running():
 			open_hangar_screen()
+			if _saves_run():
+				hangar_screen.offer_run(RunSave.read())
 	_on_health_changed(mecha.health, mecha.max_health)
 	_refresh_mode()
 
@@ -798,12 +807,19 @@ func _on_upgrade_offered(idx: int, choices: Array) -> void:
 	_picker_title.text = "MEJORA DEL MECHA"
 	_clear_cards()
 	var up := mecha.get_node_or_null("Upgrades") as UpgradeManager
+	_cards_token += 1
+	var token: int = _cards_token
+	_show_picker()
 	for i: int in choices.size():
+		# Una carta por cuadro: las tres juntas costaban 12-18 ms justo al caer el último zombi.
+		if i > 0:
+			await get_tree().process_frame
+			if token != _cards_token or _picker_mode != "upgrade":
+				return   # ya eligió o empezó la oleada
 		var u: UpgradeData = choices[i]
 		var lvl: int = up.level_of(u.id) if up != null else 0
 		_card(i, u.display_name, [CATEGORY_NAMES[u.category], "", u.description, "", "Nivel %d → %d de %d" % [lvl, lvl + 1, u.max_level]],
 			CATEGORY_COLORS[u.category])
-	_show_picker()
 
 func _card(i: int, title: String, lines: Array[String], accent: Color) -> Button:
 	var b := Button.new()
@@ -870,6 +886,21 @@ func open_hangar_screen() -> void:
 	var between_waves: bool = director != null and director.is_running()
 	hangar_screen.open(_chassis_list, mecha.chassis, between_waves, _first_hangar_done)
 
+## Solo la partida local de verdad se guarda (ni pruebas, ni bancos, ni en línea).
+func _saves_run() -> bool:
+	var cs: Node = get_tree().current_scene
+	return cs != null and cs.scene_file_path == "res://scenes/Main.tscn" and not NetSession.is_online() and player_index == 0
+
+## Al superar la oleada y otra vez al empezar la siguiente (ya con la mejora elegida).
+func save_run(starting: bool = false) -> void:
+	if not _saves_run() or mecha == null or director == null:
+		return
+	var run: Dictionary = RunSave.capture(director, mecha)
+	if starting:
+		run.wave = director.wave - 1
+	if int(run.wave) >= 1:
+		RunSave.save(run)
+
 func is_hangar_screen_open() -> bool:
 	return hangar_screen != null and hangar_screen.is_open()
 
@@ -881,7 +912,11 @@ func _on_hangar_chosen(c: ChassisData) -> void:
 	_first_hangar_done = true
 
 func _on_hangar_closed() -> void:
-	if director != null and not director.is_running() and _first_hangar_done:
+	if director != null and not director.is_running() and _first_hangar_done and not _resume_run.is_empty():
+		RunSave.restore(_resume_run, director, mecha)
+		_show_banner("PARTIDA RECUPERADA · OLEADA %d" % (director.wave + 1), C_OK)
+		_resume_run = {}
+	elif director != null and not director.is_running() and _first_hangar_done:
 		director.start()
 		_show_banner("PREPARADO · LA HORDA SE ACERCA", C_WARN)
 	elif _first_hangar_done and mecha.chassis != null:

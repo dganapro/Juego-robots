@@ -306,6 +306,8 @@ func _build_settings(area: Control) -> Control:
 	_check(disp, "V-Sync (sin tearing; desactivar puede subir FPS y calor)", Settings.vsync, func(v: bool) -> void:
 		Settings.vsync = v
 		Settings.apply())
+	_check(disp, "Mantener 60 FPS (baja resolución y efectos si hace falta)", Settings.adaptive, func(v: bool) -> void:
+		Settings.set_adaptive(v))
 	render_scale_slider = _slider(disp, "Escala de resolución 3D", Settings.render_scale, 0.5, 1.0, 0.05, func(v: float) -> void:
 		Settings.render_scale = v
 		Settings.apply(), true)

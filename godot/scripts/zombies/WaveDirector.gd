@@ -87,6 +87,14 @@ func start() -> void:
 	phase = Phase.INTERMISSION
 	_phase_t = intermission_time - first_delay
 
+## Continúa una partida guardada (RunSave): la oleada `cleared` ya estaba superada.
+func resume(cleared: int, p_score: int, p_kills: int) -> void:
+	start()
+	wave = maxi(cleared, 0)
+	score = p_score
+	kills = p_kills
+	alive_changed.emit(0, 0)
+
 ## Menú de pausa → "Reiniciar oleada": retira la horda viva y vuelve a empezar
 ## la oleada actual tras una cuenta atrás corta (las mejoras se conservan).
 func restart_wave() -> void:
@@ -260,15 +268,27 @@ func _pick_type() -> StringName:
 			return StringName(k)
 	return &"runner"
 
+## Construye los zombis por adelantado (HordeWarmup). Lo pide el HUD al abrir el hangar.
+func prewarm() -> void:
+	if net_proxy != null or get_node_or_null("HordeWarmup") != null:
+		return
+	var w := HordeWarmup.new()
+	w.name = "HordeWarmup"
+	w.director = self
+	add_child(w)
+
 func _take_from_pool(id: StringName) -> Zombie:
 	var pool: Array = _pools[id]
 	for z: Zombie in pool:
 		if z.is_free():
 			return z
+	return add_to_pool(id)
+
+func add_to_pool(id: StringName) -> Zombie:
 	var nz: Zombie = Zombie.create(_types[id])
 	nz.died.connect(_on_zombie_died)
 	add_child(nz)
-	pool.append(nz)
+	(_pools[id] as Array).append(nz)
 	return nz
 
 func _on_zombie_died(z: Zombie) -> void:

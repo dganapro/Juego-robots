@@ -222,8 +222,19 @@ func _physics_process(delta: float) -> void:
 				FX.dust(global_position, 0.6 * _mass)
 				_set_state(Z.STAGGER)  # aterriza derribado
 	move_and_slide()
-	_animate(delta)
+	# Lejos, la pose se actualiza cada 2 o 4 ticks (a esa distancia no se nota).
+	var every: int = _anim_interval()
+	if _tick % every == 0:
+		_animate(delta * every)
 	_update_halo(delta)
+
+const ANIM_HALF_DIST: float = 60.0
+const ANIM_QUARTER_DIST: float = 110.0
+func _anim_interval() -> int:
+	if state == Z.AIRBORNE or not is_instance_valid(_target):
+		return 1
+	var d2: float = global_position.distance_squared_to(_target.global_position)
+	return 1 if d2 < ANIM_HALF_DIST * ANIM_HALF_DIST else (2 if d2 < ANIM_QUARTER_DIST * ANIM_QUARTER_DIST else 4)
 
 func _chase(delta: float) -> void:
 	if not _target_valid():
@@ -361,6 +372,10 @@ func take_damage(amount: float, hit_position: Vector3, knockback: Vector3 = Vect
 		_break += (amount * 0.35) if break_damage < 0.0 else break_damage
 		if _break >= data.break_gauge:
 			_on_break(hit_position)
+			# La explosión de ruptura puede romper a otro cuya explosión nos remate:
+			# sin esto moría dos veces (baja, puntos y botín dobles).
+			if not active:
+				return
 	if killed:
 		_die(hit_position)
 		return
