@@ -214,6 +214,8 @@ func _on_impact(_pos: Vector3, damage: float, _heavy: bool, target_is_player: bo
 		damage_dealt += damage
 
 func _on_kill(z: Zombie) -> void:
+	if z != null and z.killed_by_ally:
+		return
 	var id: String = String(z.data.id) if z != null and z.data != null else "?"
 	_inc(kills_by_type, id)
 	if not _wave_open.is_empty():

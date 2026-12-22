@@ -24,6 +24,7 @@ const MAX_LIGHTS: int = 4
 const MAX_STAINS: int = 24
 const MAX_RINGS: int = 8
 const MAX_BEAMS: int = 6
+const MAX_FLASHES: int = 10
 
 static var _mats: Dictionary = {}
 static var _quads: Dictionary = {}
@@ -42,6 +43,9 @@ static var _torus: TorusMesh
 static var _beams: Array[MeshInstance3D] = []
 static var _beam_i: int = 0
 static var _beam_mesh: BoxMesh
+static var _flashes: Array[MeshInstance3D] = []
+static var _flash_i: int = 0
+static var _flash_quad: QuadMesh
 
 static func _root() -> Node:
 	var tree := Engine.get_main_loop() as SceneTree
@@ -70,6 +74,22 @@ static func set_low_quality(low: bool) -> void:
 	lights_enabled = not low
 	particle_scale = 0.6 if low else 1.0
 
+## E2: punto redondo de borde suave para todas las partículas (antes eran cuadrados).
+static var _dot: GradientTexture2D
+static func _soft_dot() -> GradientTexture2D:
+	if _dot == null:
+		var g := Gradient.new()
+		g.offsets = PackedFloat32Array([0.0, 0.35, 1.0])
+		g.colors = PackedColorArray([Color(1, 1, 1, 1), Color(1, 1, 1, 0.85), Color(1, 1, 1, 0)])
+		_dot = GradientTexture2D.new()
+		_dot.gradient = g
+		_dot.width = 32
+		_dot.height = 32
+		_dot.fill = GradientTexture2D.FILL_RADIAL
+		_dot.fill_from = Vector2(0.5, 0.5)
+		_dot.fill_to = Vector2(1.0, 0.5)
+	return _dot
+
 static func _glow(color: Color, energy: float = 4.0) -> StandardMaterial3D:
 	var key: String = "%s_%.1f" % [color.to_html(), energy]
 	if _mats.has(key):
@@ -77,7 +97,8 @@ static func _glow(color: Color, energy: float = 4.0) -> StandardMaterial3D:
 	var m := StandardMaterial3D.new()
 	m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 	m.albedo_color = color
-	m.emission_enabled = true
+	m.albedo_texture = _soft_dot()
+	m.emission_enabled = energy > 0.0
 	m.emission = color
 	m.emission_energy_multiplier = energy
 	m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
@@ -190,6 +211,53 @@ static func _fresh_tween(n: Node) -> Tween:
 	n.set_meta(&"fx_tw", tw)
 	return tw
 
+## E2: destello de impacto (núcleo + estrella + anillo) mirando a la cámara. Pool de 10,
+## sin luces ni texturas: se nota igual en celular, donde no hay luces de destello.
+static func hit_flash(pos: Vector3, size: float, color: Color, duration: float = 0.2) -> void:
+	var root: Node = _root()
+	if not _flashes.is_empty() and not is_instance_valid(_flashes[0]):
+		_flashes.clear()
+		_flash_i = 0
+	if _flash_quad == null:
+		_flash_quad = QuadMesh.new()
+	var mi: MeshInstance3D
+	if _flashes.size() < MAX_FLASHES:
+		mi = MeshInstance3D.new()
+		mi.mesh = _flash_quad
+		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		mi.physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF
+		var mat := ShaderMaterial.new()
+		mat.shader = load("res://art/fx_flash.gdshader")
+		mi.material_override = mat
+		root.add_child(mi)
+		_flashes.append(mi)
+	else:
+		_flash_i = (_flash_i + 1) % _flashes.size()
+		mi = _flashes[_flash_i]
+	var m := mi.material_override as ShaderMaterial
+	m.set_shader_parameter(&"tint", color)
+	m.set_shader_parameter(&"spin", randf() * TAU)
+	m.set_shader_parameter(&"t", 0.0)
+	mi.global_position = pos
+	mi.scale = Vector3.ONE * size
+	mi.visible = true
+	var tw := _fresh_tween(mi)
+	tw.tween_property(m, "shader_parameter/t", 1.0, duration)
+	tw.tween_callback(func() -> void: mi.visible = false)
+
+## Humo oscuro que sube y se abre (explosiones y muertes grandes).
+static func smoke(pos: Vector3, radius: float) -> void:
+	var p := _particles(pos, 12, 1.5, Color(0.13, 0.12, 0.12, 0.34), snappedf(radius * 0.6, 0.5), 0.0)
+	p.direction = Vector3.UP
+	p.spread = 60.0
+	p.initial_velocity_min = radius * 0.5
+	p.initial_velocity_max = radius * 1.3
+	p.gravity = Vector3(0.0, 3.0, 0.0)
+	p.damping_min = 2.0
+	p.damping_max = 4.0
+	p.emission_shape = CPUParticles3D.EMISSION_SHAPE_SPHERE
+	p.emission_sphere_radius = radius * 0.7
+
 ## Destello en la boca del arma.
 static func muzzle_flash(pos: Vector3, dir: Vector3, color: Color, heavy: bool) -> void:
 	var p := _particles(pos, 10 if heavy else 4, 0.09 if not heavy else 0.16, color, 0.9 if heavy else 0.5)
@@ -210,6 +278,7 @@ static func impact(pos: Vector3, normal: Vector3, color: Color, heavy: bool) -> 
 	p.initial_velocity_max = 34.0 if heavy else 20.0
 	p.gravity = Vector3(0.0, -30.0, 0.0)
 	if heavy:
+		hit_flash(pos + normal * 0.5, 7.0, color)
 		_flash_light(pos + normal * 0.5, color, 5.0, 12.0, 0.12)
 		var ring := _particles(pos, 14, 0.35, Color(1.0, 0.85, 0.6), 1.6)
 		ring.direction = normal
@@ -264,6 +333,8 @@ static func explosion(pos: Vector3, radius: float) -> void:
 	debris.initial_velocity_min = 15.0
 	debris.initial_velocity_max = 40.0
 	debris.gravity = Vector3(0.0, -40.0, 0.0)
+	hit_flash(pos, radius * 3.6, Color(1.0, 0.62, 0.28), 0.32)
+	smoke(pos, radius)
 	_flash_light(pos, Color(1.0, 0.6, 0.3), 14.0, radius * 6.0, 0.5)
 	GameFeelManager.add_trauma(0.55, pos, true)
 
@@ -289,6 +360,7 @@ static func slash_impact(pos: Vector3, dir: Vector3, color: Color, heavy: bool) 
 	p.initial_velocity_min = 14.0
 	p.initial_velocity_max = 42.0 if heavy else 28.0
 	p.gravity = Vector3(0.0, -25.0, 0.0)
+	hit_flash(pos, 8.0 if heavy else 4.5, color, 0.18 if heavy else 0.12)
 	if heavy:
 		_flash_light(pos, color, 7.0, 14.0, 0.1)
 
@@ -327,6 +399,7 @@ static func break_burst(pos: Vector3, color: Color) -> void:
 	glow.initial_velocity_min = 3.0
 	glow.initial_velocity_max = 8.0
 	glow.gravity = Vector3.ZERO
+	hit_flash(pos, 11.0, color, 0.24)
 	_flash_light(pos, color, 6.0, 16.0, 0.25)
 
 ## Mancha en el suelo que se desvanece (pool de 24; la más vieja se reutiliza).

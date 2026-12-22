@@ -16,6 +16,8 @@ enum Role { RUNNER, BRUTE, SPITTER }
 @export var turn_speed: float = 6.0
 @export var threat_cost: int = 1          # presupuesto que consume en una oleada
 @export var score: int = 10
+## Jefe con partes rompibles (BossZombie). Aparece cada WaveDirector.BOSS_EVERY oleadas.
+@export var boss: bool = false
 
 @export_group("Ataque")
 @export var attack_range: float = 4.5

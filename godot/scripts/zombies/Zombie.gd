@@ -64,6 +64,8 @@ static var _net_next_id: int = 0
 var net_puppet: bool = false
 var net_target: Dictionary = {}
 var _net_hp: float = 1.0
+## La baja fue de un aliado: no cuenta en las métricas del jugador (MatchStats).
+var killed_by_ally: bool = false
 static var _halo_mesh: TorusMesh
 static var _halo_mats: Dictionary = {}
 
@@ -72,7 +74,7 @@ static var _mat_cache: Dictionary = {}
 static var _streams: Dictionary = {}
 
 static func create(p_data: ZombieData) -> Zombie:
-	var z := Zombie.new()
+	var z: Zombie = BossZombie.new() if p_data.boss else Zombie.new()
 	z.data = p_data
 	z.name = "Zombie_%s" % p_data.id
 	return z
@@ -197,7 +199,7 @@ func _physics_process(delta: float) -> void:
 		Z.WINDUP:
 			_brake(delta, 30.0)
 			_face(_target_pos(), delta, 2.0)
-			if _state_t >= data.attack_windup:
+			if _state_t >= _windup_time():
 				_strike()
 		Z.LEAP:
 			if is_on_floor() and _state_t > 0.15:
@@ -279,6 +281,18 @@ func _chase(delta: float) -> void:
 		velocity.y = data.climb_speed
 	_face(global_position + (h if h.length() > 1.0 else dir), delta, 1.0)
 
+func _windup_time() -> float:
+	return data.attack_windup
+
+## Mechas que los zombis pueden perseguir y golpear: jugadores y aliados.
+static func victims(tree: SceneTree) -> Array[Node3D]:
+	var out: Array[Node3D] = []
+	for g: StringName in [&"player", &"allies"]:
+		for n: Node in tree.get_nodes_in_group(g):
+			if not "alive" in n or n.get("alive"):
+				out.append(n as Node3D)
+	return out
+
 func _leap(dir: Vector3, dist: float) -> void:
 	_set_state(Z.LEAP)
 	_leap_cd = 3.0
@@ -298,8 +312,7 @@ func _strike() -> void:
 		FX.shockwave(global_position + Vector3.UP * 0.5, data.attack_range, Color(1.0, 0.5, 0.25))
 		FX.dust(global_position + -global_basis.z * 4.0, 1.6)
 		GameFeelManager.add_trauma(0.5, global_position, true)
-		for p: Node in get_tree().get_nodes_in_group(&"player"):
-			var pl := p as Node3D
+		for pl: Node3D in Zombie.victims(get_tree()):
 			if pl.global_position.distance_to(global_position) <= data.attack_range + 2.0:
 				_hit_player(pl, true)
 	elif _target_valid() and _flat_dist() <= data.attack_range * 1.3 and absf(_target_pos().y - global_position.y) < data.height + 6.0:
@@ -343,6 +356,8 @@ func take_damage(amount: float, hit_position: Vector3, knockback: Vector3 = Vect
 		return
 	if not active or state == Z.DEAD or amount <= 0.0:
 		return
+	if GameFeelManager.ally_ctx:
+		amount *= GameFeelManager.ALLY_DAMAGE
 	var melee: bool = poise_multiplier >= 1.5
 	if plates > 0.0 and state != Z.STAGGER and state != Z.AIRBORNE and _from_front(source_position):
 		# Las placas absorben: la espada y los golpes pesados las rompen rápido.
@@ -460,6 +475,7 @@ func _die(hit_position: Vector3) -> void:
 	# Deja de ser enemigo YA (sin colisión ni grupo), pero colapsa 0,6 s antes de volver al pool.
 	active = false
 	dying = true
+	killed_by_ally = GameFeelManager.ally_ctx
 	remove_from_group(&"enemies")
 	_shape.set_deferred("disabled", true)
 	_set_overlay(false)
@@ -593,10 +609,7 @@ func _flat_dist() -> float:
 func _nearest_player() -> Node3D:
 	var best: Node3D = null
 	var best_d: float = INF
-	for p: Node in get_tree().get_nodes_in_group(&"player"):
-		var pl := p as Node3D
-		if "alive" in pl and not pl.get("alive"):
-			continue
+	for pl: Node3D in Zombie.victims(get_tree()):
 		var d: float = pl.global_position.distance_squared_to(global_position)
 		if d < best_d:
 			best_d = d

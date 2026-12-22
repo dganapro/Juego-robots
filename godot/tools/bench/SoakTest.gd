@@ -48,6 +48,10 @@ func _ready() -> void:
 		_dir.prewarm()
 		while _dir.get_node_or_null("HordeWarmup") != null:
 			await get_tree().process_frame
+	var squad := SquadController.new()
+	squad.leader = _gv3
+	_main.add_child(squad)
+	await squad.set_count(Settings.squad_size)
 	_dir.first_delay = 0.1
 	if not _dir.is_running():
 		_dir.start()

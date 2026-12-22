@@ -144,8 +144,8 @@ static func _environment(root: Node3D) -> void:
 	# Luz rasante industrial (~30° de elevación; 24° costaba +78 llamadas de sombra): sombras largas que dibujan el volumen
 	# de mechas, vigas y pasarelas; cálida contra un relleno de cielo frío.
 	sun.rotation_degrees = Vector3(-30.0, -38.0, 0.0)
-	sun.light_color = Color(1.0, 0.84, 0.66)
-	sun.light_energy = 2.1
+	sun.light_color = Color(1.0, 0.78, 0.55)
+	sun.light_energy = 2.6
 	sun.light_angular_distance = 0.8
 	sun.shadow_enabled = true
 	sun.shadow_blur = 1.2
@@ -157,12 +157,12 @@ static func _environment(root: Node3D) -> void:
 	root.add_child(sun)
 
 	var sky_mat := ProceduralSkyMaterial.new()
-	sky_mat.sky_top_color = Color(0.13, 0.2, 0.32)      # relleno frío desde arriba
-	sky_mat.sky_horizon_color = Color(0.66, 0.58, 0.5)  # horizonte de polvo cálido
-	sky_mat.ground_horizon_color = Color(0.36, 0.34, 0.32)
+	sky_mat.sky_top_color = Color(0.06, 0.13, 0.27)      # relleno frío desde arriba
+	sky_mat.sky_horizon_color = Color(0.8, 0.53, 0.38)  # horizonte de polvo cálido
+	sky_mat.ground_horizon_color = Color(0.3, 0.28, 0.3)
 	sky_mat.ground_bottom_color = Color(0.09, 0.09, 0.09)
-	sky_mat.sun_angle_max = 18.0
-	sky_mat.sky_curve = 0.12
+	sky_mat.sun_angle_max = 26.0
+	sky_mat.sky_curve = 0.16
 	var sky := Sky.new()
 	sky.sky_material = sky_mat
 	sky.radiance_size = Sky.RADIANCE_SIZE_128
@@ -171,7 +171,9 @@ static func _environment(root: Node3D) -> void:
 	env.background_mode = Environment.BG_SKY
 	env.sky = sky
 	env.ambient_light_source = Environment.AMBIENT_SOURCE_SKY
-	env.ambient_light_energy = 0.55  # menos ambiente = más contraste de volumen
+	env.ambient_light_color = Color(0.4, 0.52, 0.78)   # sombras frías contra el sol cálido
+	env.ambient_light_sky_contribution = 0.35
+	env.ambient_light_energy = 0.95  # sombras legibles: el jugador aparece a la sombra del muro
 	env.reflected_light_source = Environment.REFLECTION_SOURCE_SKY
 	env.tonemap_mode = Environment.TONE_MAPPER_ACES
 	env.tonemap_exposure = 1.08
@@ -192,10 +194,11 @@ static func _environment(root: Node3D) -> void:
 	# escala al fondo (silos, torres, horizonte) sin lavar de beige el primer plano.
 	env.fog_enabled = true
 	env.fog_mode = Environment.FOG_MODE_EXPONENTIAL
-	env.fog_light_color = Color(0.5, 0.51, 0.53)
+	env.fog_light_color = Color(0.38, 0.4, 0.48)
 	env.fog_light_energy = 1.0
 	env.fog_density = 0.0034
 	env.fog_aerial_perspective = 0.6
+	env.fog_sun_scatter = 0.18
 	env.fog_sky_affect = 0.5
 	# Niebla de altura baja: polvo a ras de suelo (Settings la apaga en Bajo).
 	env.fog_height = 3.0

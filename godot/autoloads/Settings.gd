@@ -95,6 +95,8 @@ var render_scale: float = 1.0
 var max_fps: int = 0
 ## Mantener 60 FPS: PerfGovernor baja resolución y efectos cuando hace falta.
 var adaptive: bool = true
+## Aliados con IA (0..2). En celular empieza en 1: cada mecha son ~30 llamadas de dibujo.
+var squad_size: int = 2
 var governor: PerfGovernor = PerfGovernor.new()
 var _last_frame_us: int = 0
 # --- Gráficos ---
@@ -135,6 +137,7 @@ func _ready() -> void:
 		# Con cuadros lentos, repetir hasta 8 ticks de física por cuadro empeora la caída.
 		Engine.max_physics_steps_per_frame = 4
 		if DisplayServer.is_touchscreen_available():
+			squad_size = 1
 			max_fps = 60   # pantallas de 90/120 Hz: el doble de calor sin ganar nada aquí
 	governor.reset(_first_step())
 	load_settings()
@@ -179,6 +182,7 @@ func save_settings() -> Error:
 	cf.set_value("display", "render_scale", render_scale)
 	cf.set_value("display", "max_fps", max_fps)
 	cf.set_value("display", "adaptive", adaptive)
+	cf.set_value("game", "squad_size", squad_size)
 	cf.set_value("graphics", "quality", int(quality))
 	cf.set_value("graphics", "profiles", PROFILES.size())  # 4 = con Ultra (informativo)
 	cf.set_value("graphics", "quality_auto", quality_auto)
@@ -210,6 +214,7 @@ func load_settings() -> bool:
 	vsync = cf.get_value("display", "vsync", vsync)
 	render_scale = clampf(float(cf.get_value("display", "render_scale", render_scale)), 0.5, 1.0)
 	max_fps = int(cf.get_value("display", "max_fps", max_fps))
+	squad_size = clampi(int(cf.get_value("game", "squad_size", squad_size)), 0, SquadController.MAX_ALLIES)
 	adaptive = bool(cf.get_value("display", "adaptive", adaptive))
 	quality = clampi(int(cf.get_value("graphics", "quality", int(quality))), 0, PROFILES.size() - 1) as Quality
 	# Archivos anteriores sin la clave: si ya tenían una calidad guardada, respetarla.

@@ -42,7 +42,7 @@ func _initialize() -> void:
 	var cam := Camera3D.new()
 	root.add_child(cam)
 	cam.look_at_from_position(Vector3(0, 8, -40), Vector3(0, 4.5, 0))
-	cam.fov = 58
+	cam.fov = 58 if form == "vehicle" else 22
 	for f in 12:
 		await process_frame
 	get_root().get_texture().get_image().save_png(out)

@@ -7,7 +7,7 @@ extends Node
 ## shaders se compilen aquí y no en plena pelea.
 
 ## Cuántos dejar listos por tipo (las oleadas altas llegan a 36 vivos).
-const COUNT: Dictionary = {&"runner": 20, &"spitter": 7, &"brute": 5}
+const COUNT: Dictionary = {&"runner": 20, &"spitter": 7, &"brute": 5, &"boss": 1}
 const SHOW_FRAMES: int = 3
 
 var director: WaveDirector
@@ -87,3 +87,5 @@ func _warm_fx() -> void:
 	FX.shockwave(p, 2.0, Color(1.0, 0.5, 0.25))
 	FX.beam(p, p + Vector3.UP, Color(0.5, 0.9, 1.0), 0.2)
 	FX.ground_stain(p, 1.0)
+	FX.hit_flash(p, 2.0, Color(1.0, 0.8, 0.4))
+	FX.smoke(p, 2.0)
