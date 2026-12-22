@@ -259,6 +259,13 @@ func _build_main(area: Control) -> Control:
 	_hangar_btn = _button(col, "Hangar", open_hangar)
 	_quit_btn = _button(col, "Salir del juego", quit_game)
 	_quit_btn.visible = not OS.has_feature("web")
+	var squad_btn: Button = _button(col, "", func() -> void: pass)
+	var squad_text := func() -> void: squad_btn.text = "Escuadra aliada: %d" % Settings.squad_size
+	squad_text.call()
+	squad_btn.pressed.connect(func() -> void:
+		Settings.squad_size = (Settings.squad_size + 1) % (SquadController.MAX_ALLIES + 1)
+		squad_text.call()
+		Settings.apply())
 	_summary = _label(page, "", 18, Color(0.88, 0.95, 1.0))
 	_summary.custom_minimum_size = Vector2(500, 0)
 	_summary.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART

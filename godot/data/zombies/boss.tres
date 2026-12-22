@@ -1,0 +1,32 @@
+[gd_resource type="Resource" script_class="ZombieData" format=3]
+
+[ext_resource type="Script" path="res://scripts/data/ZombieData.gd" id="1_k5baw"]
+
+[resource]
+script = ExtResource("1_k5baw")
+id = &"boss"
+display_name = "Coloso"
+role = 1
+height = 17.0
+max_health = 5200.0
+poise = 99999.0
+move_speed = 9.0
+acceleration = 12.0
+turn_speed = 2.2
+threat_cost = 999
+score = 1500
+boss = true
+attack_range = 21.0
+attack_damage = 170.0
+attack_windup = 1.1
+attack_cooldown = 2.6
+attack_knockback = 30.0
+projectile_damage = 55.0
+break_gauge = 1500.0
+break_stun = 4.0
+break_damage_taken = 2.0
+part_drop_chance = 1.0
+core_drop_chance = 1.0
+color_skin = Color(0.2, 0.17, 0.2, 1)
+color_flesh = Color(0.5, 0.12, 0.12, 1)
+color_glow = Color(1, 0.3, 0.12, 1)

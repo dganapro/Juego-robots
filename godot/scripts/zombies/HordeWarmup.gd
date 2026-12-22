@@ -7,7 +7,7 @@ extends Node
 ## shaders se compilen aquí y no en plena pelea.
 
 ## Cuántos dejar listos por tipo (las oleadas altas llegan a 36 vivos).
-const COUNT: Dictionary = {&"runner": 20, &"spitter": 7, &"brute": 5}
+const COUNT: Dictionary = {&"runner": 20, &"spitter": 7, &"brute": 5, &"boss": 1}
 const SHOW_FRAMES: int = 3
 
 var director: WaveDirector

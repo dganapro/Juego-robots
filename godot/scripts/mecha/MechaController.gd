@@ -287,6 +287,8 @@ var burst: float = 0.0
 ## Red (N1), cliente: títere. El anfitrión simula este mecha; aquí solo se mueve hacia
 ## lo recibido (net_target, de NetCodec) y se anima, sin estados, armas ni daño.
 var net_puppet: bool = false
+## Aliado con IA (SquadController): no avisa al HUD ni a la cámara del jugador al recibir daño.
+var is_ai: bool = false
 var net_target: Dictionary = {}
 var _net_age: float = 0.0
 var _net_tf_to: int = -1
@@ -940,7 +942,8 @@ func take_damage(amount: float, hit_position: Vector3, knockback: Vector3 = Vect
 	health_changed.emit(health, max_health)
 	damaged.emit(amount, source_position)
 	play_sfx(&"SFX_ImpactMetal", 0.1)
-	GameFeelManager.report_hit(hit_position, amount, heavy, true, source_position, health <= 0.0)
+	if not is_ai:
+		GameFeelManager.report_hit(hit_position, amount, heavy, true, source_position, health <= 0.0)
 	if health <= 0.0:
 		_die()
 		return

@@ -41,6 +41,11 @@ const HITSTOP_WINDOW_MS: int = 1000
 @export var heavy_trauma_multiplier: float = 1.8
 @export_range(0.0, 1.0) var max_trauma_per_hit: float = 0.65
 
+## Escuadra (E3): true mientras actúan los aliados o impacta un disparo suyo. Sus golpes
+## no congelan, no sacuden la cámara ni muestran números al jugador, y pegan menos.
+var ally_ctx: bool = false
+const ALLY_DAMAGE: float = 0.55
+
 var _hitstop_log: Array[Vector2i] = []  # (inicio ms, duración ms) de la última ventana
 var _hitstop_active: bool = false
 var _hitstop_until_ms: int = 0
@@ -57,6 +62,8 @@ func _process(_delta: float) -> void:
 
 ## Congela el juego 'duration' segundos reales. Hit-stops superpuestos se extienden.
 func hit_stop(duration: float) -> void:
+	if ally_ctx:
+		return
 	if NetSession.is_online():
 		return  # en línea el anfitrión no puede congelar el tiempo de todos
 	duration = budgeted_hitstop(duration)
@@ -120,6 +127,8 @@ func _end_hitstop() -> void:
 
 ## Punto de entrada único para cualquier golpe del juego.
 func report_hit(world_position: Vector3, damage: float, heavy: bool, target_is_player: bool, source_position: Vector3 = Vector3.ZERO, killed: bool = false) -> void:
+	if ally_ctx and not target_is_player:
+		return
 	impact_registered.emit(world_position, damage, heavy, target_is_player)
 	var per: float = trauma_per_damage_taken if target_is_player else trauma_per_damage_dealt
 	var trauma: float = damage * per * (heavy_trauma_multiplier if heavy else 1.0)
@@ -138,10 +147,14 @@ func report_hit(world_position: Vector3, damage: float, heavy: bool, target_is_p
 
 ## Sacudida sin daño (pisadas, aterrizajes, explosiones lejanas).
 func add_trauma(amount: float, origin: Vector3 = Vector3.ZERO, use_falloff: bool = false) -> void:
+	if ally_ctx:
+		return
 	trauma_requested.emit(amount, origin, use_falloff)
 
 ## Ruptura de un enemigo: pequeño hit-stop extra y aviso al HUD.
 func report_break(world_position: Vector3, big: bool) -> void:
+	if ally_ctx:
+		return
 	var now: int = Time.get_ticks_msec()
 	break_chain = break_chain + 1 if now < _break_chain_until_ms else 1
 	_break_chain_until_ms = now + int(BREAK_CHAIN_WINDOW * 1000.0)

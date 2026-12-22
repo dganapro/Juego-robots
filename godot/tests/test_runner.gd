@@ -182,6 +182,8 @@ func _run() -> void:
 	# --- E1: estabilidad y 60 Hz ---
 	await _run_only("estabilidad")
 	await _run_only("graficos")
+	await _run_only("jefe")
+	await _run_only("escuadra")
 
 	_finish()
 
@@ -194,6 +196,13 @@ func _finish() -> void:
 
 func _run_only(group: String) -> void:
 	match group:
+		"jefe":
+			await _test_e3_boss_parts()
+			await _test_e3_boss_attacks()
+			await _test_e3_boss_wave()
+		"escuadra":
+			await _test_e3_squad_fights()
+			await _test_e3_squad_quiet()
 		"graficos":
 			_test_e2_silhouettes()
 			await _test_e2_flash_pool()
@@ -5534,3 +5543,210 @@ func _test_e2_flash_pool() -> void:
 	for f: MeshInstance3D in FX._flashes:
 		off = off and not f.visible
 	_check("Gráficos: los destellos de impacto reutilizan un pool fijo y se apagan solos", n == FX.MAX_FLASHES and shown and off, "%d nodos · visible %s · apagados %s" % [n, shown, off])
+
+# =====================================================================
+# E3: jefe con partes rompibles y escuadra aliada
+# =====================================================================
+func _spawn_boss_test(pos: Vector3) -> BossZombie:
+	var b := Zombie.create(load("res://data/zombies/boss.tres") as ZombieData) as BossZombie
+	main.add_child(b)
+	await _frames(2)
+	b.activate(pos)
+	await _frames(2)
+	return b
+
+func _test_e3_boss_parts() -> void:
+	await _reset_gv3()
+	var b: BossZombie = await _spawn_boss_test(gv3.global_position + Vector3(0.0, 0.0, -70.0))
+	b.set_physics_process(false)   # quieto: se mide el daño, no la pelea
+	var full: bool = b.parts_left() == 4
+	var r0: float = b.smash_radius()
+	var hp0: float = b.health
+	# Las armas llegan a cada parte: proyectil real contra la maza.
+	var mace: BossPart = b.parts[&"mace"]
+	await _frames(2)
+	var q := PhysicsRayQueryParameters3D.create(mace.global_position + Vector3(18.0, 6.0, 0.0), mace.global_position, CollisionLayers.PLAYER_PROJECTILE_MASK, [gv3.get_rid()])
+	var hit: Dictionary = b.get_world_3d().direct_space_state.intersect_ray(q)
+	var reachable: bool = not hit.is_empty() and hit.collider == mace
+	mace.take_damage(200.0, mace.global_position, Vector3.ZERO, true, gv3.global_position)
+	var bleeds: bool = mace.health < mace.max_health and b.health < hp0 and hp0 - b.health < 200.0
+	mace.take_damage(5000.0, mace.global_position, Vector3.ZERO, true, gv3.global_position)
+	var off: bool = not mace.is_targetable() and not mace.is_in_group(&"enemies") and not (b._pivots[&"Elbow_R"] as Node3D).visible
+	var weaker: bool = b.smash_radius() < r0 * 0.6 and b.parts_left() == 3
+	# Sin casco el cuerpo recibe más daño.
+	var h1: float = b.health
+	b.take_damage(100.0, b.get_aim_point(), Vector3.ZERO, false, gv3.global_position)
+	var d1: float = h1 - b.health
+	b.parts[&"helm"].take_damage(5000.0, b.global_position, Vector3.ZERO, false, gv3.global_position)
+	b._broken_t = 0.0
+	var h2: float = b.health
+	b.take_damage(100.0, b.get_aim_point(), Vector3.ZERO, false, gv3.global_position)
+	var d2: float = h2 - b.health
+	# Reutilizado del pool vuelve entero.
+	b.deactivate()
+	b.activate(gv3.global_position + Vector3(0.0, 0.0, -70.0))
+	var again: bool = b.parts_left() == 4 and (b._pivots[&"Elbow_R"] as Node3D).visible and mace.is_targetable()
+	b.queue_free()
+	await _frames(2)
+	_check("Jefe: cada parte se apunta y rompe por separado, desangra al cuerpo, quita su ataque y el pool la repone",
+		full and reachable and bleeds and off and weaker and d2 > d1 * 1.4 and again,
+		"4 partes %s · alcanzable %s · desangra %s · rota %s · golpe menor %s · cuerpo %.0f → %.0f · repuesta %s" % [full, reachable, bleeds, off, weaker, d1, d2, again])
+
+func _test_e3_boss_attacks() -> void:
+	await _reset_gv3()
+	gv3.max_health = 99999.0
+	gv3.health = 99999.0
+	var b: BossZombie = await _spawn_boss_test(gv3.global_position + Vector3(0.0, 0.0, -30.0))
+	b._target = gv3
+	var res: Dictionary = {}
+	# Pisotón: avisa, y luego daña dentro del radio.
+	b.global_position = gv3.global_position + Vector3(0.0, 0.0, -14.0)
+	b._begin(&"smash")
+	await _frames(20)
+	res.aviso = b._ring.visible and gv3.health >= 99999.0
+	await _seconds(1.2)
+	res.pisoton = gv3.health < 99999.0
+	# Lluvia de ácido: proyectiles enemigos.
+	Projectile.clear_all()
+	b._begin(&"barrage")
+	await _seconds(1.1)
+	res.acido = Projectile.live_count(true) >= 5
+	# Embestida: avanza rápido en línea.
+	b.global_position = gv3.global_position + Vector3(0.0, 0.0, -45.0)
+	var z0: float = b.global_position.z
+	b._begin(&"charge")
+	await _seconds(1.9)
+	res.embestida = b.global_position.z - z0 > 18.0
+	# Salto: cae donde estaba el jugador y no queda bajo el suelo.
+	b._stop_attack()
+	b._set_state(Zombie.Z.CHASE)
+	b.global_position = gv3.global_position + Vector3(0.0, 0.0, -60.0)
+	b._begin(&"leap")
+	await _seconds(2.4)
+	res.salto = Vector2(b.global_position.x - gv3.global_position.x, b.global_position.z - gv3.global_position.z).length() < 25.0 and b.global_position.y > -2.0
+	res.mascara = b.collision_mask == CollisionLayers.ENEMY_BODY_MASK
+	b.queue_free()
+	Projectile.clear_all()
+	await _frames(2)
+	_check("Jefe: pisotón con aviso, lluvia de ácido, embestida y salto que cae junto al jugador", not res.values().has(false), str(res))
+
+func _test_e3_boss_wave() -> void:
+	await _reset_gv3()
+	var d := main.get_node("WaveDirector") as WaveDirector
+	_drop_freed(d)
+	for z: Zombie in d._alive.duplicate():
+		z.deactivate()
+	d._alive.clear()
+	d.wave = 4
+	d._begin_wave()
+	var bosses: Array = d._alive.filter(func(z: Zombie) -> bool: return z is BossZombie)
+	var one: bool = bosses.size() == 1 and d.wave == 5
+	var bar := (main.get_node("HUD") as HUD).find_child("BossBar", true, false) as BossBar
+	await _frames(3)
+	await get_tree().process_frame
+	var shown: bool = bar.visible and bar.boss == bosses[0]
+	var b: BossZombie = bosses[0]
+	var n0: int = d._alive.size()
+	d._on_boss_roar(b)
+	var helped: bool = d._alive.size() == mini(n0 + 5, d.hard_alive_cap)
+	b.health = 1.0
+	b.take_damage(500.0, b.get_aim_point(), Vector3.ZERO, false, gv3.global_position)
+	var dead: bool = not b.active and not d._alive.has(b) and b.parts_left() == 0
+	await _seconds(1.4)
+	var hidden: bool = not bar.visible and b.is_free()
+	var none: bool = not d.is_boss_wave(4) and not d.is_boss_wave(6) and d.is_boss_wave(10)
+	for z: Zombie in d._alive.duplicate():
+		z.deactivate()
+	d._alive.clear()
+	d.wave = 0
+	d.phase = WaveDirector.Phase.IDLE
+	_check("Jefe: aparece uno en la oleada 5 (y cada 5), con barra propia, refuerzos al rugir, y al morir limpia todo",
+		one and shown and helped and dead and hidden and none,
+		"uno %s · barra %s · refuerzos %s · muere %s · limpia %s · solo múltiplos %s" % [one, shown, helped, dead, hidden, none])
+
+func _make_test_squad() -> SquadController:
+	var sq := SquadController.new()
+	sq.leader = gv3
+	main.add_child(sq)
+	await sq.set_count(2)
+	await _frames(5)
+	return sq
+
+func _test_e3_squad_fights() -> void:
+	await _reset_gv3()
+	gv3.apply_chassis(_chassis("sr5"))   # el jugador usa el SR-5: entra el siguiente de la lista
+	var sq: SquadController = await _make_test_squad()
+	var ids: Array = [sq.allies[0].chassis.id, sq.allies[1].chassis.id]
+	var unique: bool = ids == [&"kage_pyro", &"m9_valkyr"]
+	var groups_ok: bool = get_tree().get_nodes_in_group(&"player").size() == 1 and get_tree().get_nodes_in_group(&"allies").size() == 2
+	# Vienen al combate y matan sin que el jugador haga nada.
+	var foes: Array[Zombie] = []
+	for i: int in 4:
+		var z: Zombie = await _spawn_zombie("runner", gv3.global_position + Vector3(-18.0 + 12.0 * i, 0.0, -30.0))
+		foes.append(z)
+	var by_ally: Array = []
+	for z: Zombie in foes:
+		z.died.connect(func(w: Zombie) -> void: by_ally.append(w.killed_by_ally))
+	for i: int in 24:
+		await _seconds(0.5)
+		if by_ally.size() == 4:
+			break
+	var kills: bool = by_ally.size() == 4 and not by_ally.has(false)
+	# Muere y reaparece cerca del jugador.
+	var a: MechaController = sq.allies[0]
+	a.respawn_delay = 0.4
+	a.take_damage(99999.0, a.global_position)
+	var died: bool = not a.alive
+	await _seconds(1.0)
+	var back: bool = a.alive and a.global_position.distance_to(gv3.global_position) < 40.0
+	await sq.set_count(0)
+	await _frames(3)
+	var gone: bool = get_tree().get_nodes_in_group(&"allies").is_empty()
+	sq.queue_free()
+	for z: Zombie in foes:
+		z.queue_free()
+	gv3.apply_chassis(_chassis("gv3"))
+	await _frames(3)
+	_check("Escuadra: dos aliados con chasis distintos al tuyo pelean solos, reaparecen a tu lado y se pueden retirar",
+		unique and groups_ok and kills and died and back and gone,
+		"chasis %s · grupos %s · bajas de aliados %s · muere %s · vuelve %s · retirados %s" % [ids, groups_ok, by_ally, died, back, gone])
+
+func _test_e3_squad_quiet() -> void:
+	await _reset_gv3()
+	var sq: SquadController = await _make_test_squad()
+	var gfm := _gfm()
+	var seen: Dictionary = {"impactos": 0, "jugador": 0, "sacudidas": 0}
+	var c1 := func(_p: Vector3, _d: float, _h: bool, _t: bool) -> void: seen.impactos += 1
+	var c2 := func(_d: float, _s: Vector3) -> void: seen.jugador += 1
+	var c3 := func(_a: float, _o: Vector3, _f: bool) -> void: seen.sacudidas += 1
+	gfm.impact_registered.connect(c1)
+	gfm.player_damaged.connect(c2)
+	gfm.trauma_requested.connect(c3)
+	var z: Zombie = await _spawn_zombie("brute", gv3.global_position + Vector3(40.0, 0.0, -20.0))
+	z.set_physics_process(false)
+	z.plates = 0.0
+	# Disparo de aliado contra disparo del jugador: mismo daño de origen.
+	var h0: float = z.health
+	Projectile.fire(sq.allies[1], z.get_aim_point() + Vector3(0.0, 0.0, 8.0), Vector3.FORWARD, 200.0, {"damage": 100.0, "heavy": true})
+	await _frames(8)
+	var ally_dmg: float = h0 - z.health
+	var quiet: bool = seen.impactos == 0 and seen.sacudidas == 0
+	sq.allies[0].take_damage(10.0, sq.allies[0].global_position)
+	quiet = quiet and seen.jugador == 0
+	h0 = z.health
+	Projectile.fire(gv3, z.get_aim_point() + Vector3(0.0, 0.0, 8.0), Vector3.FORWARD, 200.0, {"damage": 100.0, "heavy": true})
+	await _frames(8)
+	var my_dmg: float = h0 - z.health
+	var loud: bool = seen.impactos > 0
+	gfm.impact_registered.disconnect(c1)
+	gfm.player_damaged.disconnect(c2)
+	gfm.trauma_requested.disconnect(c3)
+	z.queue_free()
+	sq.queue_free()
+	for a: MechaController in sq.allies:
+		a.queue_free()
+	await _frames(3)
+	var clean: bool = not gfm.ally_ctx
+	_check("Escuadra: los golpes de aliados no sacuden ni marcan al jugador y pegan menos; los tuyos siguen igual",
+		quiet and loud and clean and ally_dmg > 0.0 and is_equal_approx(ally_dmg, my_dmg * gfm.ALLY_DAMAGE),
+		"callados %s · míos %s · daño %.0f / %.0f · contexto limpio %s · %s" % [quiet, loud, ally_dmg, my_dmg, clean, seen])

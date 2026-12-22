@@ -53,6 +53,8 @@ var _mi: MeshInstance3D
 var _star: MeshInstance3D
 var _light: OmniLight3D
 var _active: bool = false
+## Disparo de un aliado (SquadController): su impacto va con GameFeelManager.ally_ctx.
+var from_ally: bool = false
 ## Red (N1): en el anfitrión NetGame escucha cada disparo para repetirlo (solo visual)
 ## en los clientes. Callable(shooter, origin, direction, speed, params).
 static var net_hook: Callable = Callable()
@@ -112,6 +114,7 @@ static func fire(shooter: CollisionObject3D, origin: Vector3, direction: Vector3
 	p.lifetime = params.get("lifetime", 2.0)
 	p.color = params.get("color", Color(1.0, 0.8, 0.4))
 	p.shooter_position = shooter.global_position
+	p.from_ally = shooter.is_in_group(&"allies")
 	p.gravity = params.get("gravity", 0.0)
 	p.poise_multiplier = params.get("poise", 1.0)
 	var h: Variant = params.get("homing", null)
@@ -321,12 +324,15 @@ func _physics_process(delta: float) -> void:
 	_impact(hit.position, hit.normal, hit.collider)
 
 func _impact(pos: Vector3, normal: Vector3, collider: Object) -> void:
+	var ctx: bool = GameFeelManager.ally_ctx
+	GameFeelManager.ally_ctx = from_ally
 	var push: Vector3 = velocity.normalized() * knockback
 	if collider != null and collider.has_method(&"take_damage"):
 		collider.call(&"take_damage", damage, pos, push, heavy, shooter_position, poise_multiplier)
 	if splash_radius > 0.0:
 		_apply_splash(pos, collider)
 	FX.impact(pos, normal, color, heavy)
+	GameFeelManager.ally_ctx = ctx
 	_release()
 
 ## Daño en área con atenuación lineal (no repite el objetivo directo).

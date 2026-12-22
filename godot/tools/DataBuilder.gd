@@ -626,6 +626,36 @@ static func _build_zombies() -> void:
 	s.core_drop_chance = 0.4
 	_save(s, DIR + "zombies/spitter.tres")
 
+	# COLOSO: jefe cada 5 oleadas (BossZombie: partes rompibles y ataques propios).
+	var c := ZombieData.new()
+	c.id = &"boss"
+	c.display_name = "Coloso"
+	c.boss = true
+	c.role = ZombieData.Role.BRUTE
+	c.height = 17.0
+	c.max_health = 5200.0
+	c.poise = 99999.0
+	c.move_speed = 9.0
+	c.acceleration = 12.0
+	c.turn_speed = 2.2
+	c.attack_range = 21.0
+	c.attack_damage = 170.0
+	c.attack_windup = 1.1
+	c.attack_cooldown = 2.6
+	c.attack_knockback = 30.0
+	c.projectile_damage = 55.0
+	c.threat_cost = 999
+	c.score = 1500
+	c.color_skin = Color(0.2, 0.17, 0.2)
+	c.color_flesh = Color(0.5, 0.12, 0.12)
+	c.color_glow = Color(1.0, 0.3, 0.12)
+	c.break_gauge = 1500.0
+	c.break_stun = 4.0
+	c.break_damage_taken = 2.0
+	c.part_drop_chance = 1.0
+	c.core_drop_chance = 1.0
+	_save(c, DIR + "zombies/boss.tres")
+
 # =====================================================================
 # MEJORAS
 # =====================================================================

@@ -116,6 +116,7 @@ var _first_hangar_done: bool = false
 var hangar_screen: HangarScreen
 var _resume_run: Dictionary = {}
 var _cards_token: int = 0
+var squad: SquadController
 var _touch_layout_on: bool = false
 
 func _ready() -> void:
@@ -130,6 +131,9 @@ func _ready() -> void:
 				_chassis_list.append(c)
 	_chassis_list.sort_custom(func(a: ChassisData, b: ChassisData) -> bool: return int(a.style) < int(b.style))
 	_build()
+	var boss_bar := BossBar.new()
+	boss_bar.name = "BossBar"
+	_root.add_child(boss_bar)
 	hangar_screen = HangarScreen.new()
 	hangar_screen.name = "HangarScreen"
 	hangar_screen.hud = self
@@ -522,7 +526,12 @@ func _bind() -> void:
 				hangar_screen.close(true))
 		director.wave_cleared.connect(func(w: int) -> void: _show_banner("OLEADA %d SUPERADA" % w, C_OK))
 		director.upgrade_offered.connect(_on_upgrade_offered)
+		director.boss_spawned.connect(func(b: BossZombie) -> void:
+			_show_banner("¡%s! · ROMPE SUS PARTES" % b.data.display_name.to_upper(), C_DANGER)
+			if not b.part_broken.is_connected(_on_boss_part):
+				b.part_broken.connect(_on_boss_part))
 		if _saves_run():
+			_make_squad()
 			director.wave_cleared.connect(func(_w: int) -> void: save_run())
 			director.wave_started.connect(func(_w: int) -> void: save_run(true))
 			director.prewarm()
@@ -886,6 +895,20 @@ func open_hangar_screen() -> void:
 	var between_waves: bool = director != null and director.is_running()
 	hangar_screen.open(_chassis_list, mecha.chassis, between_waves, _first_hangar_done)
 
+func _on_boss_part(p: BossPart) -> void:
+	_show_banner(p.label + (" DESTRUIDA" if p.label.ends_with("A") else " DESTRUIDO"), C_WARN)
+
+## Escuadra aliada: se ajusta al salir del hangar y desde Pausa (Settings.squad_size).
+func _make_squad() -> void:
+	squad = SquadController.new()
+	squad.leader = mecha
+	get_parent().add_child.call_deferred(squad)
+	Settings.changed.connect(refresh_squad)
+
+func refresh_squad() -> void:
+	if squad != null and squad.is_inside_tree() and director != null and director.is_running():
+		squad.set_count(Settings.squad_size)
+
 ## Solo la partida local de verdad se guarda (ni pruebas, ni bancos, ni en línea).
 func _saves_run() -> bool:
 	var cs: Node = get_tree().current_scene
@@ -921,6 +944,7 @@ func _on_hangar_closed() -> void:
 		_show_banner("PREPARADO · LA HORDA SE ACERCA", C_WARN)
 	elif _first_hangar_done and mecha.chassis != null:
 		_show_banner(mecha.chassis.display_name.to_upper(), C_OK)
+	refresh_squad()
 
 func _show_picker() -> void:
 	_picker.visible = true

@@ -13,6 +13,13 @@ signal zombie_killed(zombie: Zombie)
 signal alive_changed(alive: int, remaining_budget: int)
 signal upgrade_offered(player_index: int, choices: Array)
 
+## El jefe entró en la arena.
+signal boss_spawned(boss: BossZombie)
+
+## Cada cuántas oleadas aparece el jefe (solo partida local: sus partes no viajan por red).
+const BOSS_EVERY: int = 5
+const BOSS_ID: StringName = &"boss"
+
 enum Phase { IDLE, SPAWNING, CLEARING, INTERMISSION }
 
 @export var autostart: bool = false
@@ -150,6 +157,9 @@ func _begin_wave() -> void:
 	_current = _wave_data(wave)
 	_budget = _current.budget
 	_spawn_t = 0.0
+	if is_boss_wave(wave):
+		_budget = int(_budget * 0.5)   # la escolta es media oleada
+		_spawn_boss()
 	phase = Phase.SPAWNING
 	wave_started.emit(wave)
 	alive_changed.emit(_alive.size(), _budget)
@@ -252,6 +262,29 @@ func _spawn_one() -> void:
 	z.activate(_pick_spawn_point() + Vector3(randf_range(-4.0, 4.0), 0.0, randf_range(-4.0, 4.0)))
 	_alive.append(z)
 	_budget -= data.threat_cost
+	alive_changed.emit(_alive.size(), _budget)
+
+func is_boss_wave(n: int) -> bool:
+	return n > 0 and n % BOSS_EVERY == 0 and _types.has(BOSS_ID) and not NetSession.is_online()
+
+func _spawn_boss() -> void:
+	var b := _take_from_pool(BOSS_ID) as BossZombie
+	b.toughness = 1.0 + 0.5 * (wave / BOSS_EVERY - 1)
+	if not b.roar.is_connected(_on_boss_roar):
+		b.roar.connect(_on_boss_roar)
+	b.activate(_pick_spawn_point())
+	_alive.append(b)
+	boss_spawned.emit(b)
+
+## El rugido trae refuerzos: enjambre extra alrededor del jefe (respeta el tope de vivos).
+func _on_boss_roar(b: BossZombie) -> void:
+	for i: int in 5:
+		if _alive.size() >= hard_alive_cap:
+			return
+		var z: Zombie = _take_from_pool(&"runner")
+		var a: float = TAU * i / 5.0
+		z.activate(b.global_position + Vector3(cos(a), 0.0, sin(a)) * 11.0 + Vector3.UP)
+		_alive.append(z)
 	alive_changed.emit(_alive.size(), _budget)
 
 func _pick_type() -> StringName:
