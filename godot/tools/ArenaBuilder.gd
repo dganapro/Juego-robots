@@ -173,7 +173,7 @@ static func _environment(root: Node3D) -> void:
 	env.ambient_light_source = Environment.AMBIENT_SOURCE_SKY
 	env.ambient_light_color = Color(0.4, 0.52, 0.78)   # sombras frías contra el sol cálido
 	env.ambient_light_sky_contribution = 0.35
-	env.ambient_light_energy = 0.55  # menos ambiente = más contraste de volumen
+	env.ambient_light_energy = 0.95  # sombras legibles: el jugador aparece a la sombra del muro
 	env.reflected_light_source = Environment.REFLECTION_SOURCE_SKY
 	env.tonemap_mode = Environment.TONE_MAPPER_ACES
 	env.tonemap_exposure = 1.08
