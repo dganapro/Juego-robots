@@ -171,6 +171,13 @@ func _on_peer_disconnected(id: int) -> void:
 	if g != null:
 		g.call(&"host_remove_peer", id, s)
 
+## Anfitrión: corta a un invitado que dejó de responder (lo decide NetGame).
+func drop_peer(id: int) -> void:
+	if not is_host() or not slots.has(id):
+		return
+	_peer.disconnect_peer(id, true)   # forzado: ENet no emite peer_disconnected
+	_on_peer_disconnected(id)
+
 func _on_connected() -> void:
 	_set_status("Conectado a %s · esperando al anfitrión…" % last_ip)
 	# Partida limpia: la horda y los mechas los manda el anfitrión.
