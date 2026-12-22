@@ -18,7 +18,9 @@ wait
 fail=0
 grep -q "SCRIPT ERROR" "$OUT"/*.log && { echo "FALLO: hay errores de script"; grep -h "SCRIPT ERROR" "$OUT"/*.log | sort | uniq -c | head; fail=1; }
 grep -q "mechas 4" "$OUT/host.log" || { echo "FALLO: el anfitrión nunca tuvo 4 mechas"; fail=1; }
-tail -n 3 "$OUT/host.log" | grep -q "mechas 3" || { echo "FALLO: el anfitrión no retiró al jugador que se fue"; fail=1; }
+# Tras tener 4 mechas debe volver a 3. No se miran solo las últimas líneas: si los otros
+# invitados terminan antes que el anfitrión, al final ya quedan 2 o 1.
+awk '/mechas 4/{f=1} f&&/mechas 3/{ok=1} END{exit !ok}' "$OUT/host.log" || { echo "FALLO: el anfitrión no retiró al jugador que se fue"; fail=1; }
 for i in 1 2; do
   rec=$(grep -o "rec [0-9]* (" "$OUT/client$i.log" | tail -1 | grep -o "[0-9]*")
   [ "${rec:-0}" -gt 200 ] || { echo "FALLO: el invitado $i recibió pocas instantáneas (${rec:-0})"; fail=1; }

@@ -34,6 +34,9 @@ var pause_menu: PauseMenu
 var mechas: Dictionary = {}
 ## Anfitrión: peer → espacio de los invitados listos (con escena cargada).
 var ready_peers: Dictionary = {}
+## Anfitrión: peer → ms del último paquete de entrada (cada invitado manda uno por tick).
+var _last_input_ms: Dictionary = {}
+const INPUT_TIMEOUT_MS: int = 8000
 ## Cliente: id de red → títere.
 var zombie_puppets: Dictionary = {}
 var pickup_puppets: Dictionary = {}
@@ -129,6 +132,7 @@ func host_add_peer(_peer: int, _slot: int) -> void:
 
 func host_remove_peer(peer: int, slot: int) -> void:
 	ready_peers.erase(peer)
+	_last_input_ms.erase(peer)
 	var m: MechaController = mechas.get(slot)
 	if m != null and m != local_mecha:
 		mechas.erase(slot)
@@ -170,7 +174,18 @@ func host_apply_input(slot: int, packet: Array) -> bool:
 	inputs_received += 1
 	return true
 
+## Retira a los invitados que llevan INPUT_TIMEOUT_MS sin mandar entrada (se cortaron).
+## ENet solo revisa su plazo al reenviar y cada reenvío espera el doble que el anterior:
+## con un máximo de 15 s puede tardar más de 20 en avisar.
+func _drop_silent_peers() -> void:
+	var now: int = Time.get_ticks_msec()
+	for peer: int in ready_peers.keys():
+		if now - int(_last_input_ms.get(peer, now)) > INPUT_TIMEOUT_MS:
+			NetSession.drop_peer(peer)
+
 func _host_physics() -> void:
+	if Engine.get_physics_frames() % 30 == 0:
+		_drop_silent_peers()
 	# Cámara y correr táctil de cada invitado, antes de que su mecha lea la entrada.
 	for slot: int in mechas:
 		var m: MechaController = mechas[slot]
@@ -586,6 +601,7 @@ func _c_ready() -> void:
 		return
 	var slot: int = int(NetSession.slots[peer])
 	ready_peers[peer] = slot
+	_last_input_ms[peer] = Time.get_ticks_msec()
 	host_spawn_remote(slot)
 	_s_welcome.rpc_id(peer, slot)
 	_broadcast_roster()
@@ -611,6 +627,7 @@ func _c_input(packet: Array) -> void:
 		return
 	var peer: int = multiplayer.get_remote_sender_id()
 	if ready_peers.has(peer):
+		_last_input_ms[peer] = Time.get_ticks_msec()
 		host_apply_input(int(ready_peers[peer]), packet)
 
 @rpc("authority", "call_remote", "unreliable_ordered", CH_SNAP)
