@@ -48,6 +48,89 @@ const SCULPT: Dictionary = {
 	"Head": [2.8, [[0.0, 0.8, 0.84], [0.45, 1.0, 1.0], [0.85, 0.92, 0.95], [1.0, 0.62, 0.7]]],
 }
 
+## E2: silueta propia por chasis. Se aplica ENCIMA de SCULPT y también a las piezas de
+## _box con ese nombre (sin el sufijo _L/_R/_número). Misma cantidad de piezas y de
+## llamadas de dibujo: solo cambia la forma.
+##   SR-5 esgrimista: muslo fino, pantorrilla acampanada, torso en V, alas de cuchilla.
+##   TITÁN-V camión: columnas rectas que se ensanchan abajo, hombros de bloque.
+##   TITÁN-01 naval: volúmenes de casco redondeado y piernas de pilar.
+##   IGNIS-01 luchador: torso y muslos musculosos, guanteletes de campana, llamas.
+##   KAGE ninja: extremidades de huso, cintura mínima, hombreras de hoja.
+##   M-9 militar: prismas inclinados, blindaje en talud.
+const FOOT: Array = [3.0, [[0.0, 1.0, 1.0], [0.4, 0.96, 0.97], [0.75, 0.8, 0.78, 0.07], [1.0, 0.6, 0.5, 0.17]]]
+const STYLE_SCULPT: Dictionary = {
+	ChassisData.Style.GV3: {
+		"Foot": FOOT,
+	},
+	ChassisData.Style.SR5: {
+		"Foot": FOOT,
+		"Thigh": [2.4, [[0.0, 0.62, 0.66], [0.35, 0.86, 0.9], [0.78, 1.04, 1.02, -0.03], [1.0, 0.8, 0.8]]],
+		"Shin": [2.8, [[0.0, 1.16, 1.22, 0.1], [0.2, 1.1, 1.14, 0.08], [0.55, 0.78, 0.86, 0.03], [0.85, 0.64, 0.74], [1.0, 0.56, 0.62]]],
+		"UpperArm": [2.4, [[0.0, 0.68, 0.7], [0.55, 0.88, 0.9], [0.9, 1.0, 1.0], [1.0, 0.8, 0.8]]],
+		"Forearm": [2.8, [[0.0, 1.08, 1.12], [0.3, 1.0, 1.04], [0.8, 0.7, 0.74], [1.0, 0.6, 0.64]]],
+		"Chest": [2.8, [[0.0, 0.46, 0.62], [0.3, 0.72, 0.84, -0.03], [0.7, 1.04, 1.0, -0.06], [0.92, 1.0, 0.86, -0.02], [1.0, 0.78, 0.7]]],
+		"ShoulderPlate": [2.6, [[0.0, 1.0, 1.0], [0.5, 1.06, 0.92], [1.0, 0.7, 0.4]]],
+		"Binder": [2.6, [[0.0, 0.7, 0.3, 0.1], [0.18, 1.0, 0.8], [0.45, 1.0, 1.05], [0.8, 0.8, 0.62, 0.12], [1.0, 0.3, 0.1, 0.34]]],
+		"ForearmBlade": [2.2, [[0.0, 0.3, 0.12, 0.25], [0.35, 1.0, 0.75], [1.0, 0.8, 1.0]]],
+	},
+	ChassisData.Style.TITAN_V: {
+		"Foot": [4.5, [[0.0, 1.05, 1.02], [0.6, 1.0, 0.98], [1.0, 0.78, 0.62, 0.12]]],
+		"Thigh": [4.0, [[0.0, 0.9, 0.9], [0.5, 1.0, 1.0], [1.0, 0.9, 0.9]]],
+		"Shin": [4.5, [[0.0, 1.14, 1.12], [0.3, 1.1, 1.08], [0.75, 0.94, 0.94], [1.0, 0.76, 0.78]]],
+		"Forearm": [4.5, [[0.0, 1.1, 1.08], [0.5, 1.04, 1.04], [1.0, 0.8, 0.82]]],
+		"Chest": [5.0, [[0.0, 0.84, 0.88], [0.3, 1.0, 1.0, -0.02], [0.85, 1.0, 0.96], [1.0, 0.86, 0.78]]],
+		"ShoulderBlock": [4.5, [[0.0, 0.92, 0.94], [0.5, 1.06, 1.04], [0.85, 1.0, 0.98], [1.0, 0.8, 0.8]]],
+	},
+	ChassisData.Style.TITAN_01: {
+		"Foot": [3.4, [[0.0, 1.06, 1.04], [0.5, 1.0, 1.0], [1.0, 0.72, 0.6, 0.12]]],
+		"Thigh": [2.2, [[0.0, 0.86, 0.86], [0.5, 1.06, 1.06], [1.0, 0.86, 0.86]]],
+		"Shin": [2.4, [[0.0, 1.1, 1.08], [0.14, 1.14, 1.12], [0.24, 1.0, 1.0], [0.8, 0.9, 0.9], [1.0, 0.76, 0.76]]],
+		"UpperArm": [2.1, [[0.0, 0.84, 0.84], [0.5, 1.05, 1.05], [1.0, 0.84, 0.84]]],
+		"Forearm": [2.3, [[0.0, 0.9, 0.9], [0.18, 1.1, 1.1], [0.65, 1.06, 1.06], [1.0, 0.76, 0.78]]],
+		"Chest": [2.6, [[0.0, 0.62, 0.7], [0.22, 0.86, 0.92, -0.03], [0.6, 1.04, 1.06, -0.05], [0.88, 1.02, 0.98], [1.0, 0.84, 0.78]]],
+		"ShoulderHull": [2.3, [[0.0, 0.82, 0.84], [0.35, 1.06, 1.08], [0.72, 1.0, 1.0], [0.92, 0.72, 0.74], [1.0, 0.46, 0.5]]],
+	},
+	ChassisData.Style.IGNIS: {
+		"Foot": FOOT,
+		"Thigh": [2.2, [[0.0, 0.66, 0.7], [0.3, 0.88, 0.94], [0.7, 1.14, 1.12, -0.04], [1.0, 0.86, 0.84]]],
+		"Shin": [2.4, [[0.0, 0.62, 0.62], [0.2, 0.74, 0.76], [0.62, 1.08, 1.1, 0.07], [0.88, 0.94, 0.92, 0.02], [1.0, 0.76, 0.74]]],
+		"UpperArm": [2.1, [[0.0, 0.7, 0.72], [0.5, 1.1, 1.08], [0.85, 1.12, 1.1], [1.0, 0.8, 0.8]]],
+		"Chest": [2.5, [[0.0, 0.44, 0.6], [0.26, 0.68, 0.84, -0.03], [0.66, 1.08, 1.08, -0.07], [0.9, 1.04, 0.92, -0.03], [1.0, 0.76, 0.7]]],
+		"Gauntlet": [2.6, [[0.0, 1.08, 1.08], [0.3, 1.14, 1.14], [0.75, 0.9, 0.9], [1.0, 0.72, 0.72]]],
+		"ShoulderGuard": [2.4, [[0.0, 1.06, 1.04], [0.4, 1.08, 1.06], [0.8, 0.84, 0.84], [1.0, 0.4, 0.46]]],
+		"FlameFin": [2.0, [[0.0, 0.8, 0.6], [0.3, 1.0, 1.0], [0.65, 0.8, 0.6, 0.12], [1.0, 0.2, 0.05, 0.4]]],
+		"Vane": [2.0, [[0.0, 0.5, 0.35], [0.35, 1.0, 1.0], [0.75, 0.6, 0.6], [1.0, 0.1, 0.1]]],
+	},
+	ChassisData.Style.KAGE: {
+		"Foot": [2.6, [[0.0, 0.9, 1.0], [0.4, 0.88, 0.96], [1.0, 0.6, 0.44, 0.2]]],
+		"Thigh": [2.1, [[0.0, 0.6, 0.62], [0.45, 1.02, 1.06, -0.03], [0.8, 1.0, 1.0], [1.0, 0.74, 0.74]]],
+		"Shin": [2.1, [[0.0, 0.5, 0.52], [0.3, 0.66, 0.72, 0.03], [0.68, 1.0, 1.08, 0.08], [1.0, 0.64, 0.64]]],
+		"UpperArm": [2.0, [[0.0, 0.66, 0.68], [0.5, 1.0, 1.0], [1.0, 0.7, 0.7]]],
+		"Forearm": [2.2, [[0.0, 0.62, 0.66], [0.55, 0.96, 1.0], [1.0, 0.7, 0.72]]],
+		"Chest": [2.4, [[0.0, 0.42, 0.56], [0.3, 0.7, 0.8, -0.02], [0.72, 1.06, 1.0, -0.05], [1.0, 0.66, 0.64]]],
+		"Pauldron": [2.4, [[0.0, 1.0, 1.0], [0.45, 1.08, 0.86], [1.0, 0.6, 0.24]]],
+		"Bracer": [2.2, [[0.0, 0.78, 0.8], [0.4, 1.0, 1.0], [1.0, 0.86, 0.88]]],
+	},
+	ChassisData.Style.M9: {
+		"Foot": [5.0, [[0.0, 1.04, 1.02], [0.55, 0.98, 0.98], [1.0, 0.66, 0.54, 0.14]]],
+		"Thigh": [5.0, [[0.0, 0.84, 0.86], [0.55, 1.02, 1.0], [1.0, 0.82, 0.84]]],
+		"Shin": [5.0, [[0.0, 1.0, 0.98], [0.3, 1.1, 1.1, 0.04], [0.72, 0.98, 1.0, 0.03], [1.0, 0.7, 0.74]]],
+		"UpperArm": [5.0, [[0.0, 0.82, 0.84], [0.5, 1.0, 1.0], [1.0, 0.84, 0.86]]],
+		"Forearm": [5.0, [[0.0, 0.9, 0.9], [0.4, 1.08, 1.06], [1.0, 0.8, 0.82]]],
+		"Chest": [5.0, [[0.0, 0.6, 0.72], [0.4, 1.0, 1.0, -0.06], [0.6, 1.04, 1.02, -0.06], [1.0, 0.7, 0.68, 0.02]]],
+		"ShoulderArmor": [5.0, [[0.0, 0.84, 0.88], [0.4, 1.08, 1.06], [1.0, 0.66, 0.68]]],
+	},
+}
+
+func _sculpt_for(n: String) -> Array:
+	if not smooth_armor:
+		return []
+	var base: String = n.rstrip("0123456789").trim_suffix("_").trim_suffix("_L").trim_suffix("_R")
+	var own: Dictionary = STYLE_SCULPT.get(_data.style, {})
+	if own.has(base):
+		return own[base]
+	return SCULPT.get(n, [])
+
 static func build_visual(data: ChassisData) -> Node3D:
 	var b := ChassisBuilder.new()
 	return b._build(data)
@@ -1231,8 +1314,8 @@ func _marker(parent: Node, n: String, pos: Vector3) -> Marker3D:
 
 ## Pieza de armadura: en chasis v2 (piloto GV-3) usa HullMesh.shaped con opts; si no, caja.
 func _part(parent: Node, n: String, size: Vector3, pos: Vector3, role: String, rot: Vector3 = Vector3.ZERO, opts: Dictionary = {}) -> MeshInstance3D:
-	if smooth_armor and SCULPT.has(n):
-		var sc: Array = SCULPT[n]
+	var sc: Array = _sculpt_for(n)
+	if not sc.is_empty():
 		return _mesh(parent, n, HullMesh.limb(size, sc[1], float(sc[0])), pos, role, rot)
 	if smooth_armor:
 		return _mesh(parent, n, HullMesh.armor(size, opts), pos, role, rot)
@@ -1261,6 +1344,10 @@ func _nozzle(parent: Node, n: String, radius: float, height: float, pos: Vector3
 
 ## Pieza de armadura biselada (malla compartida en caché entre todos los mechas).
 func _box(parent: Node, n: String, size: Vector3, pos: Vector3, role: String, rot: Vector3 = Vector3.ZERO) -> MeshInstance3D:
+	if smooth_armor and (STYLE_SCULPT.get(_data.style, {}) as Dictionary).size() > 0:
+		var sc: Array = _sculpt_for(n)
+		if not sc.is_empty():
+			return _mesh(parent, n, HullMesh.limb(size, sc[1], float(sc[0])), pos, role, rot)
 	# Las piezas finas (lamas, franjas, luces) quedan nítidas; el volumen se redondea.
 	if smooth_armor and minf(size.x, minf(size.y, size.z)) > 0.15 and role != "glow":
 		return _mesh(parent, n, HullMesh.armor(size), pos, role, rot)

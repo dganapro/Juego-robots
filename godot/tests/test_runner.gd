@@ -181,6 +181,7 @@ func _run() -> void:
 	await _test_red_online_no_pause()
 	# --- E1: estabilidad y 60 Hz ---
 	await _run_only("estabilidad")
+	await _run_only("graficos")
 
 	_finish()
 
@@ -193,6 +194,9 @@ func _finish() -> void:
 
 func _run_only(group: String) -> void:
 	match group:
+		"graficos":
+			_test_e2_silhouettes()
+			await _test_e2_flash_pool()
 		"estabilidad":
 			_test_e1_governor()
 			_test_e1_trim()
@@ -5495,3 +5499,38 @@ func _test_e1_far_anim() -> void:
 	z.queue_free()
 	await _frames(2)
 	_check("60 Hz: los zombis lejanos animan 1 de cada 2 o 4 ticks; los cercanos, siempre", [near, mid, far] == [1, 2, 4], "%d/%d/%d" % [near, mid, far])
+
+# =====================================================================
+# E2: siluetas propias e impactos
+# =====================================================================
+func _test_e2_silhouettes() -> void:
+	# Proporciones por pieza: ningún par de chasis comparte la forma de pierna y torso.
+	var seen: Dictionary = {}
+	var dup: Array = []
+	var bad: Array = []
+	for id: String in ["gv3", "sr5", "titan_v", "titan01", "ignis01", "kage_pyro", "m9_valkyr"]:
+		var data := _chassis(id)
+		var b := ChassisBuilder.new()
+		b._data = data
+		var key: String = str([b._sculpt_for("Shin"), b._sculpt_for("Chest")])
+		if seen.has(key):
+			dup.append([id, seen[key]])
+		seen[key] = id
+		var v: Node3D = ChassisBuilder.build_visual(data)
+		for n: Node in v.find_children("*", "MeshInstance3D", true, false):
+			var mi := n as MeshInstance3D
+			if mi.mesh == null or mi.mesh.get_surface_count() == 0 or not mi.mesh.get_aabb().size.is_finite():
+				bad.append([id, mi.name])
+		v.free()
+	_check("Gráficos: cada mecha tiene su propia silueta de pierna y torso, con mallas válidas", dup.is_empty() and bad.is_empty(), "repetidas %s · inválidas %s" % [dup, bad])
+
+func _test_e2_flash_pool() -> void:
+	for i: int in FX.MAX_FLASHES * 3:
+		FX.hit_flash(Vector3(float(i), 5.0, 0.0), 4.0, Color.ORANGE)
+	var n: int = FX._flashes.size()
+	var shown: bool = FX._flashes[0].visible
+	await _seconds(0.6)
+	var off: bool = true
+	for f: MeshInstance3D in FX._flashes:
+		off = off and not f.visible
+	_check("Gráficos: los destellos de impacto reutilizan un pool fijo y se apagan solos", n == FX.MAX_FLASHES and shown and off, "%d nodos · visible %s · apagados %s" % [n, shown, off])
