@@ -157,7 +157,7 @@ func _collect(m: MechaController) -> void:
 		m.health_changed.emit(m.health, m.max_health)
 		m.energy = minf(m.energy + 30.0, m.max_energy)
 		m.add_burst(10.0)
-	m.play_sfx(&"SFX_Special", 0.05, -6.0, 1.5 if kind == Kind.PART else 1.9)
+	m.play_sfx(&"SFX_Pickup", 0.05, -2.0, 0.85 if kind == Kind.PART else 1.1)
 	FX.impact(global_position, Vector3.UP, (_mesh.material_override as StandardMaterial3D).albedo_color, false)
 	collected.emit(m)
 	queue_free()

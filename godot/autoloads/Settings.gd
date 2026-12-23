@@ -520,6 +520,26 @@ func _ensure_buses() -> void:
 			var idx: int = AudioServer.bus_count - 1
 			AudioServer.set_bus_name(idx, bus)
 			AudioServer.set_bus_send(idx, &"Master")
+	_ensure_mix()
+
+## E6: compresor en los efectos y limitador final, para que la horda no sature.
+## En web los sonidos los mezcla el navegador y Godot no aplica efectos de bus: ahí
+## protege solo el límite de voces de MechaAudio.
+func _ensure_mix() -> void:
+	if OS.has_feature("web"):
+		return
+	var sfx: int = AudioServer.get_bus_index(BUS_SFX)
+	if AudioServer.get_bus_effect_count(sfx) == 0:
+		var c := AudioEffectCompressor.new()
+		c.threshold = -14.0
+		c.ratio = 3.0
+		c.attack_us = 8000.0   # deja pasar el golpe y sujeta la cola
+		c.release_ms = 160.0
+		AudioServer.add_bus_effect(sfx, c)
+	if AudioServer.get_bus_effect_count(0) == 0:
+		var l := AudioEffectHardLimiter.new()
+		l.ceiling_db = -0.8
+		AudioServer.add_bus_effect(0, l)
 
 func _apply_audio() -> void:
 	_set_bus(&"Master", master_volume)

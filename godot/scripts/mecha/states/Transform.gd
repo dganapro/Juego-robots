@@ -11,7 +11,7 @@ func enter(data: Dictionary) -> void:
 	_to = data.get("to", mecha.next_mode())
 	_completed = false
 	mecha.spend_energy(mecha.transform_energy_cost)
-	mecha.play_sfx(&"SFX_Transform", 0.04)
+	mecha.begin_transform_fx(_to)
 	mecha.camera_rig.add_trauma(0.12)
 	thrust(0.6)
 	if _flies_to() and mecha.is_on_floor():
