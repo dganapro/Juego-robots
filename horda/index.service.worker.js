@@ -4,7 +4,7 @@
 // Incrementing CACHE_VERSION will kick off the install event and force
 // previously cached resources to be updated from the network.
 /** @type {string} */
-const CACHE_VERSION = '1797105448|3425392';
+const CACHE_VERSION = '1797977787|4211303|2026-12-23 10:38';
 /** @type {string} */
 const CACHE_PREFIX = 'Escuadrón Gaviot-sw-cache-';
 const CACHE_NAME = CACHE_PREFIX + CACHE_VERSION;
@@ -19,9 +19,10 @@ const CACHED_FILES = ["index.html","index.js","index.offline.html","index.icon.p
 /** @type {string[]} */
 const CACHEABLE_FILES = ["index.wasm","index.pck"];
 const FULL_CACHE = CACHED_FILES.concat(CACHEABLE_FILES);
+const NETWORK_FIRST = ["index.html", "index.js", "index.pck", "index.pck.js"];
 
 self.addEventListener('install', (event) => {
-	event.waitUntil(caches.open(CACHE_NAME).then((cache) => cache.addAll(CACHED_FILES)));
+	event.waitUntil(caches.open(CACHE_NAME).then((cache) => cache.addAll(CACHED_FILES)).catch(() => {}).then(() => self.skipWaiting()));
 });
 
 self.addEventListener('activate', (event) => {
@@ -33,7 +34,7 @@ self.addEventListener('activate', (event) => {
 	).then(function () {
 		// Enable navigation preload if available.
 		return ('navigationPreload' in self.registration) ? self.registration.navigationPreload.enable() : Promise.resolve();
-	}));
+	}).then(() => self.clients.claim()));
 });
 
 /**
@@ -104,6 +105,28 @@ self.addEventListener(
 			event.respondWith((async () => {
 				// Try to use cache first
 				const cache = await caches.open(CACHE_NAME);
+				// Red primero: página y archivos pequeños (siempre la última versión publicada).
+				if (isNavigate || NETWORK_FIRST.includes(local)) {
+					try {
+						let fresh = await fetch(event.request.url, { cache: 'no-cache', credentials: 'same-origin' });
+						if (fresh.ok) {
+							if (ENSURE_CROSSORIGIN_ISOLATION_HEADERS) {
+								fresh = ensureCrossOriginIsolationHeaders(fresh);
+							}
+							cache.put(event.request, fresh.clone());
+							return fresh;
+						}
+					} catch (e) {
+						// Sin conexión: se usa la caché.
+					}
+					const stale = await cache.match(event.request);
+					if (stale != null) {
+						return ENSURE_CROSSORIGIN_ISOLATION_HEADERS ? ensureCrossOriginIsolationHeaders(stale) : stale;
+					}
+					if (isNavigate) {
+						return caches.match(OFFLINE_URL);
+					}
+				}
 				if (isNavigate) {
 					// Check if we have full cache during HTML page request.
 					/** @type {Response[]} */
