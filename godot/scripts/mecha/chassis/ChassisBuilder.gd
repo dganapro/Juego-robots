@@ -317,6 +317,25 @@ func _apply_models(visual: Node3D) -> PackedStringArray:
 		if vmodel != null:
 			_attach_model(visual, airframe, vmodel, ModelLibrary.VEHICLE_SLOT, false)
 			loaded.append(ModelLibrary.VEHICLE_SLOT)
+	# Armas modeladas: se cambia la malla, no el nodo (retroceso y bocas siguen igual).
+	for w: Array in [["Rifle", "rifle", "RifleStripe"], ["Cannon", "cannon", "CannonRing"]]:
+		var gun := visual.find_child(w[0], true, false) as MeshInstance3D
+		var gm: Node3D = ModelLibrary.instantiate_visual(ModelLibrary.slot_path(set_id, w[1]), _m) if gun != null else null
+		if gm == null:
+			continue
+		if merge_enabled:
+			MeshMerge.unify_model(gm, _m["hull"], "gun_" + String(w[1]) + String(set_id), MeshMerge.zone_of(gun), "joint" if w[0] == "Rifle" else "")
+		var src := gm.find_children("*", "MeshInstance3D", true, false)[0] as MeshInstance3D
+		gun.mesh = src.mesh
+		gun.material_override = null
+		for i: int in src.mesh.get_surface_count():
+			gun.set_surface_override_material(i, src.get_surface_override_material(i))
+		gun.transform = Transform3D.IDENTITY
+		var trim := visual.find_child(w[2], true, false)
+		if trim != null:
+			trim.get_parent().remove_child(trim)
+			trim.free()
+		gm.free()
 	visual.set_meta(&"glb_slots", loaded)
 	return loaded
 
@@ -328,6 +347,8 @@ func _attach_model(visual: Node3D, pivot: Node3D, model: Node3D, slot: String, m
 			pivot.remove_child(c)
 			c.free()
 	model.name = "Model_" + slot
+	if merge_enabled:
+		MeshMerge.unify_model(model, _m["hull"], String(model.get_meta(&"glb_path", slot)), MeshMerge.zone_of(pivot))
 	if mirrored:
 		model.scale = Vector3(-1.0, 1.0, 1.0)
 	pivot.add_child(model)

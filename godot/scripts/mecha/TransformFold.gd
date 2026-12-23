@@ -42,6 +42,7 @@ var _rest: Dictionary = {}  # StringName → Transform3D de reposo
 var _rig_target: Vector3 = Vector3.ZERO
 var _wings: Array[Node3D] = []
 var _nose: Node3D
+var _feathers: Node3D  # abanico de la mochila .glb: se guarda al salir las alas
 ## T4: pose final según el vehículo (todos los chasis con forma vehículo).
 ##   air    = caza, meteoro, planeador: tumbado, piernas-toberas, brazos pegados.
 ##   rider  = moto: inclinado sobre el manillar, muslos adelante, brazos al frente.
@@ -79,6 +80,7 @@ static func create(visual: Node3D, height: float, axis_y: float, vehicle: int = 
 		if f._piv.has(wn):
 			f._wings.append(f._piv[wn])
 	f._nose = f._piv.get(&"FoldNose") as Node3D
+	f._feathers = r.find_child("FoldFeathers", true, false) as Node3D
 	# Centro del cuerpo tumbado alineado con el eje del caza: (0, axis_y, ~centro del fuselaje).
 	var s: float = r.scale.y
 	var design_h: float = height / maxf(s, 0.001)
@@ -156,6 +158,8 @@ func apply(p: float, g: float = 0.0, free_arms: bool = false) -> void:
 		w.visible = ww > 0.01
 		w.scale = Vector3(lerpf(0.08, 1.0, ww), 1.0, 1.0)
 		w.rotation = Vector3(0.0, 0.0, side * 1.2 * (1.0 - ww))
+	if _feathers != null:
+		_feathers.visible = ww < 0.3
 	# Morro: sale del pecho deslizándose hacia delante.
 	if _nose != null:
 		var wn: float = maxf(seg(p, PH_NOSE), seg(g, PH_NOSE))
@@ -173,6 +177,8 @@ func reset() -> void:
 		(_piv[n] as Node3D).transform = _rest[n]
 	for w: Node3D in _wings:
 		w.visible = false
+	if _feathers != null:
+		_feathers.visible = true
 	if _nose != null:
 		_nose.visible = false
 	jet_form.scale = Vector3.ONE

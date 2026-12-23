@@ -43,6 +43,12 @@ uniform vec4 role_colors[5] : source_color;
 uniform vec4 role_params[5];
 uniform vec4 role_params2[5];
 
+// E5: daño por zona (0..1; índice = zona − 1): hollín, metal desnudo y brasas.
+uniform float zone_damage[6];
+
+varying float v_dmg;
+varying float v_modeled;  // 1 = pieza de Blender: detalle real, sin rejilla de paneles
+varying float v_ao;
 varying vec3 wpos;
 varying vec3 lpos;
 varying vec3 lnorm;
@@ -67,6 +73,9 @@ float vnoise(vec3 x) {
 }
 
 void vertex() {
+	v_dmg = 0.0;
+	v_modeled = 0.0;
+	v_ao = 1.0;
 	wpos = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
 	if (use_role_table) {
 		lpos = CUSTOM0.xyz;
@@ -75,6 +84,11 @@ void vertex() {
 		v_col = role_colors[r].rgb;
 		v_par = role_params[r];
 		v_par2 = role_params2[r].xy;
+		int zone = int(floor(CUSTOM1.w * 0.1 + 0.001));
+		float detail = CUSTOM1.w - float(zone) * 10.0;
+		v_modeled = step(0.5, detail);
+		v_ao = mix(1.0, detail - 1.0, v_modeled);
+		if (zone > 0) { v_dmg = zone_damage[clamp(zone - 1, 0, 5)]; }
 	} else {
 		lpos = VERTEX;
 		lnorm = NORMAL;
@@ -93,7 +107,7 @@ void fragment() {
 	vec3 p = lpos * panel_scale;
 	vec2 pp = an.x > 0.5 ? p.yz : (an.y > 0.5 ? p.xz : p.xy);
 	vec2 g = abs(fract(pp + 0.5) - 0.5);
-	float seam = smoothstep(0.455, 0.49, max(g.x, g.y));
+	float seam = smoothstep(0.455, 0.49, max(g.x, g.y)) * (1.0 - v_modeled);
 	// Identidad de cada panel: cada placa con su tono, brillo y metal propios.
 	vec3 cell_id = floor(vec3(pp + 0.5, dot(an, vec3(1.0, 2.0, 3.0))));
 	float panel_r = hash(cell_id + vec3(5.0));
@@ -105,7 +119,7 @@ void fragment() {
 	float edge = COLOR.r * (1.0 - COLOR.g);
 	float worn = clamp(smoothstep(0.35, 0.75, edge * (0.55 + 0.9 * n1)) * (wear * v_par.z) * 1.6, 0.0, 1.0);
 
-	vec3 col = v_col * (0.9 + 0.2 * n2) * (1.0 - panel_variation * 0.12 + panel_variation * 0.24 * panel_r);
+	vec3 col = v_col * (0.9 + 0.2 * n2) * (1.0 - panel_variation * 0.12 + panel_variation * 0.24 * mix(panel_r, 0.5, v_modeled));
 	col *= 1.0 - seam * panel_depth;
 	// Los biseles atrapan la luz: un poco más claros incluso sin desgaste.
 	col *= 1.0 + edge * 0.12;
@@ -122,6 +136,14 @@ void fragment() {
 	float rmask = smoothstep(1.0 - residue, 1.0 - residue + 0.12, rn) * step(0.001, residue);
 	col = mix(col, residue_color, rmask * 0.9);
 
+	// Oclusión horneada: recovecos y juntas de las piezas modeladas.
+	col *= mix(0.30, 1.0, smoothstep(0.15, 0.85, v_ao));
+	// Daño por zona: primero raspones, luego hollín y al final grietas al rojo.
+	float dn = vnoise(lpos * 3.1 + vec3(9.0)) * 0.6 + vnoise(lpos * 8.3) * 0.4;
+	float scr = smoothstep(0.02, 0.05, v_dmg) * smoothstep(0.985 - v_dmg * 0.25, 1.0 - v_dmg * 0.2, vnoise(vec3(lpos.x * 3.0 + lpos.y * 14.0, lpos.y * 2.0, lpos.z * 5.0)));
+	col = mix(col, wear_color, scr);
+	float soot = smoothstep(0.98 - v_dmg * 0.52, 1.06 - v_dmg * 0.46, dn + 0.10 * v_dmg);
+	col = mix(col, col * 0.12 + vec3(0.02, 0.016, 0.018), soot * 0.9);
 	ALBEDO = col;
 	// Costuras de energía; en sobrecarga se tiñen de rojo fundido y laten más rápido.
 	vec3 seam_col = mix(energy_color, vec3(1.0, 0.22, 0.05), overdrive);
@@ -131,6 +153,9 @@ void fragment() {
 	// desde ~35 % de Temperatura (el glow HDR solo recoge los valores altos).
 	float hot = smoothstep(0.35, 1.0, heat) * v_par2.y;
 	emit += heat_color * hot * (seam * 1.8 + edge * 0.7) * (0.85 + 0.15 * sin(TIME * 9.0 + panel_r * 6.28)) * 2.2;
+	float crack = abs(vnoise(lpos * 4.7 + vec3(2.0)) - 0.5);
+	float ember = smoothstep(0.55, 1.0, v_dmg) * (1.0 - smoothstep(0.012, 0.05, crack)) * soot * smoothstep(0.50, 0.62, vnoise(lpos * 1.6 + vec3(21.0)));
+	emit += mix(vec3(1.0, 0.20, 0.03), vec3(1.0, 0.62, 0.18), 1.0 - smoothstep(0.0, 0.02, crack)) * ember * (0.8 + 0.2 * sin(TIME * 7.0 + lpos.y * 5.0)) * 3.0;
 	EMISSION = emit;
 	RIM = v_par2.x;
 	RIM_TINT = 0.4;

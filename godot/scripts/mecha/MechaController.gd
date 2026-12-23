@@ -263,6 +263,11 @@ var _melee_t: float = 0.0
 var _melee_sweep: int = 1
 var _melee_spin: float = 0.0
 var _hull_materials: Array[ShaderMaterial] = []
+## E5: daño por zonas (placas, penalizaciones, cojera).
+var zones: ZoneDamage
+var _death_t: float = -1.0
+var _death_dir: Vector3 = Vector3.FORWARD
+var _death_len: float = 0.9
 var _residue: float = 0.0
 var _foot_fx: Dictionary = {}          # cacheado en _bind_visual (antes: find_child por paso)
 var _last_ground_ref: float = INF
@@ -299,6 +304,9 @@ const PIVOT_NAMES: Array[StringName] = [&"Pelvis", &"Spine", &"Neck", &"Hip_L", 
 	&"Ankle_L", &"Ankle_R", &"Shoulder_L", &"Shoulder_R", &"Elbow_L", &"Elbow_R", &"Airframe"]
 
 func _ready() -> void:
+	zones = ZoneDamage.new()
+	zones.setup(self)
+	add_child(zones)
 	_gravity = float(ProjectSettings.get_setting("physics/3d/default_gravity", 9.8))
 	if input == null:
 		input = MechaInput.new(input_device, player_index)
@@ -334,6 +342,7 @@ func _physics_process(delta: float) -> void:
 		velocity.z = move_toward(velocity.z, 0.0, ground_friction * delta)
 		apply_gravity(delta)
 		move_and_slide()
+		_animate_death(delta)
 		return
 	_prev_velocity = velocity
 	state_machine.physics_update(delta)
@@ -764,6 +773,11 @@ func _bind_visual() -> void:
 				if sm != null and not _hull_materials.has(sm):
 					_hull_materials.append(sm)
 	_update_residue_material()
+	if zones != null:
+		zones.bind()
+
+func hull_materials() -> Array[ShaderMaterial]:
+	return _hull_materials
 
 # =====================================================================
 # Modos y transformación
@@ -912,7 +926,7 @@ func consume_burst() -> void:
 ## Única vía para cambiar modificadores → nunca se acumulan por error.
 func rebuild_modifiers() -> void:
 	stats.clear_modifiers()
-	for child_name: String in ["Upgrades", "Build"]:
+	for child_name: String in ["Upgrades", "Build", "Zones"]:
 		var n: Node = get_node_or_null(child_name)
 		if n != null and n.has_method(&"contribute"):
 			n.call(&"contribute", stats)
@@ -935,10 +949,14 @@ func take_damage(amount: float, hit_position: Vector3, knockback: Vector3 = Vect
 	health = maxf(health - amount, 0.0)
 	health_changed.emit(health, max_health)
 	damaged.emit(amount, source_position)
+	if zones != null:
+		zones.hit(amount, hit_position, source_position, heavy)
+	_pose.flinch(global_position - source_position, clampf(amount / maxf(max_health, 1.0) * 9.0, 0.12, 1.0) * (1.5 if heavy else 1.0))
 	play_sfx(&"SFX_ImpactMetal", 0.1)
 	if not is_ai:
 		GameFeelManager.report_hit(hit_position, amount, heavy, true, source_position, health <= 0.0)
 	if health <= 0.0:
+		_death_dir = global_position - source_position
 		_die()
 		return
 	_stagger_accum += amount * (1.6 if heavy else 1.0) * poise_multiplier
@@ -1012,12 +1030,45 @@ func _die() -> void:
 	release_all_thrust()
 	stop_loop(&"SFX_ThrusterLoop")
 	died.emit()
-	FX.explosion(global_position + Vector3.UP * 4.0, 7.0)
-	visual.visible = false
+	if mode == Mode.ROBOT and not _transforming and not _fold_running:
+		# Cae con peso: se doblan las rodillas, se desploma y explota al tocar el suelo.
+		_death_dir.y = 0.0
+		_death_dir = _death_dir.normalized() if _death_dir.length() > 0.1 else global_basis.z
+		_death_len = minf(0.95, respawn_delay * 0.45)
+		_death_t = 0.0
+		FX.metal_sparks(global_position + Vector3.UP * 5.0, -_death_dir, 1.6)
+		FX.hit_flash(global_position + Vector3.UP * 5.0, 7.0, Color(1.0, 0.6, 0.25), 0.25)
+	else:
+		_finish_death()
 	await get_tree().create_timer(respawn_delay).timeout
 	_respawn()
 
+func _finish_death() -> void:
+	_death_t = -1.0
+	FX.explosion(global_position + Vector3.UP * (2.0 if mode == Mode.ROBOT else 4.0), 7.0)
+	visual.visible = false
+	visual.transform = Transform3D.IDENTITY
+
+func _animate_death(delta: float) -> void:
+	if _death_t < 0.0:
+		return
+	var before: float = _death_t
+	_death_t += delta / _death_len
+	if _death_t >= 1.0:
+		_finish_death()
+		return
+	_pose.collapse(_death_t, delta)
+	# Primero cede (rodillas), después vuelca con aceleración hacia donde lo empujaron.
+	var fall: float = pow(clampf((_death_t - 0.22) / 0.78, 0.0, 1.0), 2.4)
+	var local: Vector3 = global_basis.inverse() * _death_dir
+	var axis: Vector3 = Vector3.UP.cross(local).normalized()
+	visual.transform = Transform3D(Basis(axis, fall * 1.35), Vector3.ZERO)
+	if int(before * 7.0) != int(_death_t * 7.0):
+		FX.metal_sparks(global_position + Vector3.UP * lerpf(5.0, 1.5, fall), -_death_dir, 0.8)
+
 func _respawn() -> void:
+	_death_t = -1.0
+	visual.transform = Transform3D.IDENTITY
 	global_transform = _spawn_transform
 	velocity = Vector3.ZERO
 	facing_yaw = global_rotation.y

@@ -17,6 +17,91 @@ const MERGED_NAME: String = "HullMerged"
 
 static var _cache: Dictionary = {}
 
+## E5: zona de daño de cada pivote (0 = ninguna). Va en CUSTOM1.w = zona × 10 + detalle, donde
+## detalle = 0 en piezas procedurales y 1 + oclusión en las modeladas (sin rejilla de paneles).
+const ZONE_OF: Dictionary = {"Neck": 1, "Spine": 2, "Pelvis": 2, "Backpack": 2, "Shoulder_L": 3, "Elbow_L": 3, "WeaponMount_L": 3,
+	"Shoulder_R": 4, "Elbow_R": 4, "WeaponMount_R": 4, "Hip_L": 5, "Knee_L": 5, "Ankle_L": 5, "Hip_R": 6, "Knee_R": 6, "Ankle_R": 6}
+
+static func zone_of(n: Node) -> int:
+	while n != null:
+		var z: int = int(ZONE_OF.get(String(n.name), 0))
+		if z > 0:
+			return z
+		n = n.get_parent()
+	return 0
+
+## Pieza .glb: todas las superficies de casco pasan a UNA con el material único (el color de
+## vértice R = arista y B = oclusión vienen de Blender). El resto (glow, vidrio) queda aparte.
+## loose_role: rol que conserva su material propio (el metal del cañón, que se pone al rojo).
+static func unify_model(model: Node, unified: Material, cache_key: String, zone: int, loose_role: String = "") -> void:
+	for n: Node in model.find_children("*", "MeshInstance3D", true, false):
+		var mi := n as MeshInstance3D
+		if mi.mesh == null:
+			continue
+		var mats: Array[Material] = []
+		var hull: Array[int] = []
+		var rest: Array[int] = []
+		for i: int in mi.mesh.get_surface_count():
+			var m: Material = mi.get_active_material(i)
+			if m is ShaderMaterial and m.has_meta("role") and ROLE_INDEX.has(String(m.get_meta("role"))) and String(m.get_meta("role")) != loose_role:
+				hull.append(i)
+			else:
+				rest.append(i)
+		if hull.is_empty():
+			continue
+		mats.append(unified)
+		var key: String = "%s:%s:%d" % [cache_key, mi.name, zone]
+		var mesh: ArrayMesh = _cache.get(key)
+		if mesh == null:
+			mesh = ArrayMesh.new()
+			_add_model_surface(mesh, mi, hull, zone)
+			for i: int in rest:
+				mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, mi.mesh.surface_get_arrays(i))
+			_cache[key] = mesh
+		for i: int in rest:
+			mats.append(mi.get_active_material(i))
+		mi.mesh = mesh
+		for i: int in mats.size():
+			mi.set_surface_override_material(i, mats[i])
+
+static func _add_model_surface(mesh: ArrayMesh, mi: MeshInstance3D, surfaces: Array[int], zone: int) -> void:
+	var verts := PackedVector3Array()
+	var norms := PackedVector3Array()
+	var cols := PackedColorArray()
+	var c0 := PackedFloat32Array()
+	var c1 := PackedFloat32Array()
+	var idx := PackedInt32Array()
+	for si: int in surfaces:
+		var role: float = float(ROLE_INDEX[String(mi.get_active_material(si).get_meta("role"))])
+		var arr: Array = mi.mesh.surface_get_arrays(si)
+		var sv: PackedVector3Array = arr[Mesh.ARRAY_VERTEX]
+		var sn: PackedVector3Array = arr[Mesh.ARRAY_NORMAL]
+		var sc: PackedColorArray = arr[Mesh.ARRAY_COLOR] if arr[Mesh.ARRAY_COLOR] != null else PackedColorArray()
+		var off: int = verts.size()
+		for i: int in sv.size():
+			var c: Color = sc[i] if sc.size() > i else Color(0, 0, 1)
+			verts.append(sv[i])
+			norms.append(sn[i])
+			cols.append(Color(c.r, 0.0, c.b))
+			c0.append_array([sv[i].x, sv[i].y, sv[i].z, role])
+			c1.append_array([sn[i].x, sn[i].y, sn[i].z, zone * 10.0 + 1.0 + clampf(c.b, 0.0, 1.0)])
+		if arr[Mesh.ARRAY_INDEX] != null:
+			for k: int in arr[Mesh.ARRAY_INDEX] as PackedInt32Array:
+				idx.append(off + k)
+		else:
+			for k: int in sv.size():
+				idx.append(off + k)
+	var arrays: Array = []
+	arrays.resize(Mesh.ARRAY_MAX)
+	arrays[Mesh.ARRAY_VERTEX] = verts
+	arrays[Mesh.ARRAY_NORMAL] = norms
+	arrays[Mesh.ARRAY_COLOR] = cols
+	arrays[Mesh.ARRAY_CUSTOM0] = c0
+	arrays[Mesh.ARRAY_CUSTOM1] = c1
+	arrays[Mesh.ARRAY_INDEX] = idx
+	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays, [], {},
+		(Mesh.ARRAY_CUSTOM_RGBA_FLOAT << Mesh.ARRAY_FORMAT_CUSTOM0_SHIFT) | (Mesh.ARRAY_CUSTOM_RGBA_FLOAT << Mesh.ARRAY_FORMAT_CUSTOM1_SHIFT))
+
 ## Junta las MeshInstance3D hijas directas de cada nodo bajo root (incluido root).
 ## role_of(mat) → índice de rol (0..4) si el material es de casco, -1 si no.
 ## unified: material único de casco. keep(mi) → true para dejar la pieza suelta.
@@ -67,7 +152,7 @@ static func merge_children(parent: Node, role_of: Callable, unified: Material, k
 		mesh = ArrayMesh.new()
 		for gk: Variant in order:
 			var hull: bool = typeof(gk) == TYPE_STRING_NAME
-			_add_surface(mesh, groups[gk], role_of, hull)
+			_add_surface(mesh, groups[gk], role_of, hull, zone_of(parent))
 		if cache_key != "":
 			_cache[cache_key] = mesh
 	var out := MeshInstance3D.new()
@@ -84,7 +169,7 @@ static func merge_children(parent: Node, role_of: Callable, unified: Material, k
 		mi.free()
 	return pieces.size()
 
-static func _add_surface(mesh: ArrayMesh, pieces: Array, role_of: Callable, hull: bool) -> void:
+static func _add_surface(mesh: ArrayMesh, pieces: Array, role_of: Callable, hull: bool, zone: int = 0) -> void:
 	var verts := PackedVector3Array()
 	var norms := PackedVector3Array()
 	var cols := PackedColorArray()
@@ -114,7 +199,7 @@ static func _add_surface(mesh: ArrayMesh, pieces: Array, role_of: Callable, hull
 				uvs.append(su[i] if su.size() > i else Vector2.ZERO)
 				if hull:
 					c0.append_array([v.x, v.y, v.z, role])
-					c1.append_array([n.x, n.y, n.z, 0.0])
+					c1.append_array([n.x, n.y, n.z, zone * 10.0])
 	var arrays: Array = []
 	arrays.resize(Mesh.ARRAY_MAX)
 	arrays[Mesh.ARRAY_VERTEX] = verts
