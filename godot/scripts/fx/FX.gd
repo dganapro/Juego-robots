@@ -270,7 +270,7 @@ static func smoke(pos: Vector3, radius: float) -> void:
 	p.emission_shape = CPUParticles3D.EMISSION_SHAPE_SPHERE
 	p.emission_sphere_radius = radius * 0.7
 
-## E6: vapor blanco a presión de pistones y juntas (transformación).
+## E7: vapor blanco a presión de pistones y juntas (transformación).
 static func steam(pos: Vector3, strength: float) -> void:
 	var p := _particles(pos, int(6.0 + 7.0 * strength), 0.5 + 0.2 * strength, Color(0.92, 0.95, 1.0, 0.7), 1.2 if strength < 1.0 else 1.7, 0.0)
 	p.direction = Vector3.UP

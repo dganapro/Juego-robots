@@ -35,6 +35,9 @@ const ROBOT_SLOTS: Dictionary = {
 	"upper_arm_l": "Shoulder_L", "upper_arm_r": "Shoulder_R", "forearm_l": "Elbow_L", "forearm_r": "Elbow_R",
 	"thigh_l": "Hip_L", "thigh_r": "Hip_R", "shin_l": "Knee_L", "shin_r": "Knee_R",
 	"foot_l": "Ankle_L", "foot_r": "Ankle_R",
+	# E6: faldones y toberas articulados; artillería y caja de misiles del M-9.
+	"skirt_l": "Skirt_L", "skirt_r": "Skirt_R", "nozzle_l": "Nozzle_L", "nozzle_r": "Nozzle_R",
+	"artillery": "ArtilleryMount", "pod": "MissilePod",
 }
 const VEHICLE_SLOT: String = "vehicle"
 ## Distancia máxima de dibujo de las piezas (culling por distancia, además del frustum).

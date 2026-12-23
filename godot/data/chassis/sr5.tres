@@ -36,6 +36,7 @@ stats = {
 "walk_speed": 21.0
 }
 can_transform = true
+model_set = &"sr5"
 vehicle = 2
 vehicle_name = "MOTO"
 vehicle_special = 2

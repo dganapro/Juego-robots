@@ -1,6 +1,6 @@
 class_name MechaAudio
 extends RefCounted
-## E6 · Sonido del mecha: variantes por acción, bucles con fundido (turbina, motor, rotor,
+## E7 · Sonido del mecha: variantes por acción, bucles con fundido (turbina, motor, rotor,
 ## servos) y límite de voces para que la horda no sature el audio ni el celular.
 ## Los archivos salen de tools/audio/mix_sfx.py. Nombre.wav, Nombre_2.wav… son variantes:
 ## cada una tiene su propio reproductor (cambiar el stream de uno cortaría el que suena).

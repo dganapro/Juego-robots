@@ -1,5 +1,5 @@
 extends Node
-## E6 · Graba en video CON SONIDO las transformaciones, dentro de la arena real:
+## E7 · Graba en video CON SONIDO las transformaciones, dentro de la arena real:
 ## godot --path . --write-movie /tmp/t.avi --fixed-fps 30 --resolution 960x540 res://tools/film_transform.tscn
 const IN := preload("res://autoloads/InputSetup.gd")
 

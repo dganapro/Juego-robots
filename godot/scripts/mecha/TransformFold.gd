@@ -12,11 +12,11 @@ extends RefCounted
 ## p = 0 robot · p = 1 caza. De caza a robot se recorre al revés.
 ## g = 0..1 GUARDIÁN tipo GERWALK (Robotech): cuerpo de avión con morro y alas,
 ## piernas hacia abajo y brazos al frente con el arma. Se mezcla sobre p.
-## Helicóptero (M-9): g arma el helicóptero por partes con el mismo plegado (E6).
+## Helicóptero (M-9): g arma el helicóptero por partes con el mismo plegado (E7).
 ## Solo es visual: la física y el estado Transform no cambian de duración.
 
 ## Tramos de cada etapa (inicio, fin) sobre p o g.
-## E6: escalonados (antes casi todo ocurría a la vez) y con encaje: cada pieza se pasa
+## E7: escalonados (antes casi todo ocurría a la vez) y con encaje: cada pieza se pasa
 ## un poco de su sitio y vuelve (snap), justo cuando suena su cierre.
 const PH_PITCH := Vector2(0.06, 0.42)
 const PH_LEGS := Vector2(0.16, 0.5)
@@ -28,7 +28,7 @@ const PH_NOSE := Vector2(0.6, 0.86)
 const PH_SINK := Vector2(0.68, 0.9)
 const SWAP_JET_ON: float = 0.7
 const SWAP_ROBOT_OFF: float = 0.9
-## E6 · helicóptero (M-9): el rotor asoma pronto, el fuselaje al final.
+## E7 · helicóptero (M-9): el rotor asoma pronto, el fuselaje al final.
 const HELI_ON: float = 0.22
 const PH_ROTOR := Vector2(0.3, 0.78)
 const PH_HELI_GUNS := Vector2(0.72, 0.96)
