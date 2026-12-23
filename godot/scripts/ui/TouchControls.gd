@@ -294,7 +294,7 @@ func _hangar_available() -> bool:
 	return hud.director.phase == WaveDirector.Phase.INTERMISSION and not hud.is_picker_open()
 
 ## Opacidad base por prioridad (1 = acción de combate, 0.6 = secundaria).
-const SECONDARY_BUTTONS: Array[StringName] = [&"lock", &"pause", &"descend", &"hangar"]
+const SECONDARY_BUTTONS: Array[StringName] = [&"lock", &"pause", &"descend", &"hangar", &"transform"]
 static func button_emphasis(id: StringName) -> float:
 	return 0.6 if SECONDARY_BUTTONS.has(id) else 1.0
 
@@ -1514,11 +1514,13 @@ func form_radial_positions() -> Array[Dictionary]:
 	var r: float = float(tb.r)
 	for i: int in n:
 		var t: float = 0.5 if n == 1 else float(i) / float(n - 1)
-		var a: float = deg_to_rad(lerpf(-100.0, -10.0, t))
+		# El botón está en el riel superior: el abanico se abre hacia abajo.
+		var top: bool = (tb.pos as Vector2).y < get_viewport().get_visible_rect().size.y * 0.35
+		var a: float = deg_to_rad(lerpf(150.0, 30.0, t) if top else lerpf(-100.0, -10.0, t))
 		var v := Vector2(cos(a), sin(a))
 		if lefty:
 			v.x = -v.x
-		out.append({"form": opts[i], "pos": (tb.pos as Vector2) + v * r * 2.3, "r": r * 0.8})
+		out.append({"form": opts[i], "pos": (tb.pos as Vector2) + v * r * (3.0 if top else 2.3), "r": r * (1.1 if top else 0.8)})
 	return out
 
 func _radial_pick(pos: Vector2) -> int:

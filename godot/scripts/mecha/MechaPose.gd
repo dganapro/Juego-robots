@@ -1,0 +1,340 @@
+class_name MechaPose
+extends RefCounted
+## E4: pose del robot con peso (sustituye al vaivén por senos).
+##   · CADERA hacia el avance, TORSO hacia la mira: límites angulares y amortiguación.
+##     Al caminar hacia atrás la cadera mira al revés y el paso se invierte (no patina).
+##   · PIERNAS con cinemática inversa de dos huesos: el pie se clava en el suelo durante el
+##     apoyo y se mueve a la velocidad real del mecha. Rodillas siempre algo flexionadas.
+##   · BRAZOS: al apuntar, cada antebrazo (el eje del arma) resuelve la dirección al punto de
+##     mira desde su propio hombro. En reposo, codos flexionados hacia DELANTE.
+##   · MASA: el cuerpo cuelga de un muelle; cada pisada, aterrizaje y frenada lo comprime.
+## Solo visual: no toca velocidad, colisión ni facing_yaw. Unidades del rig (diseño).
+
+const HIP_LIMIT: float = 1.4            # rad que la cadera puede separarse del torso
+const HIP_REVERSE: float = 1.66         # a partir de aquí camina hacia atrás
+const HIP_STEP_START: float = 0.8       # parado: gira los pies al pasar de aquí…
+const HIP_STEP_END: float = 0.06        # …hasta quedar alineado
+const TORSO_LIMIT: float = 0.7
+const NECK_LIMIT: float = 0.6
+const ARM_YAW_LIMIT: float = 0.9
+const ARM_PITCH_MIN: float = -1.0
+const ARM_PITCH_MAX: float = 1.15
+const MIN_DUTY: float = 0.26             # fracción mínima del ciclo con el pie apoyado
+const AIM_ELBOW: float = 0.42           # codo flexionado al apuntar (positivo = hacia delante)
+const CANNON_PITCH := Vector2(-0.25, 0.75)
+const CANNON_YAW: float = 0.35
+
+var m: MechaController
+var ok: bool = false
+## Lectura para pruebas: posición del pie apoyado en el mundo y fase de apoyo por pierna.
+var planted: Array[bool] = [true, true]
+var hip_yaw: float = 0.0                # relativo al cuerpo
+
+var _pel: Node3D
+var _spine: Node3D
+var _neck: Node3D
+var _yoke: Node3D
+var _hip: Array[Node3D] = []
+var _knee: Array[Node3D] = []
+var _ank: Array[Node3D] = []
+var _sho: Array[Node3D] = []
+var _elb: Array[Node3D] = []
+var _pel_y: float = 0.0
+var _spine_y: float = 0.0
+var _l1: float = 1.6
+var _l2: float = 1.6
+var _scale: float = 1.0
+
+var _phase: float = 0.0
+var _hip_world: float = 0.0
+var _stepping: bool = false
+var _reverse: bool = false
+var _gait: float = 0.0                  # 0 parado … 1 en marcha
+var _air: float = 0.0                   # 0 suelo … 1 aire
+var _bounce: float = 0.0
+var _bounce_v: float = 0.0
+var _tilt := Vector2.ZERO               # cabeceo y alabeo del cuerpo (muelle)
+var _tilt_v := Vector2.ZERO
+var _aim: float = 0.0
+var _was_ground: bool = true
+var _t: float = 0.0
+
+func _init(mecha: MechaController) -> void:
+	m = mecha
+
+## Tras cambiar de chasis.
+func bind() -> void:
+	ok = false
+	_hip.clear()
+	_knee.clear()
+	_ank.clear()
+	_sho.clear()
+	_elb.clear()
+	_pel = m.get_pivot(&"Pelvis")
+	_spine = m.get_pivot(&"Spine")
+	_neck = m.get_pivot(&"Neck")
+	for s: String in ["L", "R"]:
+		_hip.append(m.get_pivot(StringName("Hip_" + s)))
+		_knee.append(m.get_pivot(StringName("Knee_" + s)))
+		_ank.append(m.get_pivot(StringName("Ankle_" + s)))
+		_sho.append(m.get_pivot(StringName("Shoulder_" + s)))
+		_elb.append(m.get_pivot(StringName("Elbow_" + s)))
+	for list: Array in [[_pel, _spine, _neck], _hip, _knee, _ank, _sho, _elb]:
+		if list.has(null):
+			return
+	_yoke = m.visual.find_child("ArtilleryYoke", true, false) as Node3D
+	_pel_y = _pel.position.y
+	_spine_y = _spine.position.y
+	_l1 = maxf(-_knee[0].position.y, 0.2)
+	_l2 = maxf(-_ank[0].position.y, 0.2)
+	_scale = maxf((_pel.get_parent() as Node3D).scale.y, 0.01)
+	_hip_world = m.facing_yaw
+	_phase = 0.0
+	_bounce = 0.0
+	_bounce_v = 0.0
+	_tilt = Vector2.ZERO
+	_tilt_v = Vector2.ZERO
+	_aim = 0.0
+	ok = true
+
+## Piernas y cadera en neutro (transformación, guardián): el plegado parte de la pose de reposo.
+func neutral() -> void:
+	if not ok:
+		return
+	_pel.position.y = _pel_y
+	_pel.rotation = Vector3.ZERO
+	_spine.position.y = _spine_y
+	for i: int in 2:
+		_sho[i].rotation.y = 0.0
+		_hip[i].rotation.z = 0.0
+		_ank[i].rotation = Vector3.ZERO
+	if _yoke != null:
+		_yoke.rotation = Vector3.ZERO
+	_hip_world = m.facing_yaw
+	hip_yaw = 0.0
+	_gait = 0.0
+	_bounce = 0.0
+	_bounce_v = 0.0
+
+func leg_length() -> float:
+	return _l1 + _l2
+
+## Peso de la puntería 0..1 (pruebas).
+func aim_weight() -> float:
+	return _aim
+
+# =====================================================================
+func update(delta: float, tuck: float, melee: Dictionary) -> void:
+	_t += delta
+	var ground: bool = m.is_on_floor()
+	var sm: float = sqrt(maxf(m.mass, 0.1))
+	_air = move_toward(_air, 0.0 if ground else 1.0, delta * (9.0 if ground else 5.0))
+	var v := Vector3(m.velocity.x, 0.0, m.velocity.z)
+	var speed: float = v.length()
+	_update_hips(delta, v, speed, ground, sm)
+	_update_body(delta, ground, sm)
+	_update_legs(delta, speed, ground, tuck)
+	_update_torso(delta, sm, speed, melee)
+	_update_arms(delta, sm, speed, ground, melee)
+	_was_ground = ground
+
+func _update_hips(delta: float, v: Vector3, speed: float, ground: bool, sm: float) -> void:
+	var body: float = m.facing_yaw
+	var rate: float = 9.0 / sm
+	var want: float = _hip_world
+	if not ground:
+		want = body
+		_reverse = false
+	elif speed > 2.0:
+		_stepping = false
+		var rel: float = angle_difference(body, atan2(-v.x, -v.z))
+		# Histéresis: de lado no alterna entre avanzar y retroceder.
+		if absf(rel) > HIP_REVERSE + (0.0 if _reverse else 0.12):
+			_reverse = true
+		elif absf(rel) < HIP_REVERSE - (0.12 if _reverse else 0.0):
+			_reverse = false
+		if _reverse:
+			rel = angle_difference(PI, rel)
+		want = body + clampf(rel, -HIP_LIMIT, HIP_LIMIT)
+		rate = 13.0 / sm
+	else:
+		_reverse = false
+		var off: float = absf(angle_difference(_hip_world, body))
+		if off > HIP_STEP_START:
+			_stepping = true
+		elif off < HIP_STEP_END:
+			_stepping = false
+		if _stepping:
+			want = body
+			rate = 6.0 / sm
+	_hip_world = lerp_angle(_hip_world, want, 1.0 - exp(-rate * delta))
+	hip_yaw = clampf(angle_difference(body, _hip_world), -HIP_LIMIT, HIP_LIMIT)
+	_hip_world = body + hip_yaw
+	_pel.rotation.y = hip_yaw
+
+## Muelles del cuerpo: altura (pisadas, aterrizaje) y cabeceo/alabeo (acelerar, frenar, girar).
+func _update_body(delta: float, ground: bool, sm: float) -> void:
+	if ground and not _was_ground:
+		_bounce_v -= clampf(m._fall_speed, 0.0, 45.0) * 0.5
+	var acc: Vector3 = m.global_basis.inverse() * m.anim_accel()
+	var lv: Vector3 = m.global_basis.inverse() * m.velocity
+	var ref: float = maxf(m.walk_speed, 1.0)
+	var goal := Vector2.ZERO
+	if ground:
+		# Se echa hacia donde empuja; al soltar o frenar el muelle lo pasa de largo y vuelve.
+		goal.x = clampf(acc.z / 70.0, -1.0, 1.0) * 0.2 + clampf(lv.z / ref, -1.2, 1.2) * 0.13
+		goal.y = clampf(-acc.x / 70.0, -1.0, 1.0) * 0.14 - clampf(lv.x / ref, -1.0, 1.0) * 0.06
+	var h: float = minf(delta, 1.0 / 30.0)
+	var k: float = 95.0 / sm
+	var c: float = 11.0 / sqrt(sm)
+	_tilt_v += ((goal - _tilt) * k - _tilt_v * c) * h
+	_tilt = (_tilt + _tilt_v * h).clamp(Vector2(-0.45, -0.35), Vector2(0.45, 0.35))
+	_bounce_v += (-_bounce * 190.0 / sm - _bounce_v * 15.0 / sqrt(sm)) * h
+	_bounce = clampf(_bounce + _bounce_v * h, -leg_length() * 0.2, leg_length() * 0.05)
+
+func _update_legs(delta: float, speed: float, ground: bool, tuck: float) -> void:
+	var len: float = leg_length()
+	var u: float = speed / _scale                       # unidades del rig por segundo
+	var moving: bool = ground and (speed > 1.0 or _stepping)
+	_gait = move_toward(_gait, 1.0 if moving else 0.0, delta * 6.0)
+	# Cadencia: a más velocidad pasos más largos y algo más rápidos. El apoyo dura lo justo
+	# para que el pie recorra lo mismo que el cuerpo (d · T · v = zancada).
+	var run: float = clampf(speed / maxf(m.walk_speed, 1.0), 0.0, 1.5)
+	# La zancada máxima sale de la pierna: lo que alcanza el tobillo con la cadera a su altura.
+	var crouch: float = len * (0.045 + 0.05 * clampf(run, 0.0, 1.0) * _gait) * (1.0 - _air)
+	var reach: float = 2.0 * sqrt(maxf(pow(len * 0.995, 2.0) - pow(len - crouch, 2.0), 0.01))
+	var period: float = lerpf(1.0, 0.52, clampf(run, 0.0, 1.0)) * sqrt(_scale)
+	period = minf(period, reach / maxf(u * MIN_DUTY, 0.01))     # muy rápido: más cadencia
+	var duty: float = clampf(reach / maxf(u * period, 0.01), MIN_DUTY, 0.62)
+	var stride: float = minf(u * period * duty, reach)
+	if moving:
+		_phase = fposmod(_phase + delta / period * (-1.0 if _reverse else 1.0), 1.0)
+	# Marcha: el cuerpo baja a mitad del apoyo y sube al despegar.
+	var bob: float = -absf(sin(_phase * TAU)) * len * 0.022 * _gait * clampf(run, 0.3, 1.0) * (1.0 - _air)
+	var drop: float = crouch - _bounce - bob
+	_pel.position.y = _pel_y - drop
+	_spine.position.y = _spine_y - drop
+	_pel.rotation.x = _tilt.x * 0.35
+	_pel.rotation.z = (_tilt.y * 0.4 + sin(_phase * TAU) * 0.035 * _gait) * (1.0 - _air)
+	for i: int in 2:
+		var side: float = -1.0 if i == 0 else 1.0
+		var ph: float = fposmod(_phase + 0.5 * float(i), 1.0)
+		var z: float
+		var lift: float = 0.0
+		var toe: float = 0.0
+		var plant: bool = ph < duty
+		if plant:
+			z = lerpf(-stride * 0.5, stride * 0.5, ph / duty)      # −Z = delante
+			toe = -smoothstep(0.72, 1.0, ph / duty) * 0.45         # despega el talón
+			lift = smoothstep(0.72, 1.0, ph / duty) * len * 0.03
+		else:
+			var s: float = (ph - duty) / (1.0 - duty)
+			z = lerpf(stride * 0.5, -stride * 0.5, smoothstep(0.0, 1.0, s))
+			lift = sin(PI * s) * len * lerpf(0.1, 0.24, clampf(run, 0.0, 1.0))
+			toe = lerpf(-0.45, 0.22, s)                            # punta abajo → talón primero
+		# Parado: un pie adelantado, peso repartido (nada de piernas rectas y paralelas).
+		var rest_z: float = side * 0.07 * len
+		z = lerpf(rest_z, z, _gait)
+		lift *= _gait
+		toe *= _gait
+		if moving and plant and not planted[i] and _gait > 0.5:
+			m.pose_footstep(i == 0)
+			_bounce_v -= (0.35 + 0.55 * clampf(run, 0.0, 1.2)) * clampf(m.mass, 0.6, 1.8)
+		planted[i] = plant or not moving
+		var fy: float = -len + drop + lift
+		var a: Vector2 = _solve_leg(fy, z)
+		var hip_x: float = a.x
+		var knee_x: float = a.y
+		var ank_x: float = -(a.x + a.y) + toe - _pel.rotation.x
+		if _air > 0.0:
+			# Aire: piernas sueltas, una más recogida; se arrastran contra la aceleración.
+			var drag: float = clampf((m.global_basis.inverse() * m.velocity).z / maxf(m.walk_speed * 2.0, 1.0), -1.0, 1.0) * 0.3
+			var fold: float = tuck * (1.0 if i == 0 else 0.6)
+			hip_x = lerpf(hip_x, 0.12 + fold + drag, _air)
+			knee_x = lerpf(knee_x, -0.3 - fold * 1.7, _air)
+			ank_x = lerpf(ank_x, -0.35, _air)
+		var kk: float = 1.0 - exp(-60.0 * delta)
+		_hip[i].rotation.x = lerpf(_hip[i].rotation.x, hip_x, kk)
+		_knee[i].rotation.x = lerpf(_knee[i].rotation.x, knee_x, kk)
+		_ank[i].rotation.x = lerpf(_ank[i].rotation.x, ank_x, kk)
+		_hip[i].rotation.z = side * 0.055
+		_ank[i].rotation.z = -side * 0.055 - _pel.rotation.z
+
+## Dos huesos en el plano sagital: (cadera, rodilla) para llevar el tobillo a (y, z).
+func _solve_leg(y: float, z: float) -> Vector2:
+	var d: float = clampf(sqrt(y * y + z * z), absf(_l1 - _l2) + 0.05, _l1 + _l2 - 0.005)
+	var bend: float = acos(clampf((d * d - _l1 * _l1 - _l2 * _l2) / (2.0 * _l1 * _l2), -1.0, 1.0))
+	var line: float = atan2(-z, -y)
+	var beta: float = atan2(_l2 * sin(bend), _l1 + _l2 * cos(bend))
+	return Vector2(line + beta, -bend)
+
+func _update_torso(delta: float, sm: float, speed: float, melee: Dictionary) -> void:
+	var want_aim: bool = m.aim_hold_time > 0.0 and not melee.active
+	_aim = move_toward(_aim, 1.0 if want_aim else 0.0, delta * (7.0 / sm if want_aim else 2.6))
+	var k: float = 1.0 - exp(-(40.0 if melee.active else 13.0 / sm) * delta)
+	# El torso adelanta al cuerpo hacia la mira; al andar contrarrota con la zancada.
+	var lead: float = clampf(angle_difference(m.facing_yaw, m.camera_rig.yaw), -TORSO_LIMIT, TORSO_LIMIT) * _aim
+	var twist: float = -sin(_phase * TAU) * 0.13 * _gait * (1.0 - 0.75 * _aim) * clampf(speed / maxf(m.walk_speed, 1.0), 0.0, 1.0)
+	var breathe: float = sin(_t * 1.5) * 0.012 * (1.0 - _gait)
+	var goal := Vector3(_tilt.x * 0.8 + breathe + m.stagger_pose() * deg_to_rad(-22.0),
+		melee.twist if melee.active else lead + twist, _tilt.y * 0.8 - _pel.rotation.z * 0.6)
+	_spine.rotation = Vector3(lerp_angle(_spine.rotation.x, goal.x, maxf(k, 1.0 - exp(-20.0 * delta))),
+		lerp_angle(_spine.rotation.y, goal.y, k), lerp_angle(_spine.rotation.z, goal.z, k))
+	# La cabeza mira a donde mira la cámara, aunque el cuerpo no apunte.
+	var ny: float = clampf(angle_difference(m.facing_yaw, m.camera_rig.yaw) - _spine.rotation.y, -NECK_LIMIT, NECK_LIMIT)
+	var kn: float = 1.0 - exp(-9.0 * delta)
+	_neck.rotation = Vector3(lerpf(_neck.rotation.x, clampf(m.camera_rig.pitch * 0.6, -0.35, 0.4) - _spine.rotation.x * 0.7, kn),
+		lerpf(_neck.rotation.y, ny, kn), 0.0)
+
+func _update_arms(delta: float, sm: float, speed: float, ground: bool, melee: Dictionary) -> void:
+	var run: float = clampf(speed / maxf(m.walk_speed, 1.0), 0.0, 1.2) * _gait
+	var swing: float = sin(_phase * TAU) * 0.42 * run
+	var target: Vector3 = m.aim_target()
+	var inv: Basis = _spine.global_basis.orthonormalized().inverse()
+	var kick: float = m.arm_kick()
+	for i: int in 2:
+		var side: float = -1.0 if i == 0 else 1.0
+		# Guardia baja: brazos algo abiertos, codos hacia delante y arma lista.
+		var sx: float = 0.02 + (swing if i == 0 else -swing) - _bounce * 0.12 - _tilt.x * 0.5
+		var sy: float = 0.0
+		var sz: float = side * (0.1 + 0.05 * run)
+		var ex: float = 0.5 + 0.35 * run + (0.0 if ground else 0.15)
+		if not ground:
+			sz += clampf(m.air_roll() * 1.4, -0.5, 0.5)
+			sx -= 0.18 * _air
+		if _aim > 0.0:
+			var d: Vector3 = inv * (target - _sho[i].global_position)
+			d = d.normalized()
+			var pitch: float = clampf(asin(clampf(d.y, -1.0, 1.0)), ARM_PITCH_MIN, ARM_PITCH_MAX)
+			var yaw: float = clampf(atan2(-d.x, -d.z), -ARM_YAW_LIMIT, ARM_YAW_LIMIT)
+			var w: float = smoothstep(0.0, 1.0, _aim)
+			sx = lerpf(sx, PI * 0.5 + pitch - AIM_ELBOW + kick * 0.16, w)
+			ex = lerpf(ex, AIM_ELBOW + kick * 0.1, w)
+			sy = yaw * w
+			sz *= 1.0 - w
+		var k: float = 1.0 - exp(-(30.0 if _aim > 0.5 else 14.0 / sm) * delta)
+		if melee.active:
+			k = 1.0 - exp(-40.0 * delta)
+			sy = 0.0
+			if i == 0:
+				sx = melee.arm
+				sz = melee.arm_z
+				ex = 0.18
+			else:
+				# El otro brazo equilibra el corte.
+				sx = -0.35
+				sz = 0.35
+				ex = 0.9
+		_sho[i].rotation = Vector3(lerpf(_sho[i].rotation.x, sx, k), lerpf(_sho[i].rotation.y, sy, k), lerpf(_sho[i].rotation.z, sz, k))
+		_elb[i].rotation.x = lerpf(_elb[i].rotation.x, ex, k)
+	if _yoke != null:
+		_aim_yoke(delta, sm, target, inv)
+
+## Artillería de hombro: sigue la mira en altura y algo en giro, con la inercia del tubo.
+func _aim_yoke(delta: float, sm: float, target: Vector3, inv: Basis) -> void:
+	var goal := Vector3.ZERO
+	if _aim > 0.0:
+		var d: Vector3 = (inv * (target - _yoke.global_position)).normalized()
+		goal.x = clampf(asin(clampf(d.y, -1.0, 1.0)), CANNON_PITCH.x, CANNON_PITCH.y)
+		goal.y = clampf(atan2(-d.x, -d.z), -CANNON_YAW, CANNON_YAW)
+	_yoke.rotation = _yoke.rotation.lerp(goal, 1.0 - exp(-11.0 / sm * delta))

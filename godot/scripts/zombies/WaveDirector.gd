@@ -85,8 +85,9 @@ static func _list(dir: String) -> Array[String]:
 func start() -> void:
 	if net_proxy != null:
 		return
-	for z: Zombie in _alive.duplicate():
-		z.deactivate()
+	for z: Variant in _alive.duplicate():
+		if is_instance_valid(z):
+			(z as Zombie).deactivate()
 	_alive.clear()
 	wave = 0
 	kills = 0

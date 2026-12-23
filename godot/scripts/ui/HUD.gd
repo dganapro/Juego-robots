@@ -14,6 +14,13 @@ extends CanvasLayer
 
 const C_HUD := Color(0.50, 0.91, 1.0)
 const C_HUD_DIM := Color(0.50, 0.91, 1.0, 0.35)
+## Texto secundario legible sobre cielo claro y sobre asfalto.
+const C_SOFT := Color(0.78, 0.94, 1.0, 0.92)
+const STATE_NAMES: Dictionary = {
+	&"Idle": "EN ESPERA", &"Walk": "EN MARCHA", &"Airborne": "EN EL AIRE", &"QuickBoost": "IMPULSO",
+	&"Transform": "TRANSFORMANDO", &"FlightMode": "VUELO", &"Stagger": "ATURDIDO", &"MeleeAttack": "ESPADA",
+	&"FullBurst": "FULL BURST", &"VehicleMode": "VEHÍCULO",
+}
 const C_WARN := Color(1.0, 0.62, 0.24)
 const C_DANGER := Color(1.0, 0.30, 0.24)
 const C_OK := Color(0.45, 1.0, 0.6)
@@ -169,13 +176,13 @@ func _build() -> void:
 
 	var top := _panel(_root, Vector2(24, 24), Vector2(330, 92))
 	_mode_label = _label(top, "GV-3 · ROBOT", 24, C_HUD, Vector2(14, 6))
-	_state_label = _label(top, "IDLE", 15, C_HUD_DIM, Vector2(16, 40))
+	_state_label = _label(top, "EN ESPERA", 15, C_SOFT, Vector2(16, 40))
 	_speed_label = _label(top, "0 km/h", 15, C_HUD, Vector2(16, 62))
 
 	var horde := _panel(_root, Vector2(-304, 24), Vector2(280, 92), false, true)
 	_wave_label = _label(horde, "HANGAR", 24, C_HUD, Vector2(14, 6))
 	_horde_label = _label(horde, "", 15, C_HUD, Vector2(16, 40))
-	_score_label = _label(horde, "", 14, C_HUD_DIM, Vector2(16, 62))
+	_score_label = _label(horde, "", 14, C_SOFT, Vector2(16, 62))
 
 	var vitals := _panel(_root, Vector2(24, -186), Vector2(420, VITALS_H), true)
 	_label(vitals, "AP", 16, C_HUD, Vector2(14, 12))
@@ -184,7 +191,7 @@ func _build() -> void:
 	_label(vitals, "EN", 16, C_HUD, Vector2(14, 56))
 	_en_bar = _bar(vitals, Vector2(52, 58), Vector2(350, 14), C_WARN)
 	_burst_label = _label(vitals, "BURST", 14, Color(1.0, 0.82, 0.35), Vector2(14, 90))
-	_burst_bar = _bar(vitals, Vector2(80, 94), Vector2(322, 10), Color(1.0, 0.82, 0.35))
+	_burst_bar = _bar(vitals, Vector2(136, 94), Vector2(266, 10), Color(1.0, 0.82, 0.35))
 	_burst_bar.value = 0.0
 	# Etapa 4 · peso y carga EN (marca blanca = 100 % del límite)
 	_mass_label = _label(vitals, "PESO", 13, C_HUD, Vector2(14, 116))
@@ -443,6 +450,8 @@ const C_LOAD_WARN: Color = Color(1.0, 0.72, 0.25)
 
 ## Alto del panel de arsenal (4 filas: temperatura, cañón, especial, salva).
 const ARMS_H: float = 162.0
+## En táctil solo queda la fila de Temperatura.
+const ARMS_TOUCH_H: float = 46.0
 
 class HudBar extends Control:
 	## Marca vertical en esta fracción (−1 = sin marca). Temperatura: umbral de purga.
@@ -487,7 +496,7 @@ func _bind() -> void:
 	mecha.energy_changed.connect(func(c: float, m: float) -> void: _en_bar.value = c / m)
 	mecha.mode_changed.connect(func(_m: MechaController.Mode) -> void: _refresh_mode())
 	mecha.chassis_changed.connect(func(_d: ChassisData) -> void: _refresh_mode())
-	mecha.state_changed.connect(func(s: StringName) -> void: _state_label.text = String(s).to_upper())
+	mecha.state_changed.connect(func(s: StringName) -> void: _state_label.text = String(STATE_NAMES.get(s, String(s).to_upper())))
 	mecha.died.connect(func() -> void: _center_msg.text = "SISTEMAS CAÍDOS · REINICIANDO")
 	mecha.respawned.connect(func() -> void: _center_msg.text = "")
 	if weapons != null:
@@ -985,9 +994,17 @@ func set_touch_layout(on: bool) -> void:
 	_arms_panel.anchor_top = 0.0 if on else 1.0
 	_arms_panel.anchor_bottom = _arms_panel.anchor_top
 	_arms_panel.offset_top = 124.0 if on else -186.0
-	_arms_panel.offset_bottom = _arms_panel.offset_top + ARMS_H
+	_arms_panel.offset_bottom = _arms_panel.offset_top + (ARMS_TOUCH_H if on else ARMS_H)
 	_arms_panel.offset_left = -404.0 if on else -404.0
 	_arms_panel.offset_right = _arms_panel.offset_left + 380.0
+	# En táctil la recarga ya se ve en el anillo de cada botón: solo queda la Temperatura
+	# (que además se toca para purgar), sin teclas de PC.
+	for n: Control in [_fire_key, _cannon_key, _cannon_label, _cannon_bar, _special_key, _special_label, _special_bar,
+			_salvo_key, _salvo_label, _salvo_bar]:
+		n.visible = not on
+	_heat_label.position.x = 16.0 if on else 78.0
+	_heat_bar.position.x = 16.0 if on else 80.0
+	_heat_bar.size.x = 348.0 if on else 284.0
 	if on:
 		_help_panel.visible = false
 		_hint_t = 0.0
@@ -1093,7 +1110,7 @@ func _process(delta: float) -> void:
 	_update_horde()
 	var warn: String = ""
 	if weapons != null and weapons.overheated:
-		warn = "¡SOBRECALENTADO! · PURGA CON %s" % ("↑" if _last_input_pad else "X")
+		warn = "¡SOBRECALENTADO! · TOCA TEMPERATURA" if _touch_layout_on else "¡SOBRECALENTADO! · PURGA CON %s" % ("↑" if _last_input_pad else "X")
 	elif melee != null and melee.overheated > 0.0:
 		warn = "NÚCLEO SOBRECALENTADO · VULNERABLE"
 	elif mecha.energy < mecha.boost_energy_cost:
@@ -1121,7 +1138,7 @@ func _process(delta: float) -> void:
 	_break_bonus.modulate.a = _break_label.modulate.a
 	_break_label.scale = _break_label.scale.move_toward(Vector2.ONE, real_dt * 2.0)
 	if mecha.burst >= mecha.burst_max:
-		_burst_label.text = "V · FULL BURST"
+		_burst_label.text = "FULL BURST" if _touch_layout_on or uses_pad() else "V · FULL BURST"
 		_burst_label.modulate.a = 0.55 + 0.45 * sin(_time * 10.0)
 	else:
 		_burst_label.text = "BURST"
@@ -1205,7 +1222,7 @@ func _poll_picker_input() -> void:
 				_pick(i)
 				return
 		if _picker_mode == "upgrade" and director != null:
-			_picker_timer.text = "1-3 o clic · la siguiente oleada empieza en %d s" % int(ceil(director.time_left()))
+			_picker_timer.text = ("Toca una carta · la siguiente oleada empieza en %d s" if _touch_layout_on else "1-3 o clic · la siguiente oleada empieza en %d s") % int(ceil(director.time_left()))
 	elif mecha.input.just_pressed(InputSetup.HANGAR) and director != null and not is_hangar_screen_open() \
 			and (director.phase == WaveDirector.Phase.INTERMISSION or not director.is_running()):
 		open_hangar_screen()
@@ -1220,7 +1237,7 @@ func _update_horde() -> void:
 			_horde_label.text = "Elige un mecha para empezar"
 		WaveDirector.Phase.INTERMISSION:
 			_wave_label.text = "DESCANSO" if director.wave > 0 else "PREPARADO"
-			_horde_label.text = "Siguiente oleada en %d s · H hangar" % int(ceil(director.time_left()))
+			_horde_label.text = ("Siguiente oleada en %d s" if _touch_layout_on else "Siguiente oleada en %d s · H hangar") % int(ceil(director.time_left()))
 		_:
 			_wave_label.text = "OLEADA %d" % director.wave
 			_horde_label.text = "Zombis activos: %d" % director.alive_count()

@@ -860,3 +860,23 @@ Pruebas: 103 (99 + 4 `modelos`). `GODOT_TEST_ONLY=modelos`.
 - Interacción encontrada: las estelas aéreas del robot (4.9a) se encendían justo al volver de caza a robot en pleno vuelo y rompían `_test_vehicle_trails` ("sin colas al volver a robot"). Arreglo en `MechaController`: `AIR_TRAIL_HOLD_AFTER_TRANSFORM` = 1 s sin estelas aéreas tras la transformación. La prueba no se modificó.
 - Suite: **109/109** (87 + 6 vuelo + 6 ui + 6 calidad + 4 modelos).
 
+
+## Etapa E4 · Mecha real, parte 1 (2026-12-23)
+Rama `etapa-e4-mecha-real`. Puntos 1, 2, 3 y 7 del plan aprobado. Sin luces, nodos dinámicos ni shaders nuevos.
+
+**Movimiento (`scripts/mecha/MechaPose.gd`, sustituye al vaivén por senos de `MechaController`)**
+- Causa del "brazos hacia atrás": el codo tenía el signo invertido en los 7 (−14° quieto, −31° corriendo). Ahora flexiona hacia delante.
+- Cadera → avance y torso/cabeza → mira, con límites (`HIP_LIMIT`, `TORSO_LIMIT`, `NECK_LIMIT`) y amortiguación según `mass`. Hacia atrás camina en reversa.
+- Piernas con cinemática inversa: el pie apoyado se queda en el suelo. La zancada máxima sale del largo de la pierna.
+- Muelles de altura e inclinación: pisada, aterrizaje, arranque y frenada.
+- `facing_yaw`, colisión, velocidad y firmas públicas no cambian.
+
+**Puntería**: cada antebrazo apunta al punto de mira desde su hombro. M-9: `ArtilleryYoke` (nuevo pivote) apunta y `ArtilleryMount` sigue haciendo el retroceso.
+
+**Táctil**: preset MOBA con ESPADA y SALTO en columna; FORMA, HANGAR y BLANCO en riel superior; selector de formas hacia abajo. `controles.cfg` lleva `layout/version = 2`: un Clásico o MOBA anterior pasa una sola vez al diseño nuevo (se conservan sensibilidad, escala y opacidad; las posiciones a medida se reinician). HUD táctil sin teclas de PC y sin las filas que ya muestran los botones.
+
+**Otros**: `WaveDirector.start()` ignora zombis ya liberados.
+
+Pruebas: **149/149** (142 + 7). `GODOT_TEST_ONLY=mecha_real`.
+
+**Parte 2 (pendiente)**: puntos 4, 5 y 6: hombros unidos, cuello, pistones, faldones, placas, toberas; shader y hangar; inercia de vuelo, empuje y cámara. También puntas flotantes de Kage e IGNIS y bruma al sol.

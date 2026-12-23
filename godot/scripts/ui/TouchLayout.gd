@@ -37,19 +37,25 @@ const PRO: Dictionary = {
 ## en arco a su alrededor, H1 CAÑÓN (izquierda), H2 SALVA (diagonal), H3 BOOST
 ## (arriba) y la DEFINITIVA en el extremo superior del arco. ESPADA es un
 ## sub-botón pequeño arriba a la derecha del ATAQUE. Pulgar izquierdo: joystick
-## flotante y TRANSFORMAR (5.º elemento "l" = x desde el borde izquierdo; "c" = x
-## desde el centro: HANGAR a la izquierda de la pausa).
+## flotante. ESPADA y SALTO en columna junto al borde. Lo que no se usa en plena pelea
+## va en un RIEL discreto junto a la pausa: HANGAR, FORMA (toque = siguiente, mantener =
+## selector radial con JEEP/HELI/CAZA…) y BLANCO. (5.º elemento: "l" = x desde el borde
+## izquierdo · "c" = x desde el centro.)
 const MOBA: Dictionary = {
-	&"fire": [200, 210, 120, "b"], &"melee": [105, 375, 46, "b"],
+	&"fire": [200, 210, 120, "b"], &"melee": [108, 384, 56, "b"],
 	&"cannon": [446, 167, 62, "b"], &"salvo": [405, 353, 62, "b"], &"boost": [243, 456, 62, "b"],
-	&"special": [388, 563, 70, "b"], &"lock": [130, 560, 46, "b"], &"vertical": [520, 400, 50, "b"],
-	&"transform": [150, 460, 58, "b", "l"], &"hangar": [-120, 100, 44, "t", "c"],
+	&"special": [388, 563, 70, "b"], &"lock": [-350, 88, 42, "t", "c"], &"vertical": [112, 520, 58, "b"],
+	&"transform": [-237, 88, 46, "t", "c"], &"hangar": [-124, 88, 42, "t", "c"],
 }
 ## Ids del abanico de habilidades (arrastrar para apuntar) en MOBA.
 const MOBA_WHEEL: Array[StringName] = [&"cannon", &"salvo", &"boost", &"special"]
 ## Margen seguro (px de 1080p) respecto a los bordes de gestos de Android/HyperOS.
 const SAFE_EDGE_PX: float = 40.0
 const PAUSE_SPEC: Array = [0, 70, 40, "t"]
+
+## Versión del archivo guardado. 2 = E4: el Clásico guardado antes (16 círculos) pasa una
+## sola vez al diseño limpio; quien lo prefiera lo vuelve a elegir en Pausa y se respeta.
+const FILE_VERSION: int = 2
 
 var preset: Preset = Preset.MOBA
 ## Escala global de todos los controles táctiles (0,7..1,4).
@@ -158,6 +164,7 @@ func apply_preset(p: Preset) -> void:
 # =====================================================================
 func save(path: String = DEFAULT_PATH) -> Error:
 	var cf := ConfigFile.new()
+	cf.set_value("layout", "version", FILE_VERSION)
 	cf.set_value("layout", "preset", int(preset))
 	cf.set_value("layout", "opacity", opacity)
 	cf.set_value("layout", "ui_scale", ui_scale)
@@ -189,6 +196,10 @@ func load_from(path: String = DEFAULT_PATH) -> bool:
 		for id: Variant in c:
 			if c[id] is Dictionary:
 				custom[StringName(String(id))] = (c[id] as Dictionary).duplicate()
+	if int(cf.get_value("layout", "version", 1)) < FILE_VERSION:
+		# Las posiciones a medida eran para otros sitios: también se limpian en MOBA.
+		if preset == Preset.CLASSIC or preset == Preset.MOBA:
+			apply_preset(Preset.MOBA)
 	deadzone = clampf(float(cf.get_value("joystick", "deadzone", deadzone)), 0.0, 0.4)
 	joy_sensitivity = clampf(float(cf.get_value("joystick", "sensitivity", joy_sensitivity)), 0.5, 2.0)
 	sprint_edge = bool(cf.get_value("joystick", "sprint_edge", sprint_edge))
