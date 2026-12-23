@@ -207,7 +207,8 @@ static func particle_material(color: Color, energy: float) -> ShaderMaterial:
 	var m := ShaderMaterial.new()
 	m.shader = load("res://art/style/dither_particle.gdshader")
 	var puff: bool = energy <= 0.0
-	m.set_shader_parameter(&"tint", (Color(0.36, 0.27, 0.24) if current == Style.CEL else Color(0.95, 0.80, 0.80, 1.0)) if puff else color)
+	var steam: bool = puff and color.get_luminance() > 0.8   # vapor: conserva su blanco; el humo va oscuro
+	m.set_shader_parameter(&"tint", color if steam else (Color(0.36, 0.27, 0.24) if current == Style.CEL else Color(0.95, 0.80, 0.80, 1.0)) if puff else color)
 	m.set_shader_parameter(&"cel", current == Style.CEL)
 	m.set_shader_parameter(&"energy", energy)
 	m.set_shader_parameter(&"puff", puff)

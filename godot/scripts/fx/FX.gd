@@ -270,6 +270,17 @@ static func smoke(pos: Vector3, radius: float) -> void:
 	p.emission_shape = CPUParticles3D.EMISSION_SHAPE_SPHERE
 	p.emission_sphere_radius = radius * 0.7
 
+## E7: vapor blanco a presión de pistones y juntas (transformación).
+static func steam(pos: Vector3, strength: float) -> void:
+	var p := _particles(pos, int(6.0 + 7.0 * strength), 0.5 + 0.2 * strength, Color(0.92, 0.95, 1.0, 0.7), 1.2 if strength < 1.0 else 1.7, 0.0)
+	p.direction = Vector3.UP
+	p.spread = 95.0
+	p.initial_velocity_min = 4.0 + 3.0 * strength
+	p.initial_velocity_max = 10.0 + 7.0 * strength
+	p.gravity = Vector3(0.0, 2.0, 0.0)
+	p.damping_min = 14.0
+	p.damping_max = 22.0
+
 ## Chispas de metal: abanico que sale de la placa golpeada (daño por zonas).
 static func metal_sparks(pos: Vector3, dir: Vector3, strength: float) -> void:
 	var p := _particles(pos, int(8.0 + 22.0 * strength), 0.35 + 0.3 * strength, Color(1.0, 0.72, 0.28), 0.3 if strength < 0.8 else 0.4)

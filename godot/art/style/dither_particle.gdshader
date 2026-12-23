@@ -25,7 +25,8 @@ void fragment() {
 	}
 	vec2 p = uv * 2.0 - 1.0;
 	float r = length(p);
-	if (puff) { r += 0.13 * sin(atan(p.y, p.x) * 5.0 + seed * 40.0); }
+	float steam = step(0.8, tint.g);   // vapor claro: bordes suaves y sombra gris azulada, no violeta
+	if (puff) { r += mix(0.13, 0.05, steam) * sin(atan(p.y, p.x) * 5.0 + seed * 40.0); }
 	float a = clamp((1.0 - r) * 3.2, 0.0, 1.0) * COLOR.a * tint.a;
 	// Lo que brilla no se transparenta: se consume desde el borde.
 	if (energy > 0.0) { r /= max(pow(COLOR.a, 0.35), 0.01); a = clamp((1.0 - r) * 7.0, 0.0, 1.0); }
@@ -41,7 +42,7 @@ void fragment() {
 	if (cel && !puff) { c = mix(c, vec3(1.0, 0.36, 0.06), 0.45); }
 	if (puff) {
 		float l = dot(p, normalize(vec2(-0.6, -0.8)));
-		c = mix(c * vec3(0.52, 0.42, 0.68), c, smoothstep(-0.12, -0.04, l));
+		c = mix(c * mix(vec3(0.52, 0.42, 0.68), vec3(0.74, 0.81, 0.90), steam), c, smoothstep(-0.12, -0.04, l));
 		if (!cel) { c = mix(c, vec3(1.0, 0.80, 0.62), smoothstep(0.42, 0.48, l) * 0.6); }
 	}
 	else if (energy > 0.0) {

@@ -285,5 +285,6 @@ func _update_bars() -> void:
 func _play(player_name: StringName) -> void:
 	var p := get_node_or_null(NodePath("Audio/" + String(player_name))) as AudioStreamPlayer3D
 	if p != null and p.stream != null:
+		p.bus = &"SFX"
 		p.pitch_scale = randf_range(0.92, 1.08)
 		p.play()

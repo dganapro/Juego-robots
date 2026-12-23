@@ -135,7 +135,7 @@ enum Mode { ROBOT, JET, GUARDIAN }
 ## T1: duración VISUAL del plegado mecánico robot ↔ caza (chasis con TransformFold).
 ## La física cambia de forma a los transform_duration de siempre; el plegado
 ## termina de verse después (no frena el control).
-@export var fold_duration: float = 0.6
+@export var fold_duration: float = 0.95
 @export var transform_energy_cost: float = 8.0
 
 @export_group("Energía")
@@ -217,6 +217,7 @@ var _bank: float = 0.0
 var _thrust: float = 0.0
 var _flames_robot: Array[Node3D] = []
 var _flames_jet: Array[Node3D] = []
+var _flames_back: Dictionary = {}       # llamas de la mochila: apagadas con el cuerpo tumbado (apuntarían al cielo)
 var _wheels: Array[Node3D] = []
 # Etapa 3 · vehículo: marcadores de estela, giro (rad/s) suavizado para la inclinación.
 var _trail_markers: Array[Node3D] = []
@@ -286,6 +287,8 @@ var _melee_spin: float = 0.0
 var _hull_materials: Array[ShaderMaterial] = []
 ## E5: daño por zonas (placas, penalizaciones, cojera).
 var zones: ZoneDamage
+## E7: sonido (variantes, bucles, voces).
+var audio: MechaAudio
 var _death_t: float = -1.0
 var _death_dir: Vector3 = Vector3.FORWARD
 var _death_len: float = 0.9
@@ -335,7 +338,7 @@ func _ready() -> void:
 	facing_yaw = global_rotation.y
 	_capture_default_stats()
 	_bind_visual()
-	_prepare_loop(&"SFX_ThrusterLoop")
+	audio = MechaAudio.new(self, audio_root)
 	state_machine.setup(self)
 	state_machine.state_changed.connect(_on_state_changed)
 	var ws := get_node_or_null("WeaponSystem") as WeaponSystem
@@ -364,6 +367,7 @@ func _physics_process(delta: float) -> void:
 		apply_gravity(delta)
 		move_and_slide()
 		_animate_death(delta)
+		audio.update(delta)
 		return
 	_prev_velocity = velocity
 	state_machine.physics_update(delta)
@@ -406,6 +410,7 @@ func _net_puppet_step(delta: float) -> void:
 			release_all_thrust()
 			stop_loop(&"SFX_ThrusterLoop")
 			FX.explosion(global_position + Vector3.UP * 4.0, 7.0)
+			play_sfx(&"SFX_Explosion", 0.05)
 			died.emit()
 		else:
 			global_position = t.pos
@@ -418,7 +423,7 @@ func _net_puppet_step(delta: float) -> void:
 	if t.transforming and _net_tf_to != to_mode and to_mode != int(mode):
 		_net_tf_to = to_mode
 		_net_tf_t = float(t.blend)
-		play_sfx(&"SFX_Transform", 0.04)
+		begin_transform_fx(to_mode as Mode)
 	if _net_tf_to >= 0:
 		_net_tf_t = minf(_net_tf_t + delta / maxf(transform_duration, 0.05), 1.0)
 		set_transform_blend(_net_tf_t, _net_tf_to as Mode)
@@ -775,10 +780,15 @@ func _bind_visual() -> void:
 	jet_form = visual.get_node_or_null("JetForm") as Node3D
 	heli_form = visual.get_node_or_null("HeliForm") as Node3D
 	_flames_robot.clear()
+	_flames_back.clear()
 	_flames_jet.clear()
 	if robot_form != null:
 		for f: Node in robot_form.find_children("Flame*", "Node3D", true, false):
 			_flames_robot.append(f as Node3D)
+		var pack := robot_form.find_child("Backpack", true, false)
+		for f: Node3D in _flames_robot:
+			if pack != null and pack.is_ancestor_of(f):
+				_flames_back[f] = true
 	_bind_foot_jets()
 	_wheels.clear()
 	_heli_rotor = visual.find_child("HeliRotor", true, false) as Node3D
@@ -806,7 +816,7 @@ func _bind_visual() -> void:
 	_fold_running = false
 	_fold_p = 1.0 if mode == Mode.JET else 0.0
 	_fold_target = _fold_p
-	_fold_g = 1.0 if _gerwalk(mode) else 0.0
+	_fold_g = 1.0 if _fold_guardian(mode) else 0.0
 	_fold_target_g = _fold_g
 	_pose.bind()
 	_hull_materials.clear()
@@ -843,7 +853,7 @@ func set_transform_blend(t: float, to_mode: Mode) -> void:
 	if _fold != null and _fold_handles(mode, to_mode):
 		if not _fold_running:
 			_fold_p = 1.0 if mode == Mode.JET else 0.0
-			_fold_g = 1.0 if _gerwalk(mode) else 0.0
+			_fold_g = 1.0 if _fold_guardian(mode) else 0.0
 			_fold_running = true
 			if _fold.kit:
 				FX.ignite(global_position + Vector3.UP * 3.0, 3.0)
@@ -855,7 +865,7 @@ func _fold_handles(from: Mode, to: Mode) -> bool:
 	if from == to:
 		return false
 	for m: Mode in [from, to]:
-		if m == Mode.GUARDIAN and not _gerwalk(m):
+		if m == Mode.GUARDIAN and not _fold_guardian(m):
 			return false
 	return true
 
@@ -864,20 +874,93 @@ func _fold_handles(from: Mode, to: Mode) -> bool:
 func _gerwalk(m: Mode) -> bool:
 	return m == Mode.GUARDIAN and _fold != null and heli_form == null and _fold.has_gerwalk()
 
+## Guardián que el plegado sabe armar: GERWALK (GV-3) o helicóptero (M-9, E7).
+func _fold_guardian(m: Mode) -> bool:
+	return _gerwalk(m) or (m == Mode.GUARDIAN and _fold != null and _fold.has_heli())
+
 ## Avance del plegado (p: robot→caza, g: →guardián); al llegar deja las formas como el modo final.
 func _update_fold(delta: float) -> void:
 	var step: float = delta / maxf(_fold.duration if _fold.duration > 0.0 else fold_duration, 0.05)
-	var was: float = _fold_p
+	var was_p: float = _fold_p
+	var was_g: float = _fold_g
 	_fold_p = move_toward(_fold_p, _fold_target, step)
 	_fold_g = move_toward(_fold_g, _fold_target_g, step)
+	# El guardián manda si se mueve (caza ↔ guardián mueve los dos a la vez).
+	for st: StringName in (TransformFold.crossed(was_g, _fold_g) if was_g != _fold_g else TransformFold.crossed(was_p, _fold_p)):
+		_fold_stage(st)
 	_fold.apply(_fold_p, _fold_g, _melee_active)
-	if _fold.kit and (was < TransformFold.KIT_ROBOT_OFF) != (_fold_p < TransformFold.KIT_ROBOT_OFF):
+	if _fold.kit and (was_p < TransformFold.KIT_ROBOT_OFF) != (_fold_p < TransformFold.KIT_ROBOT_OFF):
 		FX.ignite(global_position + Vector3.UP * 3.2, 4.5)
 	if _fold_p == _fold_target and _fold_g == _fold_target_g and not _transforming:
 		_fold_running = false
 		if not _gerwalk(mode):
 			_fold.reset()  # robot de pie (oculto si quedó en caza)
 		_apply_mode_visuals(mode)
+
+## Inicio del cambio de forma: acercamiento leve de cámara; sin plegado, un solo sonido.
+func begin_transform_fx(to_mode: Mode) -> void:
+	if not is_ai:
+		camera_rig.fov_kick(-5.0)
+	if _fold == null or not _fold_handles(mode, to_mode):
+		play_sfx(&"SFX_Transform", 0.04)
+
+## E7: cada etapa del plegado suena y suelta chispas o vapor donde ocurre.
+func _fold_stage(st: StringName) -> void:
+	var tone: float = 1.0 / pow(mass, 0.35)   # los pesados suenan más graves
+	var show_fx: bool = visual.is_visible_in_tree()
+	match st:
+		&"unlock":
+			play_sfx(&"SFX_TfUnlock", 0.03, -1.0, tone)
+			_joint_fx([&"Shoulder_L", &"Shoulder_R", &"Hip_L", &"Hip_R"], false, show_fx)
+		&"servo":
+			play_sfx(&"SFX_TfServo", 0.04, 0.0, tone)
+		&"legs":
+			play_sfx(&"SFX_TfLegs", 0.04, 0.0, tone)
+			_joint_fx([&"Knee_L", &"Knee_R"], true, show_fx)
+		&"arms":
+			play_sfx(&"SFX_TfArms", 0.04, -1.0, tone)
+			_joint_fx([&"Shoulder_L", &"Shoulder_R"], true, show_fx)
+		&"wings":
+			# Alas, palas o carrocería: los blindados no tienen hoja que desplegar.
+			if _fold.style == &"crouch" and _fold_target_g < 0.5 and _fold_g < 0.5:
+				play_sfx(&"SFX_TfLegs", 0.04, -2.0, tone * 1.18)
+			else:
+				play_sfx(&"SFX_TfWings", 0.04, 0.0, tone)
+		&"ignite":
+			if _fold_target_g >= 0.5 and _fold.has_heli():
+				play_sfx(&"SFX_TfRotor", 0.02, 0.0, 1.0)
+			elif _fold_target_g >= 0.5 or vehicle_flies():
+				play_sfx(&"SFX_TfJet", 0.03, 0.0, tone)
+			else:
+				play_sfx(&"SFX_TfEngine", 0.03, 0.0, tone)
+		&"lock", &"stand":
+			play_sfx(&"SFX_TfLock" if st == &"lock" else &"SFX_TfStand", 0.03, 0.0, tone)
+			if show_fx:
+				var c: Vector3 = global_position + Vector3.UP * (3.4 if st == &"lock" else 1.0)
+				if not _fold.kit:   # el Kage-Pyro lleva fuego propio
+					FX.steam(c, 1.6)
+				FX.hit_flash(c, 5.0, chassis.color_glow if chassis != null else Color(0.6, 0.9, 1.0), 0.18)
+				if is_on_floor():
+					FX.dust(global_position, 0.9 * sqrt(mass))
+			if not is_ai:
+				camera_rig.add_trauma(0.16)
+				camera_rig.fov_kick(5.0)
+
+## Chispas y vapor en las uniones que se sueltan o encajan.
+func _joint_fx(names: Array[StringName], sparks: bool, show_fx: bool) -> void:
+	if not show_fx or is_ai:
+		return
+	for n: StringName in names:
+		var piv := _pivots.get(n) as Node3D
+		if piv == null:
+			continue
+		if sparks:
+			var out: Vector3 = piv.global_position - (global_position + Vector3.UP * 4.0)
+			FX.metal_sparks(piv.global_position, out.normalized(), 0.35)
+		elif not _fold.kit:
+			FX.steam(piv.global_position, 0.7)
+	if sparks:
+		camera_rig.add_trauma(0.05)
 
 ## true si está en guardián tipo GERWALK (pose de avión con piernas y brazos).
 func is_gerwalk() -> bool:
@@ -891,7 +974,7 @@ func cancel_fold() -> void:
 	_fold.reset()
 	_fold_p = 1.0 if mode == Mode.JET else 0.0
 	_fold_target = _fold_p
-	_fold_g = 1.0 if _gerwalk(mode) else 0.0
+	_fold_g = 1.0 if _fold_guardian(mode) else 0.0
 	_fold_target_g = _fold_g
 
 ## Mezcla de guardián GERWALK (0 … 1; -1 si el chasis no lo tiene).
@@ -1105,6 +1188,7 @@ func _die() -> void:
 func _finish_death() -> void:
 	_death_t = -1.0
 	FX.explosion(global_position + Vector3.UP * (2.0 if mode == Mode.ROBOT else 4.0), 7.0)
+	play_sfx(&"SFX_Explosion", 0.05)
 	visual.visible = false
 	visual.transform = Transform3D.IDENTITY
 
@@ -1217,6 +1301,8 @@ func _animate(delta: float) -> void:
 		start_loop(&"SFX_ThrusterLoop", linear_to_db(clampf(_thrust, 0.2, 1.0)), 0.8 + _thrust * 0.5)
 	else:
 		stop_loop(&"SFX_ThrusterLoop")
+	if audio != null:
+		audio.update(delta)
 	var accel: Vector3 = (velocity - _prev_velocity) / maxf(delta, 0.0001)
 	_anim_accel = _anim_accel.lerp(accel, 1.0 - exp(-12.0 * delta))
 	var local_accel: Vector3 = global_basis.inverse() * accel
@@ -1271,8 +1357,10 @@ func _animate_guardian(delta: float) -> void:
 ## Forma helicóptero (guardián del M-9): rotor desplegado que acelera al despegar.
 func _animate_rotor(delta: float) -> void:
 	var heli: bool = mode == Mode.GUARDIAN or (_transforming and _transform_to == Mode.GUARDIAN)
+	if _fold_running and _fold_guardian(Mode.GUARDIAN):
+		heli = heli or _fold_g > TransformFold.HELI_ON   # al volver a robot el rotor se ve hasta recogerse
 	_heli_rotor.visible = heli
-	if _rotor_folded != null:
+	if _rotor_folded != null and not _fold_running:
 		_rotor_folded.visible = not heli
 	var target: float = (24.0 + 10.0 * _thrust) if heli else 0.0
 	_rotor_spin = move_toward(_rotor_spin, target, delta * (30.0 if heli else 40.0))
@@ -1618,8 +1706,9 @@ func _update_flames() -> void:
 	# El ancho crece con el empuje: con poco empuje el cono visto desde atrás era un
 	# disco blanco que tapaba la silueta del GV-3 (lectura de espalda en combate).
 	var rw: float = 0.25 + _thrust * 0.85
+	var prone: bool = _fold != null and not _fold.unified and (_fold_running or _gerwalk(mode)) and _fold.rig.rotation.x < -0.5
 	for f: Node3D in _flames_robot:
-		f.visible = _thrust > 0.08
+		f.visible = _thrust > 0.08 and not (prone and _flames_back.has(f))
 		f.scale = Vector3(rw, maxf(_thrust * flicker * 1.4, 0.001), rw)
 	var jet_level: float = (maxf(_thrust, 0.25) if vehicle_flies() else _thrust) if mode == Mode.JET else _thrust
 	for f: Node3D in _flames_jet:
@@ -1635,47 +1724,30 @@ func _on_footstep(left: bool) -> void:
 		FX.dust(foot.global_position, 0.35 * sqrt(mass))
 
 # =====================================================================
-# Audio hooks (AudioStreamPlayer3D bajo $Audio; sin stream = silencio sin error)
+# Audio (MechaAudio: variantes, bucles y límite de voces; sin archivo = silencio sin error)
 # =====================================================================
 func play_sfx(player_name: StringName, pitch_variation: float = 0.05, volume_db: float = 0.0, base_pitch: float = 1.0) -> void:
-	var p := audio_root.get_node_or_null(NodePath(player_name)) as AudioStreamPlayer3D
-	if p == null or p.stream == null:
-		return
-	p.pitch_scale = base_pitch * (1.0 + randf_range(-pitch_variation, pitch_variation))
-	p.volume_db = volume_db
-	p.play()
+	if audio != null:
+		audio.play(player_name, pitch_variation, volume_db, base_pitch)
 
 func start_loop(player_name: StringName, volume_db: float = 0.0, pitch: float = 1.0) -> void:
-	var p := audio_root.get_node_or_null(NodePath(player_name)) as AudioStreamPlayer3D
-	if p == null or p.stream == null:
-		return
-	p.volume_db = volume_db
-	p.pitch_scale = pitch
-	if not p.playing:
-		p.play()
+	if audio != null:
+		audio.set_loop(player_name, volume_db, pitch)
 	_loops[player_name] = true
 
 func stop_loop(player_name: StringName) -> void:
 	if not _loops.get(player_name, false):
 		return
 	_loops[player_name] = false
-	var p := audio_root.get_node_or_null(NodePath(player_name)) as AudioStreamPlayer3D
-	if p != null:
-		p.stop()
+	if audio != null:
+		audio.release_loop(player_name)
 
 func is_loop_playing(player_name: StringName) -> bool:
 	return _loops.get(player_name, false)
 
-func _prepare_loop(player_name: StringName) -> void:
-	var p := audio_root.get_node_or_null(NodePath(player_name)) as AudioStreamPlayer3D
-	if p == null or p.stream == null:
-		return
-	var wav := p.stream as AudioStreamWAV
-	if wav != null:
-		var looped := wav.duplicate() as AudioStreamWAV
-		looped.loop_mode = AudioStreamWAV.LOOP_FORWARD
-		looped.loop_begin = 0
-		looped.loop_end = int(wav.get_length() * wav.mix_rate)
-		p.stream = looped
-	elif p.stream is AudioStreamOggVorbis:
-		(p.stream as AudioStreamOggVorbis).loop = true
+## Giro del rotor (rad/s) y de la cadera: los sigue el sonido.
+func rotor_speed() -> float:
+	return _rotor_spin if _heli_rotor != null else 0.0
+
+func hip_turn() -> float:
+	return _pose.hip_yaw

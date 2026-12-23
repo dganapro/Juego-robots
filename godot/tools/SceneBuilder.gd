@@ -386,7 +386,7 @@ static func _ramp(parent: Node, node_name: String, height: float, run: float, wi
 static func _audio(parent: Node, node_name: String, pos: Vector3, file_name: String = "", polyphony: int = 1) -> AudioStreamPlayer3D:
 	var a := AudioStreamPlayer3D.new()
 	# Buses de Settings: el bucle de propulsión es "Ambiente", el resto "SFX".
-	a.bus = &"Ambient" if file_name.contains("Loop") else &"SFX"
+	a.bus = &"Ambient" if (node_name + file_name).contains("Loop") else &"SFX"
 	a.name = node_name
 	a.position = pos
 	a.unit_size = 14.0
