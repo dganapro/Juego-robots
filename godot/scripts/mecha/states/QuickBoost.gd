@@ -9,6 +9,11 @@ var _duration: float = 0.3
 var _hang_air: bool = false
 ## Momento previo conservado (aire/vuelo); decae durante el boost.
 var _carry: Vector3 = Vector3.ZERO
+## Arranque con masa: el empuje sube en RAMP s (más en los pesados), no en un solo tick.
+## _v0 se compensa para que la distancia total del boost sea la misma.
+const RAMP: float = 0.05
+const RAMP_FROM: float = 0.4
+var _ramp: float = RAMP
 
 func enter(_data: Dictionary) -> void:
 	# Embestida: se decide con la velocidad ANTES del dash (no con la del propio boost).
@@ -20,6 +25,14 @@ func enter(_data: Dictionary) -> void:
 	_duration = mecha.boost_duration
 	var k: float = mecha.boost_decay
 	_v0 = distance * k / (1.0 - exp(-k * _duration))
+	_ramp = clampf(RAMP * sqrt(mecha.mass), 0.035, 0.08)
+	var full: float = 0.0
+	var real: float = 0.0
+	for i: int in 48:
+		var ti: float = (float(i) + 0.5) / 48.0 * _duration
+		full += exp(-k * ti)
+		real += exp(-k * ti) * _push(ti)
+	_v0 *= full / real
 	_dir = mecha.get_move_direction()
 	if mecha.is_ground_vehicle():
 		# Vehículo de tierra: turbo hacia el rumbo actual.
@@ -44,7 +57,7 @@ func enter(_data: Dictionary) -> void:
 	if _hang_air or jet:
 		_carry = Vector3(prev.x, 0.0, prev.z) * mecha.boost_momentum_carry
 		vy = prev.y * 0.35
-	mecha.velocity = Vector3(_dir.x * _v0 + _carry.x, vy, _dir.z * _v0 + _carry.z)
+	mecha.velocity = Vector3(_dir.x * _v0 * RAMP_FROM + _carry.x, vy, _dir.z * _v0 * RAMP_FROM + _carry.z)
 	mecha.thrust_spool = 1.0
 	thrust(1.0)
 	mecha.play_sfx(&"SFX_QuickBoost", 0.07)
@@ -55,8 +68,12 @@ func enter(_data: Dictionary) -> void:
 	if ram:
 		ab.start_ram_dash(_dir)
 
+## Fracción del empuje disponible en el instante t.
+func _push(t: float) -> float:
+	return lerpf(RAMP_FROM, 1.0, smoothstep(0.0, _ramp, t))
+
 func physics_update(delta: float) -> void:
-	var speed: float = _v0 * exp(-mecha.boost_decay * time_in_state)
+	var speed: float = _v0 * exp(-mecha.boost_decay * time_in_state) * _push(time_in_state)
 	var carry: Vector3 = _carry * exp(-mecha.boost_carry_decay * time_in_state)
 	mecha.velocity.x = _dir.x * speed + carry.x
 	mecha.velocity.z = _dir.z * speed + carry.z

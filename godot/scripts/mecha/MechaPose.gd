@@ -34,6 +34,8 @@ var _pel: Node3D
 var _spine: Node3D
 var _neck: Node3D
 var _yoke: Node3D
+var _skirt: Array[Node3D] = []
+var _nozzle: Array[Node3D] = []
 var _hip: Array[Node3D] = []
 var _knee: Array[Node3D] = []
 var _ank: Array[Node3D] = []
@@ -85,6 +87,15 @@ func bind() -> void:
 		if list.has(null):
 			return
 	_yoke = m.visual.find_child("ArtilleryYoke", true, false) as Node3D
+	_skirt.clear()
+	_nozzle.clear()
+	for s: String in ["L", "R"]:
+		var sk := m.visual.find_child("Skirt_" + s, true, false) as Node3D
+		var nz := m.visual.find_child("Nozzle_" + s, true, false) as Node3D
+		if sk != null:
+			_skirt.append(sk)
+		if nz != null:
+			_nozzle.append(nz)
 	_pel_y = _pel.position.y
 	_spine_y = _spine.position.y
 	_l1 = maxf(-_knee[0].position.y, 0.2)
@@ -110,6 +121,10 @@ func neutral() -> void:
 		_sho[i].rotation.y = 0.0
 		_hip[i].rotation.z = 0.0
 		_ank[i].rotation = Vector3.ZERO
+	for sk: Node3D in _skirt:
+		sk.rotation = Vector3.ZERO
+	for nz: Node3D in _nozzle:
+		nz.rotation = Vector3.ZERO
 	if _yoke != null:
 		_yoke.rotation = Vector3.ZERO
 	_hip_world = m.facing_yaw
@@ -170,7 +185,25 @@ func update(delta: float, tuck: float, melee: Dictionary) -> void:
 	_update_legs(delta, speed, ground, tuck)
 	_update_torso(delta, sm, speed, melee)
 	_update_arms(delta, sm, speed, ground, melee)
+	_update_plates(delta)
 	_was_ground = ground
+
+## Faldones que el muslo levanta y toberas que apuntan contra el empuje pedido.
+func _update_plates(delta: float) -> void:
+	var k: float = 1.0 - exp(-22.0 * delta)
+	for i: int in _skirt.size():
+		_skirt[i].rotation.x = lerpf(_skirt[i].rotation.x, clampf(_hip[i].rotation.x * 0.85 - 0.06, 0.0, 1.25), k)
+	if _nozzle.is_empty():
+		return
+	# Con empuje: hacia abajo si sube, hacia atrás si avanza, de lado si se desplaza.
+	var lv: Vector3 = m.global_basis.inverse() * m.velocity
+	var ref: float = maxf(m.walk_speed, 1.0)
+	var w: float = clampf(m.thrust_level() * 1.4, 0.0, 1.0)
+	var down: float = clampf(0.25 + lv.y / 14.0 + 0.5 * _air, 0.0, 1.0)
+	var goal := Vector3(clampf(down * 0.95 + lv.z / ref * 0.35, -0.3, 1.1) * w, clampf(-lv.x / ref, -1.0, 1.0) * 0.45 * w, 0.0)
+	var kn: float = 1.0 - exp(-10.0 * delta)
+	for nz: Node3D in _nozzle:
+		nz.rotation = nz.rotation.lerp(goal, kn)
 
 func _update_hips(delta: float, v: Vector3, speed: float, ground: bool, sm: float) -> void:
 	var body: float = m.facing_yaw
