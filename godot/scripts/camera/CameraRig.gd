@@ -27,6 +27,8 @@ extends Node3D
 @export var base_fov: float = 70.0
 @export var speed_fov_bonus: float = 14.0
 @export var speed_for_max_effect: float = 60.0
+## FOV extra al deslizar con sprint (E6).
+@export var skate_fov_bonus: float = 5.0
 @export var dynamic_sharpness: float = 4.0
 
 @export_group("Vuelo")
@@ -239,7 +241,8 @@ func _process(delta: float) -> void:
 	_desired_len = lerpf(_desired_len, base_spring_length + speed_spring_bonus * s, dyn_k)
 	_resolve_collision(real_dt)
 	_fov_kick = lerpf(_fov_kick, 0.0, 1.0 - exp(-7.0 * real_dt))
-	_dynamic_fov = lerpf(_dynamic_fov, base_fov + speed_fov_bonus * s, dyn_k)
+	var skate: float = skate_fov_bonus if _mecha != null and _mecha.is_skating() and _mecha.sprint_factor() > 1.0 else 0.0
+	_dynamic_fov = lerpf(_dynamic_fov, base_fov + speed_fov_bonus * s + skate, dyn_k)
 	camera.fov = clampf(_dynamic_fov + _fov_kick, 40.0, max_total_fov)
 
 	# Shake por trauma (cuadrático: los golpes pequeños casi no sacuden)

@@ -187,6 +187,7 @@ func _run() -> void:
 	await _run_only("mecha_real")
 	await _run_only("mecha_forma")
 	await _run_only("zonas")
+	await _run_only("deslizar")
 
 	_finish()
 
@@ -199,7 +200,11 @@ func _finish() -> void:
 
 func _run_only(group: String) -> void:
 	match group:
-		"zonas":
+		"deslizar":
+			await _test_e6_steps_then_skate()
+			await _test_e6_sprint_skate()
+			await _test_e6_skid_and_release()
+			await _test_e6_all_chassis()
 			_test_e5_gv3_model()
 			_test_e6_blender_mechs()
 			await _test_e6_pauldrons_stay()
@@ -5846,8 +5851,10 @@ func _test_e4_hips_follow_travel() -> void:
 		ok, " · ".join(out))
 
 ## El pie apoyado se queda quieto en el suelo aunque el cuerpo avance.
+## Mide la marcha: E6 cambia los pasos por deslizamiento a los 0,6 s, así que aquí se apaga.
 func _test_e4_feet_planted() -> void:
 	await _reset_gv3(E4_SPOT)
+	gv3.skate_enabled = false
 	Input.action_press("move_forward")
 	await _frames(40)
 	var slip: float = 0.0
@@ -5876,6 +5883,7 @@ func _test_e4_feet_planted() -> void:
 			prev[f] = p
 			was[f] = pl
 	_release_all()
+	gv3.skate_enabled = true
 	var ratio: float = (slip / maxf(n, 1)) / maxf(travel / 60.0, 0.001)
 	_check("Mecha real: el pie apoyado se clava (resbala menos del 30 % de lo que avanza el cuerpo) y el otro se levanta",
 		ratio < 0.3 and steps >= 2 and max_y - min_y > gv3.chassis.height * 0.03,
@@ -6242,3 +6250,113 @@ func _test_e4_boost_ramp() -> void:
 	var d: float = p0.distance_to(gv3.global_position)
 	_check("Forma: el impulso sube en unos ticks (no de golpe) y conserva su distancia",
 		first < peak * 0.7 and absf(d - gv3.boost_distance) < gv3.boost_distance * 0.12, "primer tick %.0f · pico %.0f m/s · %.1f de %.1f m" % [first, peak, d, gv3.boost_distance])
+
+# =====================================================================
+# E6: primeros pasos a pie, luego deslizamiento (sprint = más rápido)
+# =====================================================================
+## Pista libre y armado limpio. Devuelve la máscara para restaurarla al final.
+func _e6_start(id: String = "gv3") -> int:
+	gv3.apply_chassis(_chassis(id))
+	_clear_build(gv3.get_node("Build") as BuildManager)
+	var mask: int = await _clear_track()
+	await _reset_gv3(E4_SPOT)
+	return mask
+
+## Cambios de apoyo (pasos) durante n ticks.
+func _e6_steps(n: int) -> int:
+	var steps: int = 0
+	var was: Array[bool] = [gv3.pose().planted[0], gv3.pose().planted[1]]
+	for i: int in n:
+		await _frames(1)
+		for f: int in 2:
+			if gv3.pose().planted[f] and not was[f]:
+				steps += 1
+			was[f] = gv3.pose().planted[f]
+	return steps
+
+func _test_e6_steps_then_skate() -> void:
+	var mask: int = await _e6_start()
+	Input.action_press(&"move_forward")
+	var early: int = await _e6_steps(35)
+	var walk_v: float = gv3.horizontal_speed()
+	var walking: bool = not gv3.is_skating()
+	await _frames(40)
+	var late: int = await _e6_steps(45)
+	var v: float = gv3.horizontal_speed()
+	var sk: bool = gv3.is_skating() and gv3.pose().skate_weight() > 0.95 and gv3.thrust_level() > 0.3
+	var en: bool = is_equal_approx(gv3.energy, gv3.max_energy)
+	_release_all()
+	gv3.collision_mask = mask
+	_check("Deslizar: al principio da pasos y luego patina a velocidad completa sin mover los pies ni gastar EN",
+		walking and early >= 2 and walk_v < gv3.walk_speed * 0.65 and sk and late == 0 and absf(v - gv3.walk_speed) < 0.5 and en,
+		"pasos %d a %.1f m/s · luego pasos %d a %.1f m/s · desliza %s · EN llena %s" % [early, walk_v, late, v, sk, en])
+
+func _test_e6_sprint_skate() -> void:
+	var mask: int = await _e6_start()
+	Input.action_press(&"move_forward")
+	Input.action_press(&"sprint")
+	await _frames(6)
+	var at_once: bool = gv3.is_skating()
+	var steps: int = await _e6_steps(60)
+	var v: float = gv3.horizontal_speed()
+	var en: bool = is_equal_approx(gv3.energy, gv3.max_energy)
+	Input.action_release(&"sprint")
+	await _frames(45)
+	var back: float = gv3.horizontal_speed()
+	var still: bool = gv3.is_skating()
+	_release_all()
+	gv3.collision_mask = mask
+	_check("Deslizar: con sprint patina de inmediato y más rápido; al soltarlo sigue deslizando a velocidad normal",
+		at_once and steps == 0 and absf(v - gv3.walk_speed * 1.6) < 0.6 and en and still and absf(back - gv3.walk_speed) < 0.6,
+		"inmediato %s · pasos %d · %.1f m/s · EN llena %s · al soltar %.1f m/s" % [at_once, steps, v, en, back])
+
+## Al soltar derrapa, vuelve a andar y se queda quieto; invertir el sentido no corta el deslizamiento.
+func _test_e6_skid_and_release() -> void:
+	var mask: int = await _e6_start()
+	Input.action_press(&"move_forward")
+	await _frames(90)
+	var p0: Vector3 = gv3.global_position
+	_release_all()
+	await _frames(120)
+	var skid: float = p0.distance_to(gv3.global_position)
+	var idle: bool = gv3.state_machine.current_name() == &"Idle" and not gv3.is_skating() and gv3.thrust_level() < 0.05
+	await _reset_gv3(E4_SPOT)
+	Input.action_press(&"move_right")
+	await _frames(90)
+	Input.action_release(&"move_right")
+	Input.action_press(&"move_left")
+	var kept: bool = true
+	for i: int in 70:
+		await _frames(1)
+		kept = kept and gv3.is_skating()
+	var vx: float = gv3.velocity.x
+	_release_all()
+	gv3.collision_mask = mask
+	_check("Deslizar: al soltar derrapa unos metros y para; invertir el sentido frena y vuelve sin dejar de patinar",
+		skid > 3.5 and skid < 8.0 and idle and kept and vx < -gv3.walk_speed * 0.8,
+		"derrape %.1f m · quieto %s · invertido %.1f m/s · sin cortes %s" % [skid, idle, vx, kept])
+
+## Los 7: codos y pies correctos patinando, llamas de talón solo al deslizar.
+func _test_e6_all_chassis() -> void:
+	var bad: Array = []
+	var out: Array[String] = []
+	for id: String in E4_CHASSIS:
+		var mask: int = await _e6_start(id)
+		var jets: Array[Node] = gv3.visual.find_children("HeelJet", "Node3D", true, false)
+		var off: bool = jets.size() == 2 and jets.all(func(j: Node) -> bool: return not (j as Node3D).visible)
+		var rest: float = _e4_world_foot(0).y - gv3.global_position.y
+		Input.action_press(&"move_forward")
+		Input.action_press(&"sprint")
+		await _frames(75)
+		var on: bool = jets.size() == 2 and jets.all(func(j: Node) -> bool: return (j as Node3D).visible)
+		var worst: float = 0.0
+		for f: int in 2:
+			worst = maxf(worst, absf(_e4_world_foot(f).y - gv3.global_position.y - rest) / gv3.chassis.height)
+		if not off or not on or not gv3.is_skating() or worst > 0.04:
+			bad.append([id, off, on, gv3.is_skating(), snappedf(worst, 0.001)])
+		out.append("%s %.0f m/s" % [id, gv3.horizontal_speed()])
+		_release_all()
+		gv3.collision_mask = mask
+	gv3.apply_chassis(_chassis("gv3"))
+	await _reset_gv3()
+	_check("Deslizar: los 7 chasis patinan con los pies en el suelo y llamas de talón solo al deslizar", bad.is_empty(), "%s · %s" % [" · ".join(out), bad])
