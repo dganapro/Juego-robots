@@ -5,13 +5,13 @@ extends RefCounted
 ## todo material presente o futuro cambia sin tocar chasis, zombis ni arena, y
 ## CLASSIC devuelve el código original.
 
-enum Style { CLASSIC, PAINTED, PAINTED_PIXEL }
+enum Style { CLASSIC, PAINTED, PAINTED_PIXEL, CEL }
 
 const TOON: String = "res://art/style/toon_common.gdshaderinc"
 ## shader → [fuerza del contraluz, saturación, gamma de aclarado, código extra]
 const TARGETS: Dictionary = {
-	"res://art/mecha/mecha_hull.gdshader": [1.5, 1.4, 0.95, "METALLIC = 0.0; ROUGHNESS = clamp(ROUGHNESS, 0.25, 0.8); SPECULAR = 0.0; RIM = 0.0;"],
-	"res://art/zombie/zombie_skin.gdshader": [1.2, 1.9, 0.66, "ALBEDO *= vec3(1.05, 1.35, 0.80); ROUGHNESS = 0.9; SPECULAR = 0.0; RIM = 0.0;"],
+	"res://art/mecha/mecha_hull.gdshader": [1.5, 1.4, 0.95, "METALLIC = 0.0; ROUGHNESS = clamp(ROUGHNESS, 0.25, 0.8); SPECULAR = 0.0; RIM = 0.0; EMISSION *= mix(1.0, 0.35, clamp(seam * (1.0 - overdrive), 0.0, 1.0));"],
+	"res://art/zombie/zombie_skin.gdshader": [1.2, 1.7, 0.62, "ALBEDO *= vec3(1.02, 1.22, 0.84); ROUGHNESS = 0.9; SPECULAR = 0.0; RIM = 0.0;"],
 	"res://art/env/concrete.gdshader": [0.0, 1.0, 0.92, "ALBEDO *= vec3(1.0, 0.93, 0.88); ROUGHNESS = 1.0; SPECULAR = 0.0;"],
 	"res://art/env/steel.gdshader": [0.0, 1.35, 0.85, "METALLIC = 0.0; ROUGHNESS = 0.9; SPECULAR = 0.0;"],
 	"res://art/env/asphalt.gdshader": [0.0, 0.9, 0.66, """ALBEDO *= vec3(0.92, 0.90, 1.08);
@@ -19,6 +19,21 @@ const TARGETS: Dictionary = {
 	float gm = smoothstep(0.585, 0.60, gv) * smoothstep(road_half_width - 1.0, road_half_width + 5.0, abs(wpos.x) + 6.0 * vnoise(wpos * 0.21));
 	vec3 grass = mix(vec3(0.56, 0.33, 0.10), vec3(0.74, 0.47, 0.14), smoothstep(0.48, 0.52, vnoise(wpos * vec3(0.9, 1.0, 2.6))));
 	ALBEDO = mix(ALBEDO, grass, gm * step(0.6, wnorm.y));
+	ROUGHNESS = 1.0; SPECULAR = 0.0;"""],
+}
+
+## CEL: cómic nítido (sombras de tinta, arena ocre, cielo turquesa a ámbar).
+const CEL_TARGETS: Dictionary = {
+	"res://art/mecha/mecha_hull.gdshader": [1.3, 1.30, 1.18, "ALBEDO /= 1.0 - seam * panel_depth * 0.75; METALLIC = 0.0; ROUGHNESS = clamp(ROUGHNESS, 0.2, 0.75); SPECULAR = 0.0; RIM = 0.0; EMISSION *= mix(1.0, 0.45, clamp(seam * (1.0 - overdrive), 0.0, 1.0));"],
+	"res://art/zombie/zombie_skin.gdshader": [1.2, 1.35, 0.95, "ALBEDO *= vec3(1.10, 1.08, 0.82); ROUGHNESS = 0.8; SPECULAR = 0.0; RIM = 0.0;"],
+	"res://art/env/concrete.gdshader": [0.0, 1.0, 1.12, "ALBEDO *= vec3(1.0, 0.95, 0.88); ALBEDO = mix(ALBEDO, vec3(0.80, 0.45, 0.13), smoothstep(3.2, 0.0, wpos.y + 1.6 * fbm(wpos * 0.25)) * 0.75); ROUGHNESS = 1.0; SPECULAR = 0.0;"],
+	"res://art/env/steel.gdshader": [0.0, 1.35, 1.05, "METALLIC = 0.0; ROUGHNESS = 0.7; SPECULAR = 0.0;"],
+	"res://art/env/asphalt.gdshader": [0.0, 0.9, 0.86, """ALBEDO *= vec3(1.12, 1.0, 0.92);
+	float gv = fbm(vec3(wpos.xz * 0.035, 40.0)) + 0.05 * vnoise(wpos * 1.1);
+	float gm = smoothstep(0.455, 0.475, gv + 0.10 * smoothstep(road_half_width - 3.0, road_half_width + 14.0, abs(wpos.x)) - 0.05);
+	float ripple = smoothstep(0.46, 0.54, vnoise(vec3(wpos.x * 0.10 + wpos.z * 0.05, 3.0, wpos.z * 0.75 + 2.0 * vnoise(wpos * 0.12))));
+	vec3 sand = mix(vec3(0.64, 0.36, 0.13), vec3(0.73, 0.44, 0.17), ripple);
+	ALBEDO = mix(ALBEDO, sand, gm * step(0.6, wnorm.y));
 	ROUGHNESS = 1.0; SPECULAR = 0.0;"""],
 }
 
@@ -38,13 +53,13 @@ static func set_style(s: int) -> void:
 		if not _orig.has(path):
 			_orig[path] = sh.code
 			_keep.append(sh)
-		sh.code = _painted_code(_orig[path], TARGETS[path]) if is_painted() else String(_orig[path])
+		sh.code = _painted_code(_orig[path], (CEL_TARGETS if current == Style.CEL else TARGETS)[path]) if is_painted() else String(_orig[path])
 
 static func _painted_code(src: String, p: Array) -> String:
 	var end: int = src.rfind("}")
 	var tail: String = "\tALBEDO = gav_grade(ALBEDO, %.3f, %.3f);\n\t%s\n}\n" % [p[1], p[2], p[3]]
 	var at: int = src.find("void fragment()")
-	return src.substr(0, at) + "#define GAV_RIM %.2f\n#include \"%s\"\n" % [p[0], TOON] + src.substr(at, end - at) + tail
+	return src.substr(0, at) + ("#define GAV_CEL\n" if current == Style.CEL else "") + "#define GAV_RIM %.2f\n#include \"%s\"\n" % [p[0], TOON] + src.substr(at, end - at) + tail
 
 ## Cielo, sol, ambiente y niebla. Llamar después de Settings.apply().
 static func apply_environment(arena: Node) -> void:
@@ -55,7 +70,7 @@ static func apply_environment(arena: Node) -> void:
 	var to_sun: Vector3 = sun.global_basis.z
 	var flat := Vector3(to_sun.x, 0.0, to_sun.z).normalized()
 	var m := ShaderMaterial.new()
-	m.shader = load("res://art/style/sky_painted.gdshader")
+	m.shader = load("res://art/style/sky_cel.gdshader" if current == Style.CEL else "res://art/style/sky_painted.gdshader")
 	m.set_shader_parameter(&"sun_dir", (flat + Vector3.UP * 0.27).normalized())
 	var env := we.environment.duplicate() as Environment  # el de la escena queda intacto para CLASSIC
 	we.environment = env
@@ -79,6 +94,14 @@ static func apply_environment(arena: Node) -> void:
 	sun.light_color = Color(1.0, 0.76, 0.46)
 	sun.light_energy = 1.65
 	sun.shadow_blur = 0.5
+	if current == Style.CEL:
+		env.ambient_light_color = Color(0.46, 0.50, 0.66)
+		env.ambient_light_energy = 0.36
+		env.fog_light_color = Color(0.93, 0.70, 0.40)
+		env.fog_density = 0.0016
+		sun.light_color = Color(1.0, 0.90, 0.72)
+		sun.light_energy = 2.0
+		sun.shadow_blur = 0.25
 
 ## Contorno de tinta: un paso extra en los materiales de casco y piel bajo `root`.
 static func outline(root: Node) -> void:
@@ -95,11 +118,11 @@ static func outline(root: Node) -> void:
 		for mat: Variant in mats:
 			var sm := mat as ShaderMaterial
 			if sm != null and sm.shader != null and (sm.shader.resource_path.ends_with("mecha_hull.gdshader") or sm.shader.resource_path.ends_with("zombie_skin.gdshader")):
-				sm.next_pass = _ink if is_painted() else null
+				sm.next_pass = _ink if current == Style.PAINTED else null  # B dibuja su contorno en el píxel
 
 ## Copas otoñales tras el muro, al pie de los muros y junto a las ruinas (sin colisión, 1 MultiMesh).
 static func add_foliage(arena: Node3D) -> void:
-	if not is_painted() or arena.has_node("Foliage"):
+	if not is_painted() or current == Style.CEL or arena.has_node("Foliage"):
 		return
 	var st := SurfaceTool.new()
 	var rng := RandomNumberGenerator.new()
@@ -154,25 +177,37 @@ static func particle_material(color: Color, energy: float) -> ShaderMaterial:
 	var m := ShaderMaterial.new()
 	m.shader = load("res://art/style/dither_particle.gdshader")
 	var puff: bool = energy <= 0.0
-	m.set_shader_parameter(&"tint", Color(0.95, 0.80, 0.80, 1.0) if puff else color)
+	m.set_shader_parameter(&"tint", (Color(0.36, 0.27, 0.24) if current == Style.CEL else Color(0.95, 0.80, 0.80, 1.0)) if puff else color)
+	m.set_shader_parameter(&"cel", current == Style.CEL)
 	m.set_shader_parameter(&"energy", energy)
 	m.set_shader_parameter(&"puff", puff)
+	if current == Style.PAINTED_PIXEL:
+		var win := (Engine.get_main_loop() as SceneTree).root
+		m.set_shader_parameter(&"snap", pixel_cell(float(win.size.y)))
 	return m
 
-## Pixelado de primer plano (solo PAINTED_PIXEL): malla a pantalla completa hija de la cámara.
+## Píxel de personajes (solo PAINTED_PIXEL): malla a pantalla completa hija de la cámara.
 static func attach_pixel(cam: Camera3D) -> void:
+	if current == Style.CEL and not cam.has_node("InkPost"):
+		_fullscreen(cam, MeshInstance3D.new(), "InkPost", "res://art/style/ink_post.gdshader")
 	if current != Style.PAINTED_PIXEL or cam.has_node("PixelPost"):
 		return
-	cam.get_viewport().msaa_3d = Viewport.MSAA_DISABLED  # el píxel no necesita suavizado
+	_fullscreen(cam, PixelActors.new(), "PixelPost", "res://art/style/pixel_post.gdshader")
+
+static func _fullscreen(cam: Camera3D, mi: MeshInstance3D, n: String, shader: String) -> void:
 	var q := QuadMesh.new()
 	q.size = Vector2(2, 2)
-	var mi := MeshInstance3D.new()
-	mi.name = "PixelPost"
+	mi.name = n
 	mi.mesh = q
 	mi.extra_cull_margin = 16384.0
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	var m := ShaderMaterial.new()
-	m.shader = load("res://art/style/pixel_post.gdshader")
-	m.render_priority = 127
+	m.shader = load(shader)
+	m.render_priority = -128  # antes que lo translúcido: el fuego queda delante
 	mi.material_override = m
 	mi.position = Vector3(0, 0, -1)
 	cam.add_child(mi)
+
+## Tamaño de celda en píxeles de pantalla: ~360 líneas virtuales en cualquier resolución.
+static func pixel_cell(viewport_height: float) -> float:
+	return maxf(2.0, roundf(viewport_height / 360.0))

@@ -1,8 +1,8 @@
 extends Node
 ## Partida normal con el estilo nuevo. Abrir tools/probar_estilo.tscn y pulsar F6.
-## F2 cambia de estilo (pintado → pintado + píxel → clásico) y reinicia la partida.
+## F2 cambia de estilo (cómic → clásico → pintado → píxel) y reinicia la partida.
 
-static var style: int = ArtStyle.Style.PAINTED
+static var style: int = ArtStyle.Style.CEL
 var _main: Node
 var _t: float = 0.0
 
@@ -32,6 +32,6 @@ func _process(delta: float) -> void:
 func _unhandled_key_input(e: InputEvent) -> void:
 	var k := e as InputEventKey
 	if k != null and k.pressed and not k.echo and k.keycode == KEY_F2:
-		style = (style + 1) % 3
+		style = (style + 1) % 4
 		get_tree().paused = false
 		get_tree().reload_current_scene()
