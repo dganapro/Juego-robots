@@ -38,6 +38,7 @@ stats = {
 }
 armor = 0.25
 can_transform = true
+model_set = &"titan01"
 vehicle = 4
 vehicle_name = "ACORAZADO"
 vehicle_special = 4

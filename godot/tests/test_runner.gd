@@ -201,6 +201,7 @@ func _run_only(group: String) -> void:
 	match group:
 		"zonas":
 			_test_e5_gv3_model()
+			_test_e6_blender_mechs()
 			await _test_e5_zone_damage()
 			await _test_e5_zone_repair_and_death()
 			await _test_e5_particles_start()
@@ -6006,6 +6007,55 @@ func _test_e5_gv3_model() -> void:
 	_check("E5 GV-3 de Blender: 14 piezas, 11 placas desprendibles, armas modeladas y presupuesto (≤ 40 superficies, ≤ 24 k triángulos)",
 		slots.size() >= 14 and plates == 11 and gun_ok and dc <= 40 and tris <= 24000,
 		"piezas %d · placas %d · superficies %d · triángulos %d" % [slots.size(), plates, dc, tris])
+
+## E6: los otros 6 chasis también van modelados. Se mide lo que se VE (el modelo, no el
+## esqueleto por código): completos, con placas, dentro de presupuesto y sin piezas sueltas.
+func _test_e6_blender_mechs() -> void:
+	var bad: Array = []
+	var detail: PackedStringArray = []
+	for id: String in E4_CHASSIS:
+		if id == "gv3":
+			continue
+		var v: Node3D = ChassisBuilder.build_visual(_chassis(id))
+		var form: Node = v.get_node("RobotForm")
+		var slots: PackedStringArray = v.get_meta(&"glb_slots", PackedStringArray())
+		for s: String in ["head", "torso", "pelvis", "backpack", "upper_arm_l", "upper_arm_r", "forearm_l", "forearm_r",
+				"thigh_l", "thigh_r", "shin_l", "shin_r", "foot_l", "foot_r"]:
+			if not slots.has(s):
+				bad.append([id, "falta", s])
+		var plates: int = form.find_children("Plate_*", "MeshInstance3D", true, false).size()
+		var dc: int = MeshMerge.surface_count(form)
+		var tris: int = 0
+		for n: Node in form.find_children("*", "MeshInstance3D", true, false):
+			var mesh: Mesh = (n as MeshInstance3D).mesh
+			for i: int in mesh.get_surface_count():
+				var arr: Array = mesh.surface_get_arrays(i)
+				tris += ((arr[Mesh.ARRAY_INDEX] as PackedInt32Array).size() if arr[Mesh.ARRAY_INDEX] != null else (arr[Mesh.ARRAY_VERTEX] as PackedVector3Array).size()) / 3
+		if plates < 9 or dc > 56 or tris > 26000:
+			bad.append([id, "placas", plates, "superficies", dc, "triángulos", tris])
+		# Cada pieza toca a la que la sostiene: ni brazos ni cabeza flotando.
+		for pair: Array in [["head", "torso"], ["upper_arm_l", "torso"], ["upper_arm_r", "torso"], ["forearm_l", "upper_arm_l"],
+				["forearm_r", "upper_arm_r"], ["pelvis", "torso"], ["thigh_l", "pelvis"], ["thigh_r", "pelvis"],
+				["shin_l", "thigh_l"], ["shin_r", "thigh_r"], ["foot_l", "shin_l"], ["foot_r", "shin_r"]]:
+			var a: AABB = _slot_box(v, pair[0])
+			var b: AABB = _slot_box(v, pair[1])
+			if a.size == Vector3.ZERO or not a.intersects(b):
+				bad.append([id, pair[0], "no toca", pair[1]])
+		detail.append("%s %d placas/%d sup/%d tri" % [id, plates, dc, tris])
+		v.free()
+	_check("E6: los 6 chasis restantes van modelados en Blender, unidos, con placas y en presupuesto (≤ 56 superficies, ≤ 26 k triángulos)",
+		bad.is_empty(), "%s · %s" % [bad, ", ".join(detail)])
+
+func _slot_box(v: Node3D, slot: String) -> AABB:
+	var pivot := v.find_child(ModelLibrary.ROBOT_SLOTS[slot], true, false) as Node3D
+	var model: Node = pivot.get_node_or_null("Model_" + slot) if pivot != null else null
+	var out := AABB()
+	if model == null:
+		return out
+	for n: Node in model.find_children("*", "MeshInstance3D", true, false):
+		var box: AABB = ModelLibrary.xform_to(n as Node3D, v) * (n as MeshInstance3D).get_aabb()
+		out = box if out.size == Vector3.ZERO else out.merge(box)
+	return out
 
 func _test_e5_zone_damage() -> void:
 	await _reset_gv3()
