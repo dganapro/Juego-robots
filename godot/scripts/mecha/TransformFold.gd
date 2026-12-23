@@ -97,10 +97,12 @@ static func create(visual: Node3D, height: float, axis_y: float, vehicle: int = 
 			f._wings.append(f._piv[wn])
 	f._nose = f._piv.get(&"FoldNose") as Node3D
 	f._feathers = r.find_child("FoldFeathers", true, false) as Node3D
+	f._bind_unified(r)
 	# Centro del cuerpo tumbado alineado con el eje del caza: (0, axis_y, ~centro del fuselaje).
 	var s: float = r.scale.y
 	var design_h: float = height / maxf(s, 0.001)
-	f._rig_target = Vector3(0.0, axis_y, -0.6 + design_h * 0.5 * s)
+	f._rig_target = Vector3(0.0, axis_y, JET_Z * s if f.unified else -0.6 + design_h * 0.5 * s)
+	f._gw_target = Vector3(0.0, axis_y - GW_DROP * s, JET_Z * s)
 	match vehicle:
 		ChassisData.Vehicle.BIKE:
 			f.style = &"rider"
@@ -225,6 +227,10 @@ static func seg(p: float, ph: Vector2) -> float:
 func apply(p: float, g: float = 0.0, free_arms: bool = false) -> void:
 	p = clampf(p, 0.0, 1.0)
 	g = clampf(g, 0.0, 1.0)
+	if unified:
+		_apply_unified(p, g, free_arms)
+		_show_forms(p)
+		return
 	var whole: float = p
 	if kit:
 		p = clampf(p / KIT_ROBOT_OFF, 0.0, 1.0)   # el robot termina de plegarse antes del relevo
@@ -277,10 +283,14 @@ func apply(p: float, g: float = 0.0, free_arms: bool = false) -> void:
 	if kit:
 		_apply_kit(whole)
 		return
-	# Cambio de modelo: el caza aparece un instante antes de ocultar el robot.
+	_show_forms(p)
+
+## Cambio de modelo: el caza aparece un instante antes de ocultar el robot.
+func _show_forms(p: float) -> void:
 	robot_form.visible = p < SWAP_ROBOT_OFF
 	jet_form.visible = p >= SWAP_JET_ON
-	jet_form.scale = Vector3.ONE * lerpf(0.9, 1.0, smoothstep(SWAP_JET_ON, 1.0, p))
+	# Con un solo modelo el caza es la MISMA figura: sin escalarlo, el cambio no se nota.
+	jet_form.scale = Vector3.ONE * (1.0 if unified else lerpf(0.9, 1.0, smoothstep(SWAP_JET_ON, 1.0, p)))
 
 ## Vuelve el rig a la pose de robot (al terminar o al cambiar de chasis).
 func reset() -> void:
@@ -293,6 +303,11 @@ func reset() -> void:
 		_feathers.visible = true
 	if _nose != null:
 		_nose.visible = false
+	if unified:
+		_rest_parts.visible = true
+		for i: int in 2:
+			_pads[i].basis = Basis.IDENTITY
+			_mounts[i].transform = _mount_rest[i]
 	jet_form.scale = Vector3.ONE
 	if kit:
 		for n: Node3D in _jet_rest:
@@ -323,3 +338,163 @@ func _pose2(n: StringName, euler: Vector3, w: float, gw_euler: Vector3, g: float
 	if g > 0.0:
 		q = q.slerp(Quaternion.from_euler(gw_euler), g)
 	node.basis = Basis(q).scaled(rest.basis.get_scale())
+
+# =====================================================================
+# E7 · GV-3: UN solo modelo para robot, caza y guardián
+# =====================================================================
+## vehicle.glb es este mismo rig congelado en p = 1 (tools/blender/gv3_build.py, vehicle()):
+## al llegar al caza se cambia de nodo, no de figura. Si se toca una pose de caza aquí hay que
+## tocarla allí y volver a exportar; lo vigila la prueba "E7: … misma figura".
+const JET_Z: float = 4.6        # del rig tumbado al Airframe
+const GW_DROP: float = 0.75     # el guardián vuela más bajo: pies casi en el suelo
+const DEG: float = PI / 180.0
+
+## Tramos (inicio, fin). Los de p terminan antes de SWAP_JET_ON: el cambio pilla la figura quieta.
+const U_PITCH := Vector2(0.1, 0.72)
+const U_HEAD := Vector2(0.05, 0.35)
+const U_LEGS := Vector2(0.12, 0.62)
+const U_FEET := Vector2(0.35, 0.78)
+const U_ARMS := Vector2(0.08, 0.55)
+const U_TUCK := Vector2(0.35, 0.72)
+const U_PACK := Vector2(0.38, 0.76)
+const U_NOSE := Vector2(0.28, 0.82)
+const U_WING := Vector2(0.28, 0.76)
+const U_TIP := Vector2(0.38, 0.84)
+
+## true si el chasis trae alas en dos tramos, proa y caza del mismo modelo.
+var unified: bool = false
+## Guardián vivo (lo alimenta MechaController cada cuadro; 0 = pose base).
+var aim: Vector2 = Vector2.ZERO        # x = cabeceo (+ arriba), y = guiñada (+ izquierda), rad
+var leg_sway: Vector2 = Vector2.ZERO   # x = atrás al avanzar, y = a los lados, rad
+var wing_flex: Vector2 = Vector2.ZERO  # aleteo por lado (izquierda, derecha), rad
+var _gw_target: Vector3 = Vector3.ZERO
+var _tips: Array[Node3D] = []
+var _pads: Array[Node3D] = []
+var _mounts: Array[Node3D] = []
+var _mount_rest: Array[Transform3D] = []
+var _rest_parts: Node3D
+
+func _bind_unified(r: Node3D) -> void:
+	_rest_parts = r.find_child("FoldRest", true, false) as Node3D
+	for s: String in ["L", "R"]:
+		var tip := r.find_child("TipWing_" + s, true, false) as Node3D
+		var sh := _piv.get(StringName("Shoulder_" + s)) as Node3D
+		var pad := sh.find_child("Plate_pauldron", true, false) as Node3D if sh != null else null
+		var mount := r.find_child("WeaponMount_" + s, true, false) as Node3D
+		if tip == null or pad == null or mount == null:
+			return
+		_tips.append(tip)
+		_pads.append(pad)
+		_mounts.append(mount)
+		_mount_rest.append(mount.transform)
+	unified = _rest_parts != null and _nose != null and _wings.size() == 2
+
+## Arma bajo el ala: en Spine (robot plegado) y en Airframe (caza). Es el mismo punto.
+static func _belly_gun(side: float) -> Transform3D:
+	return Transform3D(Basis(Vector3.BACK, PI), Vector3(1.15 * side, 0.9, -1.35))
+
+static func belly_gun_in_jet(side: float) -> Vector3:
+	var o: Vector3 = _belly_gun(side).origin + Vector3(0.0, 4.1, 0.0)
+	return Vector3(o.x, o.z, JET_Z - o.y)
+
+static func _rot(axis: Vector3, deg: float) -> Basis:
+	return Basis(axis, deg * DEG)
+
+## Reposo → caza (peso w) → guardián (peso v), en números.
+static func _mix(rest: float, jet: float, gw: float, w: float, v: float) -> float:
+	return lerpf(lerpf(rest, jet, w), gw, v)
+
+func _apply_unified(p: float, g: float, free_arms: bool) -> void:
+	var moving: bool = p > 0.0 or g > 0.0
+	var jp: float = seg(p, U_PITCH)
+	var gp: float = seg(g, U_PITCH)
+	rig.position = (_rest[&"Rig"] as Transform3D).origin.lerp(_rig_target, jp).lerp(_gw_target, gp)
+	rig.rotation = Vector3(_mix(0.0, -90.0, -78.0, jp, gp) * DEG, 0.0, 0.0)
+	# Cabeza hundida entre el cuello alto; la mochila gira y sus toberas miran atrás.
+	var wh: float = maxf(seg(p, U_HEAD), seg(g, U_HEAD))
+	var neck: Node3D = _piv[&"Neck"]
+	neck.transform = Transform3D(_rot(Vector3.RIGHT, 35.0 * wh), (_rest[&"Neck"] as Transform3D).origin + Vector3(0.0, -0.95 * wh, 0.0))
+	var spine: Node3D = _piv[&"Spine"]
+	spine.transform = (_rest[&"Spine"] as Transform3D) if moving else spine.transform
+	var wk: float = maxf(seg(p, U_PACK), seg(g, U_PACK))
+	var pack: Node3D = _piv[&"Backpack"]
+	pack.transform = Transform3D(_rot(Vector3.RIGHT, 90.0 * wk).scaled(Vector3.ONE * lerpf(1.0, 0.86, wk)),
+		(_rest[&"Backpack"] as Transform3D).origin.lerp(Vector3(0.0, 1.0, 0.86), wk))
+	_unified_legs(p, g)
+	_unified_arms(p, g, free_arms)
+	_unified_wings(p, g, moving)
+
+func _unified_legs(p: float, g: float) -> void:
+	var w: float = seg(p, U_LEGS)
+	var v: float = seg(g, U_LEGS)
+	var fw: float = seg(p, U_FEET)
+	var fv: float = seg(g, U_FEET)
+	for s: String in ["L", "R"]:
+		var side: float = -1.0 if s == "L" else 1.0
+		var hr: Transform3D = _rest[StringName("Hip_" + s)]
+		var hip: Node3D = _piv[StringName("Hip_" + s)]
+		var knee: Node3D = _piv[StringName("Knee_" + s)]
+		var ankle: Node3D = _piv[StringName("Ankle_" + s)]
+		# Guardián: agachado, con las rodillas adelante. La inercia las lleva atrás y a los lados.
+		var sway_x: float = -leg_sway.x * v
+		hip.transform = Transform3D(
+			_rot(Vector3.RIGHT, _mix(0.0, 0.0, 112.0, w, v) + sway_x / DEG) * _rot(Vector3.BACK, side * _mix(0.0, 2.0, 11.0, w, v) + leg_sway.y * v / DEG),
+			Vector3(side * _mix(absf(hr.origin.x), 0.74, 1.0, fw, fv), _mix(hr.origin.y, 0.12, -0.2, fw, fv), 0.0))
+		knee.transform = Transform3D(_rot(Vector3.RIGHT, _mix(0.0, 0.0, -58.0, w, v) + sway_x * 0.6 / DEG), (_rest[StringName("Knee_" + s)] as Transform3D).origin)
+		ankle.transform = Transform3D(_rot(Vector3.RIGHT, _mix(0.0, -90.0, 24.0, fw, fv) - sway_x * 0.8 / DEG)
+			* _rot(Vector3.BACK, -side * 11.0 * fv), (_rest[StringName("Ankle_" + s)] as Transform3D).origin)
+
+func _unified_arms(p: float, g: float, free_arms: bool) -> void:
+	var w: float = seg(p, U_ARMS)
+	var v: float = seg(g, U_ARMS)
+	var tw: float = seg(p, U_TUCK)
+	var tv: float = seg(g, U_TUCK)
+	for i: int in 2:
+		var side: float = -1.0 if i == 0 else 1.0
+		var s: String = "L" if i == 0 else "R"
+		var sh: Node3D = _piv[StringName("Shoulder_" + s)]
+		var el: Node3D = _piv[StringName("Elbow_" + s)]
+		var sr: Transform3D = _rest[StringName("Shoulder_" + s)]
+		var er: Transform3D = _rest[StringName("Elbow_" + s)]
+		var pos := Vector3(side * _mix(absf(sr.origin.x), 1.72, 2.05, tw, tv), sr.origin.y, _mix(sr.origin.z, -0.45, -0.25, tw, tv))
+		if free_arms:
+			sh.position = pos
+		else:
+			# El brazo cuelga y el antebrazo apunta al blanco: guiñada en el hombro, cabeceo en el codo.
+			sh.transform = Transform3D(_rot(Vector3.BACK, aim.y * v / DEG) * _rot(Vector3.RIGHT, _mix(0.0, 0.0, 88.0, w, v))
+				* _rot(Vector3.BACK, side * _mix(0.0, -1.0, 13.0, w, v)), pos)
+			el.transform = Transform3D(_rot(Vector3.RIGHT, _mix(0.0, 0.0, 80.0, w, v) + aim.x * v / DEG), er.origin)
+		# La hombrera gira aparte: sus plumas quedan siempre hacia atrás.
+		var pad_jet: Quaternion = Quaternion(Vector3.RIGHT, PI * 0.5)
+		var pad_gw: Quaternion = (sh.basis.orthonormalized().inverse() * _rot(Vector3.RIGHT, 70.0)).get_rotation_quaternion()
+		if i == 1:
+			pad_gw = Quaternion(pad_gw.x, -pad_gw.y, -pad_gw.z, pad_gw.w)  # su malla está espejada
+		_pads[i].basis = Basis(Quaternion.IDENTITY.slerp(pad_jet, tw).slerp(pad_gw, tv))
+		# Las armas pasan de la mano al vientre, apuntando a proa.
+		var gun: float = tw * (1.0 - tv)
+		if gun > 0.0:
+			var hand: Transform3D = sh.transform * el.transform
+			_mounts[i].transform = _mount_rest[i].interpolate_with(hand.affine_inverse() * _belly_gun(side), gun)
+			_mount_moved = true
+		elif _mount_moved:
+			_mounts[i].transform = _mount_rest[i]
+	_mount_moved = _mount_moved and tw * (1.0 - tv) > 0.0
+var _mount_moved: bool = false
+
+func _unified_wings(p: float, g: float, moving: bool) -> void:
+	_rest_parts.visible = not moving
+	var w: float = seg(p, U_WING)
+	var v: float = seg(g, U_WING)
+	var tw: float = seg(p, U_TIP)
+	var tv: float = seg(g, U_TIP)
+	for i: int in 2:
+		var side: float = -1.0 if i == 0 else 1.0
+		var flex: float = (wing_flex.x if i == 0 else wing_flex.y) * v / DEG
+		_wings[i].visible = moving
+		_wings[i].transform = Transform3D(_rot(Vector3.RIGHT, _mix(-16.0, 0.0, 0.0, w, v)) * _rot(Vector3.BACK, side * _mix(50.0, 0.0, 8.0, w, v))
+			* _rot(Vector3.UP, side * (_mix(0.0, -20.0, -30.0, w, v) - flex)), Vector3(1.2 * side, 1.95, 1.12))
+		_tips[i].basis = _rot(Vector3.BACK, side * _mix(-104.0, 0.0, -6.0, tw, tv)) * _rot(Vector3.UP, side * (_mix(22.0, 32.0, 46.0, tw, tv) - flex * 0.7))
+	# Proa: plegada a la espalda, pasa por encima de la cabeza hundida y encaja en el pecho.
+	var wn: float = maxf(seg(p, U_NOSE), seg(g, U_NOSE))
+	_nose.visible = moving
+	_nose.transform = Transform3D(_rot(Vector3.RIGHT, -180.0 * (1.0 - wn)), Vector3(0.0, 2.72, lerpf(1.92, 1.42, wn)))

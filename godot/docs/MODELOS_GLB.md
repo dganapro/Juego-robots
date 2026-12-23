@@ -124,3 +124,12 @@ Las llamas cuelgan de los marcadores `ThrusterFX_*`: al moverse el marcador, la 
 - Fuego sin luces ni texturas: `art/mecha/fire_sheet.gdshader` (llamas), `katana_fire.gdshader` (hoja; `heat` = Fusión ígnea), `burning_cape.gdshader`.
 - Plegado (`TransformFold.kit`, 0,8 s): 0–0,30 despliegue · 0,25–0,72 reconfiguración · 0,72–1 caza completo. Las hojas del ala son la misma malla en las dos formas. No usa `FoldNose` ni `DeployWing`: esos nombres activan el guardián GERWALK, que es solo del GV-3.
 - Capturas: `tools/snap_kage.tscn -- <prefijo> [robot|fold|jet|all]`.
+
+## 9. GV-3 de tres formas con un solo modelo (E7)
+
+- Robot, caza y guardián usan las mismas piezas. `TransformFold.unified` se activa si el chasis trae `wing_in_l`, `wing_out_l`, `nose` y `vehicle`.
+- **Reposo:** `backpack.glb › FoldRest` son las alas y la proa ya plegadas (una malla). Al empezar a transformarse se oculta y aparecen las piezas vivas (`DeployWing_*`, `TipWing_*`, `FoldNose`) en la misma postura.
+- **Caza:** `vehicle.glb` es el robot plegado (p = 1) congelado en una malla. El cambio de nodo no se ve. El color de vértice G guarda la zona de daño / 10.
+- **Regla:** las poses de caza y de reposo están en `TransformFold.gd` y en `gv3_build.py` (`JET`, `REST`, `vehicle()`). Si cambia una, cambia la otra y se vuelve a exportar. Lo vigila la prueba «E7: … misma figura».
+- **Guardián vivo:** `MechaController._animate_guardian` alimenta `aim`, `leg_sway` y `wing_flex`.
+- Retratos: `tools/snap_gv3.tscn -- <prefijo> gv3 0 <robot|caza|guardian>`.

@@ -13,6 +13,7 @@ extends RefCounted
 ##   thigh_l/r→Hip_L/R · shin_l/r→Knee_L/R · foot_l/r→Ankle_L/R
 ##   skirt_l/r→Skirt_L/R (faldones con bisagra)
 ##   vehicle→JetForm/Airframe (forma vehículo completa)
+##   wing_in_l→DeployWing_L/R · wing_out_l→TipWing_L/R · nose→FoldNose (E7, bajo Spine)
 ## Si falta la pieza "_r" pero existe la "_l", se reutiliza espejada (escala X −1).
 ##
 ## Sockets: nodos vacíos del .glb llamados "Socket_<Nombre>". Si el rig tiene un
@@ -41,6 +42,9 @@ const ROBOT_SLOTS: Dictionary = {
 	"artillery": "ArtilleryMount", "pod": "MissilePod",
 }
 const VEHICLE_SLOT: String = "vehicle"
+## E7: piezas que solo se ven transformándose (alas en 2 tramos y proa). Si están las tres,
+## el chasis se transforma con UN solo modelo (TransformFold.unified).
+const FOLD_SLOTS: PackedStringArray = ["wing_in_l", "wing_out_l", "nose"]
 ## Distancia máxima de dibujo de las piezas (culling por distancia, además del frustum).
 const VIS_RANGE_ROBOT: float = 220.0
 const VIS_RANGE_PART: float = 140.0

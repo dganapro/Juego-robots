@@ -206,7 +206,11 @@ func _run_only(group: String) -> void:
 			await _test_e6_sprint_skate()
 			await _test_e6_skid_and_release()
 			await _test_e6_all_chassis()
+		"zonas":
 			_test_e5_gv3_model()
+			_test_e7_same_figure()
+			await _test_e7_guardian_alive()
+			await _test_e7_jet_damage()
 			_test_e6_blender_mechs()
 			await _test_e6_pauldrons_stay()
 			await _test_e5_zone_damage()
@@ -6065,6 +6069,97 @@ func _test_e5_gv3_model() -> void:
 	_check("E5 GV-3 de Blender: 14 piezas, 11 placas desprendibles, armas modeladas y presupuesto (≤ 40 superficies, ≤ 24 k triángulos)",
 		slots.size() >= 14 and plates == 11 and gun_ok and dc <= 40 and tris <= 24000,
 		"piezas %d · placas %d · superficies %d · triángulos %d" % [slots.size(), plates, dc, tris])
+
+# E7 · GV-3: un solo modelo para robot, caza y guardián
+func _model_bounds(root: Node, rel: Node, skip: PackedStringArray) -> AABB:
+	var out := AABB()
+	var first: bool = true
+	for n: Node in root.find_children("*", "MeshInstance3D", true, false):
+		var mi := n as MeshInstance3D
+		var by_model: bool = false
+		var q: Node = mi
+		while q != null and q != root:
+			if skip.has(String(q.name)):
+				by_model = false
+				break
+			by_model = by_model or String(q.name).begins_with("Model_")
+			q = q.get_parent()
+		if not by_model:
+			continue
+		var xf: Transform3D = ModelLibrary.xform_to(mi, rel)
+		for i: int in mi.mesh.get_surface_count():
+			for pt: Vector3 in mi.mesh.surface_get_arrays(i)[Mesh.ARRAY_VERTEX] as PackedVector3Array:
+				out = AABB(xf * pt, Vector3.ZERO) if first else out.expand(xf * pt)
+				first = false
+	return out
+
+func _test_e7_same_figure() -> void:
+	var v: Node3D = ChassisBuilder.build_visual(_chassis("gv3"))
+	var frame := v.find_child("Airframe", true, false) as Node3D
+	var f := TransformFold.create(v, 8.0, frame.position.y)
+	var rest_ok: bool = f.unified and (v.find_child("FoldRest", true, false) as Node3D).visible and not (v.find_child("DeployWing_L", true, false) as Node3D).visible
+	# El robot plegado del todo y el modelo del caza ocupan el mismo sitio: el cambio no se nota.
+	f.apply(1.0)
+	var a: AABB = _model_bounds(v.get_node("RobotForm"), v, ["FoldRest"])
+	var b: AABB = _model_bounds(v.get_node("JetForm"), v, [])
+	var gap: float = maxf((a.position - b.position).length(), (a.end - b.end).length())
+	var rifle := v.find_child("Rifle", true, false) as Node3D
+	var jet_gun := v.find_child("JetWeaponMount_R", true, false).get_node("JetGun") as Node3D
+	var gun_gap: float = ModelLibrary.xform_to(rifle, v).origin.distance_to(ModelLibrary.xform_to(jet_gun, v).origin)
+	# Un caza que sabe qué zona es cada vértice: el daño se ve también volando.
+	var zones := {}
+	var veh := frame.get_node("Model_vehicle").find_children("*", "MeshInstance3D", true, false)[0] as MeshInstance3D
+	var c1: PackedFloat32Array = veh.mesh.surface_get_arrays(0)[Mesh.ARRAY_CUSTOM1]
+	for i: int in range(3, c1.size(), 4):
+		zones[int(c1[i] / 10.0)] = true
+	var mount := v.find_child("WeaponMount_R", true, false) as Node3D
+	f.reset()
+	var back_ok: bool = mount.position.distance_to(Vector3(0.6, -0.7425, -0.35)) < 0.01 and (v.find_child("FoldRest", true, false) as Node3D).visible
+	v.free()
+	_check("E7: robot plegado y caza son la misma figura (sin salto al cambiar), con armas y zonas de daño en su sitio",
+		rest_ok and gap < 0.12 and gun_gap < 0.02 and zones.size() == 6 and not zones.has(0) and back_ok,
+		"reposo %s · diferencia %.3f m · arma %.3f m · zonas %s · vuelve %s" % [rest_ok, gap, gun_gap, str(zones.keys()), back_ok])
+
+func _test_e7_guardian_alive() -> void:
+	await _reset_gv3(Vector3(20.0, 0.0, 100.0))
+	await _tap(IN.GUARDIAN)
+	await _seconds(gv3.transform_duration + gv3.fold_duration + 0.4)
+	var fold: TransformFold = gv3._fold
+	var hip := gv3.get_pivot(&"Hip_L")
+	var still: Quaternion = hip.quaternion
+	# El cañón del rifle mira hacia donde apunta la cámara (antebrazo = −Y).
+	var el := gv3.get_pivot(&"Elbow_R")
+	var want: Vector3 = (gv3.aim_target() - (gv3.global_position + Vector3.UP * 4.0)).normalized()
+	var err: float = rad_to_deg((-el.global_basis.y).normalized().angle_to(want))
+	Input.action_press(IN.MOVE_FORWARD)
+	await _seconds(0.7)
+	var sway: float = rad_to_deg(still.angle_to(hip.quaternion))
+	var trail: float = fold.leg_sway.x
+	Input.action_release(IN.MOVE_FORWARD)
+	await _back_to_robot()
+	_check("E7: guardián vivo: los brazos apuntan al blanco y las piernas arrastran la inercia al avanzar",
+		err < 20.0 and sway > 5.0 and trail > 0.05,
+		"error de puntería %.1f° · piernas %.1f° (%.2f)" % [err, sway, trail])
+	await _reset_gv3()
+
+func _test_e7_jet_damage() -> void:
+	await _reset_gv3()
+	gv3.zones.repair(1.0)
+	await _to_jet()
+	await _seconds(gv3.fold_duration + 0.1)
+	var pad := gv3.get_pivot(&"Shoulder_R").find_child("Plate_pauldron", true, false) as Node3D
+	var src: Vector3 = gv3.global_position + Vector3(20, 5, 0)
+	gv3.zones.hit(gv3.max_health * 0.2, gv3.global_position + gv3.global_basis * Vector3(2.4, 5.0, 0.0), src, false)
+	var veh := gv3.jet_form.find_child("Model_vehicle", true, false).find_children("*", "MeshInstance3D", true, false)[0] as MeshInstance3D
+	var mat := veh.get_surface_override_material(0) as ShaderMaterial
+	var seen: bool = (mat.get_shader_parameter(&"zone_damage") as PackedFloat32Array)[ZoneDamage.ARM_R] > 0.6
+	await _back_to_robot()
+	await _seconds(gv3.fold_duration + 0.1)
+	var missing: bool = gv3.robot_form.visible and not pad.visible
+	gv3.zones.repair(1.0)
+	_check("E7: el daño por zonas se ve en el caza y la placa perdida en vuelo falta al volver a robot",
+		seen and missing and pad.visible, "se ve %s · falta %s · se repara %s" % [seen, missing, pad.visible])
+	await _reset_gv3()
 
 ## E6: los otros 6 chasis también van modelados. Se mide lo que se VE (el modelo, no el
 ## esqueleto por código): completos, con placas, dentro de presupuesto y sin piezas sueltas.

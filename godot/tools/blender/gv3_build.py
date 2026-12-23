@@ -6,6 +6,13 @@ Cada pieza tiene su origen en el pivote. Las piezas _l se modelan con "afuera" =
 (x = -o) y Godot espeja la derecha.
 Color de vértice: R = arista (desgaste), B = oclusión ambiental. Material = rol del casco.
 Los objetos "Plate_*" son placas que se desprenden con el daño.
+
+E7 · tres formas con un solo modelo. Además de las piezas del robot se exportan:
+  wing_in_l / wing_out_l  ala de gaviota en 2 tramos (la derecha se espeja) · nose  proa con cabina
+  backpack › FoldRest     las mismas alas y proa ya plegadas a la espalda (una sola malla en robot)
+  vehicle                 el caza: TODAS las piezas anteriores en la pose de caza, en una malla.
+La pose de caza (JET) y la de reposo (REST) son las de scripts/mecha/TransformFold.gd: si cambia una,
+cambia la otra. En vehicle, el color de vértice G guarda la zona de daño / 10.
 """
 import sys, os, math, random
 import bpy, bmesh
@@ -13,7 +20,7 @@ from mathutils import Vector, Matrix
 from mathutils.bvhtree import BVHTree
 
 OUT = sys.argv[-1]
-ROLES = ["primary", "secondary", "dark", "accent", "joint", "glow"]
+ROLES = ["primary", "secondary", "dark", "accent", "joint", "glow", "glass"]
 MATS = {}
 random.seed(3)
 
@@ -22,7 +29,7 @@ def g2b(p):  # Godot -> Blender
 
 class Piece:
     def __init__(self, name, left=False):
-        self.name = name; self.left = left; self.groups = {}; self.sockets = {}; self.plate = "Body"
+        self.name = name; self.left = left; self.groups = {}; self.sockets = {}; self.plate = "Body"; self.xf = None
     def bm(self):
         if self.plate not in self.groups:
             b = bmesh.new(); b.loops.layers.float_color.new("Col"); self.groups[self.plate] = b
@@ -33,7 +40,7 @@ class Piece:
         """Copia un bmesh temporal al grupo actual con su rol y marcas de arista."""
         dst = self.bm(); lay = dst.loops.layers.float_color["Col"]
         src.normal_update()
-        ef = set(edge_faces); vm = {v: dst.verts.new(v.co) for v in src.verts}
+        ef = set(edge_faces); vm = {v: dst.verts.new(self.xf @ v.co if self.xf else v.co) for v in src.verts}
         gl = src.faces.layers.int.get("groove")
         for f in src.faces:
             try: nf = dst.faces.new([vm[v] for v in f.verts])
@@ -122,6 +129,95 @@ class Piece:
         self.rod("dark", a, tuple(m), r, r, 10, True, mirror)
         self.rod("joint", tuple(m), c, r * 0.55, r * 0.55, 8, True, mirror)
         self.rod("accent", tuple(A.lerp(C, 0.50)), tuple(A.lerp(C, 0.57)), r * 1.15, r * 1.15, 10, True, mirror)
+
+# ------------------------------------------------------------------ E7: alas, proa y poses
+GB = Matrix(((1, 0, 0, 0), (0, 0, -1, 0), (0, 1, 0, 0), (0, 0, 0, 1)))   # Godot → Blender
+PACK_Y, PACK_Z = 1.45, 1.31     # pivote Backpack dentro de Spine
+def RX(d): return Matrix.Rotation(math.radians(d), 4, 'X')
+def RY(d): return Matrix.Rotation(math.radians(d), 4, 'Y')
+def RZ(d): return Matrix.Rotation(math.radians(d), 4, 'Z')
+# Mismos números que TransformFold.gd (grados y unidades de diseño; ángulos del lado derecho).
+REST = dict(wix=-16, wiz=50, wiy=0, woz=-104, woy=22, nose=-180, nose_z=1.92)
+JET = dict(wix=0, wiz=0, wiy=-20, woz=0, woy=32, nose=0, nose_z=1.42)
+JET_Z = 4.6                     # del rig tumbado al Airframe
+def wing_xf(q):
+    wi = Matrix.Translation((1.2, 1.95, 1.12)) @ RX(q["wix"]) @ RZ(q["wiz"]) @ RY(q["wiy"])
+    return wi, wi @ Matrix.Translation((2.4, 0, 0)) @ RZ(q["woz"]) @ RY(q["woy"])
+def nose_xf(q): return Matrix.Translation((0, 2.72, q["nose_z"])) @ RX(q["nose"])
+
+def slab(p, role, poly, th, bevel=0.02, panel=0.0, z=0.0):
+    """Lámina de ala: contorno (x punta, y proa, grosor relativo)."""
+    p.hull(role, [(x, y, z + s * th * t) for x, y, t in poly for s in (1, -1)], bevel=bevel, panel=panel)
+
+def wing_in_geo(p):
+    slab(p, "primary", [(0, 1.35, .55), (0, .2, 1), (0, -1.6, .45), (2.35, .55, .4), (2.35, -.1, .7), (2.35, -1.15, .35)], .17, panel=.3)
+    slab(p, "dark", [(.2, -1.6, .45), (.2, -2.1, .12), (2.25, -1.17, .4), (2.25, -1.5, .12)], .15, 0.0)
+    slab(p, "accent", [(.06, 1.42, .5), (.06, 1.24, .7), (2.35, .62, .4), (2.35, .44, .6)], .18, .012)
+    slab(p, "secondary", [(.55, .55, .5), (.55, -.7, .5), (1.35, .3, .5), (1.35, -.7, .5)], .40, .02)
+    p.rod("joint", (0, .75, 0), (0, -.75, 0), .24, .24, 10); p.rod("dark", (2.4, .42, 0), (2.4, -1.0, 0), .17, .17, 10)
+
+def wing_out_geo(p):
+    slab(p, "primary", [(.12, .5, .5), (.12, -.1, 1), (.12, -.95, .5), (1.5, -.05, .5), (1.5, -1.05, .5)], .13, panel=.22)
+    slab(p, "accent", [(.1, .58, .5), (.1, .4, .7), (1.5, .02, .4), (1.5, -.14, .6)], .145, 0.0)
+    # Remeras: tres plumas rígidas escalonadas
+    for i, (y0, y1, ln, tip, role) in enumerate(((0.0, -.42, 3.45, -1.75, "primary"), (-.36, -.74, 2.95, -1.98, "secondary"), (-.68, -1.05, 2.4, -2.02, "primary"))):
+        z = -.035 * i
+        slab(p, role, [(1.3, y0, .8), (1.3, y1, .8), (ln - .75, y0 - .62, .6), (ln - 1.05, y1 - .62, .6), (ln, tip, .2)], .085, .012, z=z)
+        slab(p, "accent" if i < 2 else "dark", [(ln - .62, y0 - .76, .62), (ln - .9, y1 - .74, .62), (ln + .02, tip - .01, .25)], .095, 0.0, z=z)
+
+def nose_geo(p, folded=False):
+    h = -1.0
+    p.sym("primary", [(.66, -.15, h - .30), (.70, -.15, h + .12), (.42, -.15, h + .42), (.60, 1.3, h - .30), (.60, 1.3, h + .05), (.36, 1.3, h + .36), (.34, 2.9, h - .30), (.33, 2.9, h - .10), (.16, 2.9, h + .10), (.4, -.15, h - .5), (.3, 1.5, h - .5), (.12, 2.9, h - .42)], bevel=.03, panel=.2)
+    p.sym("primary", [(.31, 2.95, h - .22), (.30, 2.95, h - .08), (.14, 2.95, h + .09), (.10, 3.9, h - .22), (.05, 3.9, h - .12), (0, 4.55, h - .40)], bevel=.015)
+    p.sym("accent", [(.27, 2.95, h - .27), (.10, 2.95, h - .40), (.09, 3.8, h - .33), (0, 4.2, h - .42), (.27, 2.95, h - .30)], bevel=0.0)
+    p.hull("accent", [(.61, 1.25, h - .02), (.62, .2, h), (.62, .2, h - .12), (.55, 2.0, h - .1), (.5, .8, h - .06)], bevel=0.0, mirror=True)
+    p.hull("secondary", [(.62, .9, h - .12), (.62, .1, h - .16), (.62, .9, h - .2), (1.35, .02, h - .05), (1.35, -.22, h - .05), (.62, .1, h - .24)], bevel=.012, mirror=True)
+    p.rod("joint", (-.62, 0, 0), (.62, 0, 0), .13, .13, 10)
+    p.sym("primary", [(.40, -.28, h + .35), (.34, -.30, -.05), (.22, -.26, .16), (.20, .10, .16), (.30, .15, -.05), (.40, .20, h + .38), (.10, .55, h + .86), (.26, .5, h + .55)], bevel=.03, panel=.1)
+    if folded: return           # plegada, la cabina mira a la mochila: no se ve
+    p.sym("dark", [(.36, -.05, h + .40), (.40, -.05, h + .36), (.40, 1.9, h + .20), (.2, 2.35, h + .16), (.2, 1.0, h + .3)], bevel=.015)
+    p.sym("glass", [(.12, .05, h + .62), (.30, .15, h + .38), (.13, .75, h + .78), (.34, .85, h + .36), (.10, 1.45, h + .66), (.30, 1.6, h + .26), (0, 2.3, h + .17), (.12, 2.15, h + .17)], bevel=0.0)
+    p.box("dark", (.66, .05, .10), (0, .98, h + .52), bevel=0.0)
+
+def wing_in():
+    p = Piece("wing_in_l", True); wing_in_geo(p); return p
+def wing_out():
+    p = Piece("wing_out_l", True); wing_out_geo(p); return p
+def nose():
+    p = Piece("nose"); nose_geo(p); return p
+def sole():   # tobera de la pierna: solo en el caza
+    p = Piece("sole_l", True); p.nozzle((0, -.1, .1), (0, -.75, .1), .36); return p
+
+def vehicle(made):
+    """El caza: las piezas ya sombreadas (oclusión) en la pose JET, unidas en una malla."""
+    out = Piece("vehicle"); b = bmesh.new(); lay = b.loops.layers.float_color.new("Col"); out.groups["Body"] = b
+    af = Matrix.Translation((0, 0, JET_Z)) @ RX(-90)
+    sp, pel = af @ Matrix.Translation((0, 4.1, 0)), af @ Matrix.Translation((0, 3.7, 0))
+    def put(name, zone, m, only=None, skip=None):
+        mb = GB @ m @ GB.inverted(); flip = mb.determinant() < 0; src = made[name]
+        for g, sb in src.groups.items():
+            if (only and g != only) or (skip and g == skip): continue
+            sl = sb.loops.layers.float_color["Col"]; vm = {v: b.verts.new(mb @ v.co) for v in sb.verts}
+            for f in sb.faces:
+                ls = list(f.loops)[::-1] if flip else list(f.loops)
+                nf = b.faces.new([vm[l.vert] for l in ls]); nf.material_index = f.material_index; nf.smooth = f.smooth
+                for l, o in zip(nf.loops, ls): c = o[sl]; l[lay] = (c[0], zone / 10.0, c[2], 1.0)
+    T = Matrix.Translation
+    put("torso", 2, sp); put("pelvis", 2, pel)
+    put("head", 1, sp @ T((0, 1.5, 0)) @ RX(35))
+    put("backpack", 2, sp @ T((0, 1.0, .86)) @ RX(90) @ Matrix.Scale(.86, 4), skip="FoldRest")
+    put("nose", 2, sp @ nose_xf(JET)); wi, wo = wing_xf(JET)
+    for s in (-1, 1):
+        m = Matrix.Diagonal((s, 1, 1, 1)); f = Matrix.Diagonal((-1, 1, 1, 1)); arm, leg = (3, 5) if s < 0 else (4, 6)
+        hip = pel @ m @ T((.74, .12, 0)) @ RZ(2); knee = hip @ T((0, -1.6, 0))
+        put("thigh_l", leg, hip @ f); put("shin_l", leg, knee @ f); put("foot_l", leg, knee @ T((0, -1.55, 0)) @ RX(-90) @ f)
+        put("sole_l", leg, knee @ T((0, -1.45, 0)) @ f)
+        sh = sp @ m @ T((1.72, 1.75, -.45)) @ RZ(-1)
+        put("upper_arm_l", arm, sh @ f, skip="Plate_pauldron"); put("forearm_l", arm, sh @ T((0, -1.6, 0)) @ f)
+        put("upper_arm_l", arm, sh @ RX(90) @ f, only="Plate_pauldron")
+        put("wing_in_l", 2, sp @ m @ wi @ f); put("wing_out_l", 2, sp @ m @ wo @ f)
+        e = knee @ T((0, -2.2, .1)); out.sockets["Socket_JetThrusterFX_" + ("L" if s < 0 else "R")] = tuple((e.translation.x, e.translation.y, e.translation.z))
+    return out
 
 # ------------------------------------------------------------------
 def rotz(deg): return Matrix.Rotation(math.radians(deg), 3, 'Z')
@@ -222,6 +318,13 @@ def thigh():
     p.hull("accent", [(-0.10, -0.30, -0.66), (0.24, -0.30, -0.60), (0.28, -0.70, -0.76), (0.02, -0.94, -0.82), (-0.18, -0.70, -0.76), (0.0, -0.3, -0.5), (0.05, -0.85, -0.6)], bevel=0.015)
     return p
 
+def tail_fin(p):
+    """Deriva doble del caza: cuelga de la pantorrilla (en robot queda detrás, como timón)."""
+    p.xf = GB @ Matrix.Translation((-0.42, -0.75, 0.62)) @ Matrix.Rotation(math.radians(-28), 4, 'Y') @ GB.inverted()
+    p.hull("primary", [(-0.05, 0.55, 0), (0.05, 0.55, 0), (-0.05, -0.75, 0), (0.05, -0.75, 0), (-0.03, -0.35, 1.45), (0.03, -0.35, 1.45), (-0.03, -1.15, 1.6), (0.03, -1.15, 1.6)], bevel=0.014, panel=0.25)
+    p.hull("accent", [(-0.045, -0.18, 1.12), (0.045, -0.18, 1.12), (-0.045, -1.05, 1.22), (0.045, -1.05, 1.22), (-0.035, -0.37, 1.47), (0.035, -0.37, 1.47), (-0.035, -1.17, 1.62), (0.035, -1.17, 1.62)], bevel=0.0)
+    p.xf = None
+
 def shin():
     p = Piece("shin_l", True)
     p.rod("joint", (-0.44, 0, 0), (0.46, 0, 0), 0.31, 0.31, 14)
@@ -236,6 +339,7 @@ def shin():
     # Aleta estabilizadora
     p.prism("primary", [(0.36, -0.46), (0.86, -0.30), (1.78, 0.06), (1.34, -0.52), (0.80, -0.98)], 0.48, 0.57, 0.05, rot=rotz(5), pivot=(0.5, -0.6, 0), bevel=0.014)
     p.prism("accent", [(1.12, -0.16), (1.82, 0.10), (1.40, -0.46)], 0.47, 0.585, 0.05, rot=rotz(5), pivot=(0.5, -0.6, 0), bevel=0.01)
+    tail_fin(p)
     p.plate = "Plate_shin"
     # Rodillera en espolón y espinillera
     p.sym("primary", [(0, 0.66, -0.80), (0, 0.10, -0.92), (0, -0.30, -0.80), (0.30, 0.20, -0.58), (0.38, -0.08, -0.42), (0.26, -0.32, -0.46), (0.14, 0.40, -0.5), (0.3, 0.0, -0.3)], bevel=0.03, panel=0.08)
@@ -317,14 +421,16 @@ def backpack():
     p.nozzle((0.60, -0.70, 0.36), (0.60, -1.12, 0.52), 0.17, True)
     p.cable("dark", [(0.30, 0.3, 0.40), (0.24, -0.1, 0.62), (0.32, -0.5, 0.6)], 0.05, True)
     p.rod("joint", (0.62, 0.42, 0.10), (1.02, 0.52, 0.12), 0.20, 0.18, 12, True, True)
-    # Alas plegadas: abanico de plumas
-    p.plate = "FoldFeathers"
-    piv = (0.92, 0.45, 0.1)
-    for ang, l, role, x in ((-16, 1.0, "primary", 0.90), (-40, 0.90, "secondary", 1.00), (-64, 0.74, "primary", 1.10)):
-        poly = [(-0.12, 0.28), (0.02, 0.62), (0.42, 1.60 * l), (1.18, 2.95 * l), (0.98, 1.72 * l), (0.62, 0.66), (0.34, 0.24)]
-        p.prism(role, poly, x, x + 0.09, 0.04, rot=rotz(ang), pivot=piv, bevel=0.016, mirror=True, panel=0.35)
-        tip = [(0.76, 2.21 * l), (1.20, 2.99 * l), (1.09, 2.34 * l)]
-        p.prism("accent", tip, x - 0.01, x + 0.105, 0.04, rot=rotz(ang), pivot=piv, bevel=0.01, mirror=True)
+    # Alas y proa plegadas (reposo del robot), en el sistema del pivote Backpack
+    p.plate = "FoldRest"
+    base = Matrix.Translation((0, -PACK_Y, -PACK_Z))
+    for side in (-1, 1):
+        p.left = side < 0
+        m = Matrix.Diagonal((side, 1, 1, 1)); wi, wo = wing_xf(REST)
+        p.xf = GB @ base @ m @ wi @ m @ GB.inverted(); wing_in_geo(p)
+        p.xf = GB @ base @ m @ wo @ m @ GB.inverted(); wing_out_geo(p)
+    p.left = False
+    p.xf = GB @ base @ nose_xf(REST) @ GB.inverted(); nose_geo(p, True); p.xf = None
     p.sockets["Socket_ThrusterFX_L"] = (-0.6, -0.55, 1.3); p.sockets["Socket_ThrusterFX_R"] = (0.6, -0.55, 1.3)
     return p
 
@@ -377,12 +483,12 @@ def ambient(piece, rays=28, dist=0.9):
                     if h[0] is not None: occ += 1.0 - h[3] / dist * 0.7
                 col = l[lay]; l[lay] = (col[0], 0.0, max(0.0, 1.0 - occ / rays), 1.0)
 
-def export(piece):
+def export(piece, shade=True):
     bpy.ops.wm.read_factory_settings(use_empty=True)
     MATS.clear()
-    for r in ROLES: MATS[r] = bpy.data.materials.new("glow" if r == "glow" else "hull_" + r)
+    for r in ROLES: MATS[r] = bpy.data.materials.new(r if r in ("glow", "glass") else "hull_" + r)
     for b in piece.groups.values(): b.normal_update()
-    ambient(piece)
+    if shade: ambient(piece)
     root = bpy.data.objects.new(piece.name, None); bpy.context.scene.collection.objects.link(root)
     tris = 0
     for name, b in piece.groups.items():
@@ -401,7 +507,11 @@ def export(piece):
 
 if __name__ == "__main__":
     os.makedirs(OUT, exist_ok=True)
-    total = 0
-    for fn in (head, torso, pelvis, thigh, shin, foot, upper_arm, forearm, backpack, rifle, cannon):
-        pc = fn(); t = export(pc); total += t * (2 if pc.left else 1)
-    print("TOTAL en pantalla:", total)
+    total = 0; made = {}
+    for fn in (head, torso, pelvis, thigh, shin, foot, upper_arm, forearm, backpack, rifle, cannon, wing_in, wing_out, nose):
+        pc = fn(); made[pc.name] = pc; t = export(pc); total += t * (2 if pc.left else 1)
+    pc = sole(); made[pc.name] = pc
+    for b in pc.groups.values(): b.normal_update()
+    ambient(pc)
+    print("TOTAL robot (con alas y proa vivas, ocultas en reposo):", total)
+    export(vehicle(made), False)
