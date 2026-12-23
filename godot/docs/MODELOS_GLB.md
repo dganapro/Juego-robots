@@ -103,7 +103,18 @@ Las llamas cuelgan de los marcadores `ThrusterFX_*`: al moverse el marcador, la 
 - Armas: `rifle.glb` y `cannon.glb` reemplazan la malla de los nodos `Rifle` y `Cannon`.
 - Retratos: `tools/snap_gv3.tscn -- <prefijo> [chasis] [1 = con daño]`.
 
-## 7. GV-3 de tres formas con un solo modelo (E7)
+## 7. Los otros 6 mechas en Blender
+
+- Fuente: `tools/blender/mechs_build.py` (usa las primitivas de `gv3_build.py`). Desde `tools/blender`: `python3 mechs_build.py ../../art/models [id…]`, luego `godot --headless --import`. La carpeta de salida es el `model_set` del chasis.
+- Líneas de diseño (originales, sin copiar modelos existentes): héroe ágil = GV-3, SR-5, Kage-Pyro · coloso = TITÁN-01, IGNIS-01 · vehículo visible = TITÁN-V, M-9.
+- Slots nuevos: `skirt_l/r`, `nozzle_l/r`, `artillery`, `pod`. Lo de `ChassisBuilder.STAY_WITH_MODEL` (bufanda, vaina, veletas, respiraderos, cañón) sigue siendo de código.
+- Kage y M-9 llevan el muslo fundido, sin placa suelta, para caber en el presupuesto de mallas.
+- `ChassisBuilder.merge_enabled = false` construye solo el esqueleto por código, sin modelos (respaldo y pruebas de forma).
+- Las formas de vehículo siguen siendo por código.
+- `MechaPose._update_pauldrons`: `Plate_pauldron` cuelga del torso y solo acompaña 22 % al brazo (M-9 no: su insignia es otra pieza).
+- Capturas en partida: `tools/snap_mechas.tscn -- <prefijo>`.
+
+## 8. GV-3 de tres formas con un solo modelo (E7)
 
 - Robot, caza y guardián usan las mismas piezas. `TransformFold.unified` se activa si el chasis trae `wing_in_l`, `wing_out_l`, `nose` y `vehicle`.
 - **Reposo:** `backpack.glb › FoldRest` son las alas y la proa ya plegadas (una malla). Al empezar a transformarse se oculta y aparecen las piezas vivas (`DeployWing_*`, `TipWing_*`, `FoldNose`) en la misma postura.

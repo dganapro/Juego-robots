@@ -37,7 +37,8 @@ func _ready() -> void:
 	ArtStyle.attach_pixel(cam)
 	var i := 0
 	for d: Vector3 in [Vector3(-8.5, 3.6, 12.0), Vector3(9, 7.0, -11.5), Vector3(13.5, 4.5, 3.5)]:
-		cam.look_at_from_position(v.position + d, v.position + Vector3(0, 4.5, 0))
+		var hs: float = (load("res://data/chassis/%s.tres" % (a[1] if a.size() > 1 else "gv3")) as ChassisData).height / 8.0
+		cam.look_at_from_position(v.position + d * hs * 1.12, v.position + Vector3(0, 4.7 * hs, 0))
 		for k: int in 5:
 			await get_tree().process_frame
 		get_viewport().get_texture().get_image().save_png("%s_%d.png" % [a[0], i])
