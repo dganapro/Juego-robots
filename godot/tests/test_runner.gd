@@ -103,6 +103,7 @@ func _run() -> void:
 	await _test_kage_shurikens()
 	await _test_kage_fusion()
 	await _test_kage_inferno()
+	await _test_kage_samurai()
 	# --- Chasis M-9 Valkyr ---
 	await _test_m9_identity()
 	await _test_m9_forms()
@@ -245,6 +246,7 @@ func _run_only(group: String) -> void:
 			await _test_kage_shurikens()
 			await _test_kage_fusion()
 			await _test_kage_inferno()
+			await _test_kage_samurai()
 		"m9":
 			await _test_m9_identity()
 			await _test_m9_forms()
@@ -2486,6 +2488,53 @@ func _test_kage_identity() -> void:
 	_check("Kage-Pyro: ligero y ágil (masa 33 t, límite 68, EN 75), jet sombra, modelo ≤ presupuesto de mallas por forma y sin luces, en el hangar",
 		stats_ok and rig_ok and melee_ok and meshes <= budget and lights == 0 and in_hangar,
 		"stats %s · rig %s · katana %s · mallas %d (máx. %d) · luces %d · hangar %s" % [stats_ok, rig_ok, melee_ok, meshes, budget, lights, in_hangar])
+
+## Armadura de samurái (modelos de Blender): piezas cargadas, katana siempre en la mano derecha
+## sin tocar el suelo, y plegado continuo (las hojas del ala son la misma malla en robot y caza).
+func _test_kage_samurai() -> void:
+	await _reset_gv3(Vector3(20.0, 0.0, 100.0))
+	gv3.apply_chassis(_chassis("kage_pyro"))
+	_clear_build(gv3.get_node("Build") as BuildManager)
+	await _seconds(0.8)
+	var v: Node3D = gv3.visual
+	var slots: int = (v.get_meta(&"glb_slots") as PackedStringArray).size()
+	var k := v.find_child("Katana", true, false) as Node3D
+	var tip: float = (k.get_node("Tip") as Node3D).global_position.y - gv3.global_position.y if k != null else -9.0
+	var held: bool = k != null and k.is_visible_in_tree() and k.get_parent() == gv3.get_pivot(&"Elbow_R") and _melee()._blade_root == k
+	var edge := k.get_node("BladeEdge") as MeshInstance3D if k != null and k.has_node("BladeEdge") else k.find_child("BladeEdge", true, false) as MeshInstance3D
+	var si: int = int(edge.get_meta(&"edge"))
+	var calm: Material = edge.get_surface_override_material(si)
+	_melee().set_fusion(true)
+	var fused: bool = edge.get_surface_override_material(si) != calm
+	_melee().set_fusion(false)
+	fused = fused and edge.get_surface_override_material(si) == calm
+	# Plegado: continuo al empezar, exacto al terminar y todo en su sitio al volver.
+	var d := _chassis("kage_pyro")
+	var w := ChassisBuilder.build_visual(d)
+	var f := TransformFold.create(w, d.height, 3.0, d.vehicle)
+	var frame := w.get_node("JetForm/Airframe") as Node3D
+	var src := w.find_child("WingBlade_A_R", true, false) as Node3D
+	var dst := frame.get_node("JetBlade_A_R") as Node3D
+	var rest: Transform3D = dst.transform
+	f.apply(0.0)
+	var from: Transform3D = f._in_frame(src)
+	f.apply(0.003)
+	var start_ok: bool = dst.transform.origin.distance_to(from.origin) < 0.15 and not src.visible and dst.is_visible_in_tree() == src.get_parent().is_visible_in_tree()
+	var mesh_ok: bool = (src.find_children("*", "MeshInstance3D", true, false)[0] as MeshInstance3D).mesh.get_aabb().is_equal_approx((dst.find_children("*", "MeshInstance3D", true, false)[0] as MeshInstance3D).mesh.get_aabb())
+	f.apply(1.0)
+	var end_ok: bool = dst.transform.is_equal_approx(rest) and not w.get_node("RobotForm").visible and w.get_node("JetForm").visible
+	f.reset()
+	# Sin brazos flotantes: el torso llega a la rótula del hombro (radio 0,36).
+	var tb: AABB = (w.find_child("Model_torso", true, false).find_children("*", "MeshInstance3D", true, false)[0] as MeshInstance3D).mesh.get_aabb()
+	var joined: bool = tb.end.x > (w.find_child("Shoulder_R", true, false) as Node3D).position.x - 0.36 and -tb.position.x > (w.find_child("Shoulder_R", true, false) as Node3D).position.x - 0.36
+	var reset_ok: bool = joined and src.visible and (w.find_child("Scarf_A", true, false) as Node3D).visible and not (w.get_node("TransformFire") as Node3D).visible
+	w.free()
+	gv3.apply_chassis(_chassis("gv3"))
+	await _frames(3)
+	var own: bool = not _melee()._held and _melee()._blade_root != null
+	_check("Kage-Pyro: armadura de Blender, katana encendida siempre en la mano (Fusión la aviva) y plegado continuo robot ↔ caza",
+		slots >= 15 and held and tip > 0.1 and fused and start_ok and mesh_ok and end_ok and reset_ok and own,
+		"piezas %d · katana %s · punta a %.2f m · fusión %s · inicio %s · misma malla %s · final %s · reposo %s · GV-3 con su espada %s" % [slots, held, tip, fused, start_ok, mesh_ok, end_ok, reset_ok, own])
 
 func _shurikens() -> Array:
 	return FX._root().get_children().filter(func(n: Node) -> bool: return n is Projectile and (n as Projectile).shape == "shuriken")
@@ -6103,8 +6152,8 @@ func _test_e4_shoulders_joined() -> void:
 	ChassisBuilder.merge_enabled = false
 	var bad: Array = []
 	for id: String in E4_CHASSIS:
-		if id == "gv3":
-			continue   # modelado en Blender
+		if id in ["gv3", "kage_pyro"]:
+			continue   # modelados en Blender (el Kage-Pyro se mide en _test_kage_samurai)
 		var v: Node3D = ChassisBuilder.build_visual(_chassis(id))
 		var spine := v.find_child("Spine", true, false) as Node3D
 		var chest := spine.get_node("Chest") as MeshInstance3D
@@ -6128,7 +6177,7 @@ func _test_e4_shoulders_joined() -> void:
 			bad.append([id, "cuello"])
 		v.free()
 	ChassisBuilder.merge_enabled = merged
-	_check("Forma: en los 6 chasis por código la clavícula une pecho y brazo, y el cuello une torso y cabeza", bad.is_empty(), "sueltos %s" % [bad])
+	_check("Forma: en los 5 chasis por código la clavícula une pecho y brazo, y el cuello une torso y cabeza", bad.is_empty(), "sueltos %s" % [bad])
 
 func _test_e4_skirts_and_nozzles() -> void:
 	gv3.apply_chassis(_chassis("sr5"))

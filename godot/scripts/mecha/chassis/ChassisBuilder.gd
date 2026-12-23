@@ -30,7 +30,8 @@ var _p: Dictionary = {}
 ## Piezas que el código o las pruebas buscan por nombre (o animan, ocultan o giran):
 ## no se fusionan. Se compara por prefijo.
 const MERGE_KEEP_PREFIXES: PackedStringArray = ["Scarf", "Wheel", "Flame", "BerserkVent", "HeliRotor", "RotorFolded",
-	"TailRotor", "Vane", "UnitMark", "Model_", "DeployWing", "FoldNose"]
+	"TailRotor", "Vane", "UnitMark", "Model_", "DeployWing", "FoldNose",
+	"BladeFire", "WingFire", "TipFire"]
 ## Nombres exactos: cañones con retroceso propio (WeaponSystem.BARREL_NAMES) y piezas que buscan las pruebas.
 const MERGE_KEEP_NAMES: PackedStringArray = ["Rifle", "Cannon", "JetGun", "Visor", "Saya", "Core"]
 ## Interruptor global (pruebas/bench): fusionar piezas estáticas por pivote.
@@ -176,7 +177,9 @@ static func _fill_role_table(m: ShaderMaterial, data: ChassisData) -> void:
 	for role: String in ["primary", "secondary", "dark", "accent", "joint"]:
 		var d: Array = ROLE_DEFS[role]
 		cols.append(_role_color(data, role))
-		par.append(Vector4(d[0], d[1], d[2], d[3]))
+		# Kage-Pyro: laca. Sus placas grandes y planas no se van a blanco con el brillo recortado.
+		var rough: float = 0.95 if data.style == ChassisData.Style.KAGE and role in ["primary", "accent"] else d[1]
+		par.append(Vector4(d[0], rough, d[2], d[3]))
 		par2.append(Vector4(d[4], d[5], 0.0, 0.0))
 	m.set_shader_parameter(&"role_colors", cols)
 	m.set_shader_parameter(&"role_params", par)
@@ -267,6 +270,8 @@ func _build(data: ChassisData) -> Node3D:
 			_flame(mk, 1.4 if marker_name.begins_with("Jet") else 1.0)
 	if data.model_set != &"" and ModelLibrary.enabled:
 		_apply_models(visual)
+		if data.style == ChassisData.Style.KAGE:
+			KageKit.attach(visual, _m, data)
 	if merge_enabled:
 		_merge(visual)
 	return visual
@@ -796,11 +801,11 @@ func _build_ignis(rig: Node3D) -> void:
 # =====================================================================
 func _build_kage(rig: Node3D) -> void:
 	var k: Dictionary = _skeleton(rig, {
-		"hip_y": 3.9, "pelvis": Vector3(1.8, 0.7, 1.25), "hip_x": 0.72,
+		"hip_y": 3.9, "pelvis": Vector3(1.8, 0.7, 1.25), "hip_x": 0.80,
 		"thigh": Vector3(0.78, 1.8, 0.9), "thigh_len": 1.8, "shin": Vector3(0.9, 1.75, 1.05), "shin_len": 1.75,
 		"foot": Vector3(0.85, 0.3, 1.8), "spine_y": 4.25, "waist": Vector3(1.05, 0.8, 0.85),
 		"chest": Vector3(2.4, 1.3, 1.5), "chest_y": 1.45, "neck_y": 2.35, "head": Vector3(0.78, 0.74, 0.88),
-		"pack": Vector3(1.2, 1.3, 0.6), "shoulder_x": 1.75, "shoulder_y": 1.78,
+		"pack": Vector3(1.2, 1.3, 0.6), "shoulder_x": 1.95, "shoulder_y": 1.78,
 		"upper": Vector3(0.58, 1.4, 0.64), "upper_len": 1.6, "forearm": Vector3(0.74, 1.4, 0.82), "forearm_len": 1.4,
 		"hand_scale": 0.8})
 	# Pecho en V con rejillas térmicas y emblema

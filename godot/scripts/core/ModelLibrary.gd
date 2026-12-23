@@ -11,6 +11,7 @@ extends RefCounted
 ##   head→Neck · torso→Spine · pelvis→Pelvis · backpack→Backpack
 ##   upper_arm_l/r→Shoulder_L/R · forearm_l/r→Elbow_L/R
 ##   thigh_l/r→Hip_L/R · shin_l/r→Knee_L/R · foot_l/r→Ankle_L/R
+##   skirt_l/r→Skirt_L/R (faldones con bisagra)
 ##   vehicle→JetForm/Airframe (forma vehículo completa)
 ## Si falta la pieza "_r" pero existe la "_l", se reutiliza espejada (escala X −1).
 ##
@@ -35,6 +36,7 @@ const ROBOT_SLOTS: Dictionary = {
 	"upper_arm_l": "Shoulder_L", "upper_arm_r": "Shoulder_R", "forearm_l": "Elbow_L", "forearm_r": "Elbow_R",
 	"thigh_l": "Hip_L", "thigh_r": "Hip_R", "shin_l": "Knee_L", "shin_r": "Knee_R",
 	"foot_l": "Ankle_L", "foot_r": "Ankle_R",
+	"skirt_l": "Skirt_L", "skirt_r": "Skirt_R",
 }
 const VEHICLE_SLOT: String = "vehicle"
 ## Distancia máxima de dibujo de las piezas (culling por distancia, además del frustum).

@@ -368,6 +368,18 @@ static func explosion(pos: Vector3, radius: float) -> void:
 	_flash_light(pos, Color(1.0, 0.6, 0.3), 14.0, radius * 6.0, 0.5)
 	GameFeelManager.add_trauma(0.55, pos, true)
 
+## Llamarada del Kage-Pyro al transformarse: lenguas que suben y un destello.
+static func ignite(pos: Vector3, radius: float) -> void:
+	var p := _particles(pos, 30, 0.55, Color(1.0, 0.42, 0.08), snappedf(radius * 0.32, 0.25))
+	p.direction = Vector3.UP
+	p.spread = 75.0
+	p.initial_velocity_min = radius * 1.2
+	p.initial_velocity_max = radius * 3.4
+	p.gravity = Vector3(0.0, 9.0, 0.0)
+	p.emission_shape = CPUParticles3D.EMISSION_SHAPE_SPHERE
+	p.emission_sphere_radius = radius * 0.6
+	hit_flash(pos, radius * 2.4, Color(1.0, 0.5, 0.16), 0.22)
+
 ## Estela del Quick Boost.
 static func boost_burst(mecha: Node3D, dir: Vector3) -> void:
 	var p := _particles(mecha.global_position + Vector3.UP * 4.5, 22, 0.35, Color(0.55, 0.9, 1.0), 0.9)

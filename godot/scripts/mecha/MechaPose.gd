@@ -34,6 +34,8 @@ var _pel: Node3D
 var _spine: Node3D
 var _neck: Node3D
 var _yoke: Node3D
+var _katana: Node3D                     # espada en la mano derecha (Kage-Pyro)
+var _sword_arm: int = 0
 var _skirt: Array[Node3D] = []
 var _nozzle: Array[Node3D] = []
 var _hip: Array[Node3D] = []
@@ -87,6 +89,8 @@ func bind() -> void:
 		if list.has(null):
 			return
 	_yoke = m.visual.find_child("ArtilleryYoke", true, false) as Node3D
+	_katana = m.visual.find_child("Katana", true, false) as Node3D
+	_sword_arm = 1 if _katana != null else 0
 	_skirt.clear()
 	_nozzle.clear()
 	for s: String in ["L", "R"]:
@@ -396,19 +400,23 @@ func _update_arms(delta: float, sm: float, speed: float, ground: bool, melee: Di
 		if melee.active:
 			k = 1.0 - exp(-40.0 * delta)
 			sy = 0.0
-			if i == 0:
+			if i == _sword_arm:
 				sx = melee.arm
 				sz = melee.arm_z
 				ex = 0.18
 			else:
 				# El otro brazo equilibra el corte.
 				sx = -0.35
-				sz = 0.35
+				sz = 0.35 if _sword_arm == 0 else -0.35
 				ex = 0.9
 		_sho[i].rotation = Vector3(lerpf(_sho[i].rotation.x, sx, k), lerpf(_sho[i].rotation.y, sy, k), lerpf(_sho[i].rotation.z, sz, k))
 		_elb[i].rotation.x = lerpf(_elb[i].rotation.x, ex, k)
 	if _yoke != null:
 		_aim_yoke(delta, sm, target, inv)
+	if _katana != null:
+		# En guardia la hoja sale hacia delante (no toca el suelo); al cortar prolonga el brazo.
+		var rest: Vector3 = Vector3.ZERO if melee.active else KageKit.KATANA_REST
+		_katana.rotation = _katana.rotation.lerp(rest, 1.0 - exp(-(32.0 if melee.active else 10.0) * delta))
 
 ## Artillería de hombro: sigue la mira en altura y algo en giro, con la inercia del tubo.
 func _aim_yoke(delta: float, sm: float, target: Vector3, inv: Basis) -> void:

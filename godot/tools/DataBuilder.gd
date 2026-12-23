@@ -451,8 +451,8 @@ static func _build_chassis() -> void:
 	var kg := ChassisData.new()
 	kg.id = &"kage_pyro"
 	kg.display_name = "Kage-Pyro Shinobi-07"
-	kg.role = "Ninja ígneo · sigilo y velocidad"
-	kg.description = "Ligero y muy ágil. Se transforma en JET SOMBRA supersónico (Q) con picada de shurikens. Katana con FUSIÓN ÍGNEA (C: más daño y ruptura, sube la Temperatura). Especial: Infierno ninja, rastro de fuego."
+	kg.role = "Samurái ígneo · fuego y velocidad"
+	kg.description = "Armadura carmesí y dorada que arde. Ligero y muy ágil. Sus alas de hojas se cierran y lo convierten en JET SOMBRA supersónico (Q) con picada de shurikens. Katana siempre encendida, con FUSIÓN ÍGNEA (C: más daño y ruptura, sube la Temperatura). Especial: Infierno ninja, rastro de fuego."
 	kg.style = ChassisData.Style.KAGE
 	kg.height = 7.8
 	kg.radius = 1.8
@@ -477,14 +477,14 @@ static func _build_chassis() -> void:
 	kg.melee = load(DIR + "melee/kage_katana.tres")
 	kg.melee_affinity = 1.3
 	kg.gun_affinity = 0.85
-	kg.color_primary = Color("4c4e58")
-	kg.color_secondary = Color("70737f")
-	kg.color_dark = Color("1d1d22")
-	kg.color_accent = Color("c3222b")
-	kg.color_glow = Color("d8400e")
-	kg.color_flame = Color("ff8a30")
-	kg.wear = 0.5
-	kg.grime = 0.35
+	kg.color_primary = Color(0.47, 0.022, 0.035)
+	kg.color_secondary = Color(0.50, 0.49, 0.55)
+	kg.color_dark = Color(0.06, 0.052, 0.07)
+	kg.color_accent = Color(0.72, 0.50, 0.17)
+	kg.color_glow = Color(1.0, 0.42, 0.08)
+	kg.color_flame = Color(1.0, 0.5, 0.14)
+	kg.wear = 0.08
+	kg.grime = 0.2
 	# Peso y carga: entre el SR-5 (30 t) y el GV-3 (40 t).
 	kg.base_mass = 33.0
 	kg.mass_limit = 68.0

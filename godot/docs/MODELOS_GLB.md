@@ -102,3 +102,12 @@ Las llamas cuelgan de los marcadores `ThrusterFX_*`: al moverse el marcador, la 
 - Mallas `Plate_*` = placas que saltan con el daño (`ZoneDamage`). `FoldFeathers` se oculta al desplegar las alas.
 - Armas: `rifle.glb` y `cannon.glb` reemplazan la malla de los nodos `Rifle` y `Cannon`.
 - Retratos: `tools/snap_gv3.tscn -- <prefijo> [chasis] [1 = con daño]`.
+
+## 7. Kage-Pyro en Blender (samurái ígneo)
+
+- Fuente: `tools/blender/kage_build.py` (usa las herramientas de `gv3_build.py`). Regenerar: `python3 tools/blender/kage_build.py art/models/kage_pyro`, luego `godot --headless --import`. Robot ~16 k triángulos, caza ~4 k; 31 mallas.
+- Slots propios: `skirt_l/r` (faldones con bisagra), `upper_arm_r` (kanji 侍; la izquierda lleva la flor), `wing_a/b/c_l`, `katana` (material `blade`), `jet_nose`, `jet_body`, `jet_engine_l`, `jet_tail_l`.
+- `scripts/mecha/chassis/KageKit.gd` monta lo que no es pieza de pivote: alas, katana en `Elbow_R`, capa (`Scarf_A`), brasas, velo de la transformación y el caza por piezas.
+- Fuego sin luces ni texturas: `art/mecha/fire_sheet.gdshader` (llamas), `katana_fire.gdshader` (hoja; `heat` = Fusión ígnea), `burning_cape.gdshader`.
+- Plegado (`TransformFold.kit`, 0,8 s): 0–0,30 despliegue · 0,25–0,72 reconfiguración · 0,72–1 caza completo. Las hojas del ala son la misma malla en las dos formas. No usa `FoldNose` ni `DeployWing`: esos nombres activan el guardián GERWALK, que es solo del GV-3.
+- Capturas: `tools/snap_kage.tscn -- <prefijo> [robot|fold|jet|all]`.

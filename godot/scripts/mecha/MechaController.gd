@@ -791,6 +791,8 @@ func set_transform_blend(t: float, to_mode: Mode) -> void:
 			_fold_p = 1.0 if mode == Mode.JET else 0.0
 			_fold_g = 1.0 if _gerwalk(mode) else 0.0
 			_fold_running = true
+			if _fold.kit:
+				FX.ignite(global_position + Vector3.UP * 3.0, 3.0)
 		_fold_target = 1.0 if to_mode == Mode.JET else 0.0
 		_fold_target_g = 1.0 if to_mode == Mode.GUARDIAN else 0.0
 
@@ -810,10 +812,13 @@ func _gerwalk(m: Mode) -> bool:
 
 ## Avance del plegado (p: robot→caza, g: →guardián); al llegar deja las formas como el modo final.
 func _update_fold(delta: float) -> void:
-	var step: float = delta / maxf(fold_duration, 0.05)
+	var step: float = delta / maxf(_fold.duration if _fold.duration > 0.0 else fold_duration, 0.05)
+	var was: float = _fold_p
 	_fold_p = move_toward(_fold_p, _fold_target, step)
 	_fold_g = move_toward(_fold_g, _fold_target_g, step)
 	_fold.apply(_fold_p, _fold_g, _melee_active)
+	if _fold.kit and (was < TransformFold.KIT_ROBOT_OFF) != (_fold_p < TransformFold.KIT_ROBOT_OFF):
+		FX.ignite(global_position + Vector3.UP * 3.2, 4.5)
 	if _fold_p == _fold_target and _fold_g == _fold_target_g and not _transforming:
 		_fold_running = false
 		if not _gerwalk(mode):
