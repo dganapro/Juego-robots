@@ -341,6 +341,9 @@ func _build_settings(area: Control) -> Control:
 	_refresh_graphics_state()
 	_check(gfx, "Mostrar FPS, ms y llamadas de dibujo", Settings.show_fps, func(v: bool) -> void:
 		Settings.set_show_fps(v))
+	_check(gfx, "Estilo cómic (tinta y sombras duras)", Settings.comic_style, func(v: bool) -> void:
+		Settings.comic_style = v
+		Settings.apply())
 	_check(gfx, "Modelos 3D (.glb) donde existan", Settings.glb_models, func(v: bool) -> void:
 		Settings.glb_models = v
 		Settings.apply()

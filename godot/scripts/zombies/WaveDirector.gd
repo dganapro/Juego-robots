@@ -180,6 +180,11 @@ func _wave_data(n: int) -> WaveData:
 
 func _on_wave_cleared() -> void:
 	wave_cleared.emit(wave)
+	# Entre oleadas el equipo repara: vuelven las placas y se quitan las penalizaciones.
+	for g: StringName in [&"player", &"allies"]:
+		for n: Node in get_tree().get_nodes_in_group(g):
+			if n is MechaController and (n as MechaController).zones != null:
+				(n as MechaController).zones.repair(1.0)
 	if wave > best_wave:
 		best_wave = wave
 		_save_progress()

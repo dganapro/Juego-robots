@@ -117,6 +117,7 @@ var _picker_timer: Label
 var _picker_cards: HBoxContainer
 var _picker_mode: String = ""      # "", "hangar", "upgrade"
 var _picker_items: Array = []
+var _zone_hud: ZoneHUD
 var _chassis_list: Array[ChassisData] = []
 var _first_hangar_done: bool = false
 ## Etapa 4.6: hangar estilo GB4 (modelo 3D, ficha y carga).
@@ -178,6 +179,10 @@ func _build() -> void:
 	_mode_label = _label(top, "GV-3 · ROBOT", 24, C_HUD, Vector2(14, 6))
 	_state_label = _label(top, "EN ESPERA", 15, C_SOFT, Vector2(16, 40))
 	_speed_label = _label(top, "0 km/h", 15, C_HUD, Vector2(16, 62))
+
+	_zone_hud = ZoneHUD.new()
+	_zone_hud.position = Vector2(24, 126)
+	_root.add_child(_zone_hud)
 
 	var horde := _panel(_root, Vector2(-304, 24), Vector2(280, 92), false, true)
 	_wave_label = _label(horde, "HANGAR", 24, C_HUD, Vector2(14, 6))
@@ -493,6 +498,8 @@ func _bind() -> void:
 	if director == null and get_parent() != null:
 		director = get_parent().find_child("WaveDirector", true, false) as WaveDirector
 	mecha.health_changed.connect(_on_health_changed)
+	if mecha.zones != null:
+		_zone_hud.bind(mecha.zones)
 	mecha.energy_changed.connect(func(c: float, m: float) -> void: _en_bar.value = c / m)
 	mecha.mode_changed.connect(func(_m: MechaController.Mode) -> void: _refresh_mode())
 	mecha.chassis_changed.connect(func(_d: ChassisData) -> void: _refresh_mode())

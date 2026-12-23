@@ -270,6 +270,24 @@ static func smoke(pos: Vector3, radius: float) -> void:
 	p.emission_shape = CPUParticles3D.EMISSION_SHAPE_SPHERE
 	p.emission_sphere_radius = radius * 0.7
 
+## Chispas de metal: abanico que sale de la placa golpeada (daño por zonas).
+static func metal_sparks(pos: Vector3, dir: Vector3, strength: float) -> void:
+	var p := _particles(pos, int(8.0 + 22.0 * strength), 0.35 + 0.3 * strength, Color(1.0, 0.72, 0.28), 0.3 if strength < 0.8 else 0.4)
+	p.direction = (dir + Vector3.UP * 0.35).normalized()
+	p.spread = 38.0
+	p.initial_velocity_min = 8.0 + 8.0 * strength
+	p.initial_velocity_max = 20.0 + 18.0 * strength
+	p.gravity = Vector3(0.0, -30.0, 0.0)
+
+## Bocanada de humo de una pieza rota.
+static func damage_smoke(pos: Vector3) -> void:
+	var p := _particles(pos, 4, 1.1, Color(0.13, 0.12, 0.12, 0.34), 1.0, 0.0)
+	p.direction = Vector3.UP
+	p.spread = 22.0
+	p.initial_velocity_min = 2.0
+	p.initial_velocity_max = 4.5
+	p.gravity = Vector3(0.0, 2.5, 0.0)
+
 ## Destello en la boca del arma.
 static func muzzle_flash(pos: Vector3, dir: Vector3, color: Color, heavy: bool) -> void:
 	var p := _particles(pos, 10 if heavy else 4, 0.09 if not heavy else 0.16, color, 0.9 if heavy else 0.5)

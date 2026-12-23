@@ -108,6 +108,8 @@ var detected_reason: String = ""
 ## Mostrar FPS, ms y llamadas de dibujo en una esquina (también en pausa).
 var show_fps: bool = false
 var glb_models: bool = true
+## E5: estilo visual. true = cómic (tinta, sombras duras); false = el clásico realista.
+var comic_style: bool = true
 # --- Audio (0..1) ---
 var master_volume: float = 0.9
 var sfx_volume: float = 1.0
@@ -188,6 +190,7 @@ func save_settings() -> Error:
 	cf.set_value("graphics", "quality_auto", quality_auto)
 	cf.set_value("graphics", "show_fps", show_fps)
 	cf.set_value("graphics", "glb_models", glb_models)
+	cf.set_value("graphics", "comic_style", comic_style)
 	cf.set_value("audio", "master", master_volume)
 	cf.set_value("audio", "sfx", sfx_volume)
 	cf.set_value("audio", "ambient", ambient_volume)
@@ -221,6 +224,7 @@ func load_settings() -> bool:
 	quality_auto = bool(cf.get_value("graphics", "quality_auto", not cf.has_section_key("graphics", "quality")))
 	show_fps = bool(cf.get_value("graphics", "show_fps", show_fps))
 	glb_models = cf.get_value("graphics", "glb_models", glb_models)
+	comic_style = bool(cf.get_value("graphics", "comic_style", comic_style))
 	master_volume = clampf(float(cf.get_value("audio", "master", master_volume)), 0.0, 1.0)
 	sfx_volume = clampf(float(cf.get_value("audio", "sfx", sfx_volume)), 0.0, 1.0)
 	ambient_volume = clampf(float(cf.get_value("audio", "ambient", ambient_volume)), 0.0, 1.0)
@@ -350,6 +354,7 @@ func _apply_graphics() -> void:
 	FX.lights_enabled = prof.lights
 	FX.particle_scale = prof.particles
 	ModelLibrary.enabled = glb_models
+	_sync_style()
 	FX.emitter_cap = int(prof.fx_cap)
 	FXRibbons.ribbon_cap = int(prof.ribbon_cap)
 	RenderingServer.directional_shadow_atlas_set_size(int(prof.shadow), true)
@@ -364,6 +369,13 @@ func _apply_graphics() -> void:
 	vp.msaa_3d = Viewport.MSAA_2X if prof.msaa else Viewport.MSAA_DISABLED
 	vp.mesh_lod_threshold = float(prof.lod)
 	_apply_to_scene()
+
+## Cambia los shaders solo si hace falta (recompilar cuesta). Las pruebas sin pantalla usan el clásico.
+func _sync_style() -> void:
+	var want: int = ArtStyle.Style.CEL if comic_style else ArtStyle.Style.CLASSIC
+	if ArtStyle.pinned or DisplayServer.get_name() == "headless" or ArtStyle.current == want:
+		return
+	ArtStyle.set_style(want, false)
 
 ## Perfil efectivo: el de la calidad elegida (o detectada) + el modificador web/móvil.
 func profile() -> Dictionary:
@@ -436,6 +448,8 @@ func apply_to_scene(scene: Node) -> void:
 	if scene.get_instance_id() != _scene_id:
 		_scene_id = scene.get_instance_id()
 		_scene_profile = prof.duplicate(true)
+	# La tinta lee la profundidad: en Bajo se omite.
+	ArtStyle.apply_scene(scene, int(quality) >= Quality.MEDIUM)
 	var sun := scene.find_child("Sun", true, false) as DirectionalLight3D
 	if sun != null:
 		sun.shadow_enabled = prof.shadows
@@ -447,7 +461,7 @@ func apply_to_scene(scene: Node) -> void:
 	var we := scene.find_child("WorldEnvironment", true, false) as WorldEnvironment
 	if we != null and we.environment != null:
 		var env: Environment = we.environment
-		env.ssao_enabled = bool(prof.ssao)
+		env.ssao_enabled = bool(prof.ssao) and not ArtStyle.is_painted()
 		env.glow_enabled = bool(prof.glow)
 		var levels: Array = GLOW_LEVELS[clampi(int(prof.glow_levels), 0, GLOW_LEVELS.size() - 1)]
 		if not levels.is_empty():

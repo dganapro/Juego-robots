@@ -185,6 +185,7 @@ func _run() -> void:
 	await _run_only("jefe")
 	await _run_only("escuadra")
 	await _run_only("mecha_real")
+	await _run_only("zonas")
 
 	_finish()
 
@@ -197,6 +198,12 @@ func _finish() -> void:
 
 func _run_only(group: String) -> void:
 	match group:
+		"zonas":
+			_test_e5_gv3_model()
+			await _test_e5_zone_damage()
+			await _test_e5_zone_repair_and_death()
+			await _test_e5_particles_start()
+			_test_e5_style_shaders()
 		"mecha_real":
 			await _test_e4_arms_forward_and_aim()
 			await _test_e4_hips_follow_travel()
@@ -5972,3 +5979,112 @@ func _test_e4_touch_hud_no_keys() -> void:
 	_moba_off()
 	_check("Táctil: el HUD no muestra teclas de PC; al volver a teclado reaparecen", keys.is_empty() and pc_ok,
 		"teclas %s · PC %s" % [keys, pc_ok])
+
+
+# =====================================================================
+# E5 · GV-3 de Blender, daño por zonas, reacción, partículas y estilo cómic
+# =====================================================================
+func _test_e5_gv3_model() -> void:
+	var v: Node3D = ChassisBuilder.build_visual(_chassis("gv3"))
+	var slots: PackedStringArray = v.get_meta(&"glb_slots", PackedStringArray())
+	var plates: int = v.find_children("Plate_*", "MeshInstance3D", true, false).size()
+	var tris: int = 0
+	for n: Node in v.get_node("RobotForm").find_children("*", "MeshInstance3D", true, false):
+		var mesh: Mesh = (n as MeshInstance3D).mesh
+		for i: int in mesh.get_surface_count():
+			var arr: Array = mesh.surface_get_arrays(i)
+			tris += ((arr[Mesh.ARRAY_INDEX] as PackedInt32Array).size() if arr[Mesh.ARRAY_INDEX] != null else (arr[Mesh.ARRAY_VERTEX] as PackedVector3Array).size()) / 3
+	var dc: int = MeshMerge.surface_count(v.get_node("RobotForm"))
+	var gun := v.find_child("Rifle", true, false) as MeshInstance3D
+	var gun_ok: bool = gun != null and gun.mesh is ArrayMesh and v.find_child("Muzzle_Primary", true, false) != null
+	v.free()
+	_check("E5 GV-3 de Blender: 14 piezas, 11 placas desprendibles, armas modeladas y presupuesto (≤ 40 superficies, ≤ 24 k triángulos)",
+		slots.size() >= 14 and plates == 11 and gun_ok and dc <= 40 and tris <= 24000,
+		"piezas %d · placas %d · superficies %d · triángulos %d" % [slots.size(), plates, dc, tris])
+
+func _test_e5_zone_damage() -> void:
+	await _reset_gv3()
+	gv3.zones.repair(1.0)
+	gv3.rebuild_modifiers()
+	var speed: float = gv3.walk_speed
+	var pauldron := gv3.get_pivot(&"Shoulder_R").find_child("Plate_pauldron", true, false) as Node3D
+	var ws := gv3.get_node("WeaponSystem") as WeaponSystem
+	var spread: float = ws.primary_spread_deg
+	var arm: Vector3 = gv3.global_position + gv3.global_basis * Vector3(2.4, 5.0, 0.0)
+	var leg: Vector3 = gv3.global_position + gv3.global_basis * Vector3(-1.0, 1.5, -0.8)
+	var src: Vector3 = gv3.global_position + Vector3(20, 5, 0)
+	gv3.zones.hit(gv3.max_health * 0.2, arm, src, false)
+	var part_ok: bool = gv3.zones.level[ZoneDamage.ARM_R] > 0.6 and not pauldron.visible and is_equal_approx(ws.primary_spread_deg, spread)
+	gv3.zones.hit(gv3.max_health * 0.2, arm, src, false)
+	gv3.zones.hit(gv3.max_health * 0.5, leg, src, true)
+	await _frames(4)
+	var broke: bool = gv3.zones.is_broken(ZoneDamage.ARM_R) and gv3.zones.is_broken(ZoneDamage.LEG_L) and gv3.zones.level[ZoneDamage.LEG_R] == 0.0
+	var pen: bool = ws.primary_spread_deg > spread * 2.5 and gv3.walk_speed < speed * 0.9
+	gv3.rebuild_modifiers()
+	var stable: bool = is_equal_approx(gv3.walk_speed, speed * 0.88)
+	var sent: PackedFloat32Array = gv3.hull_materials()[0].get_shader_parameter(&"zone_damage")
+	_check("E5 zonas: el golpe castiga la zona tocada, la placa salta, romper penaliza puntería y velocidad sin acumularse",
+		part_ok and broke and pen and stable and sent.size() == 6 and sent[ZoneDamage.ARM_R] >= 1.0,
+		"parcial %s · rotas %s · dispersión %.2f→%.2f · velocidad %.1f→%.1f · estable %s" % [part_ok, broke, spread, ws.primary_spread_deg, speed, gv3.walk_speed, stable])
+
+func _test_e5_zone_repair_and_death() -> void:
+	gv3.zones.repair(1.0)
+	await _frames(3)
+	var pauldron := gv3.get_pivot(&"Shoulder_R").find_child("Plate_pauldron", true, false) as Node3D
+	var fixed: bool = gv3.zones.broken_count() == 0 and pauldron.visible and is_equal_approx(gv3.walk_speed, 17.0)
+	# Un golpe sacude el torso y el muelle lo devuelve.
+	var pose: MechaPose = gv3.pose()
+	pose.flinch(Vector3.RIGHT, 1.2)
+	var peak: float = 0.0
+	for i: int in 12:
+		await _frames(1)
+		peak = maxf(peak, absf(pose._twist))
+	await _frames(70)
+	var calm: float = absf(pose._twist)
+	# Muerte: cae a la vista, luego explota; al volver queda recto y reparado.
+	var delay: float = gv3.respawn_delay
+	gv3.respawn_delay = 0.6
+	gv3.take_damage(999999.0, gv3.global_position + Vector3.UP * 4.0, Vector3.ZERO, true, gv3.global_position + Vector3(0, 0, -10))
+	# El golpe mortal congela el tiempo un instante: se espera por estado, no por cuadros fijos.
+	var falling: bool = false
+	var hidden: bool = false
+	for i: int in 400:
+		await _frames(1)
+		falling = falling or (not gv3.alive and gv3.visual.visible and gv3.visual.basis.get_euler().length() > 0.02)
+		hidden = hidden or (falling and not gv3.visual.visible)
+		if hidden and gv3.alive:
+			break
+	await _frames(2)
+	var back: bool = gv3.alive and gv3.visual.visible and gv3.visual.transform.is_equal_approx(Transform3D.IDENTITY) and gv3.zones.broken_count() == 0
+	gv3.respawn_delay = delay
+	gv3.invulnerable_time = 0.0
+	await _reset_gv3()
+	_check("E5 reparación y caída: vuelven placas y stats, el golpe sacude y se amortigua, el mecha se desploma, explota y reaparece recto",
+		fixed and peak > 0.04 and calm < 0.02 and falling and hidden and back,
+		"reparado %s · sacudida %.3f→%.3f · cae %s · oculto %s · vuelve %s" % [fixed, peak, calm, falling, hidden, back])
+
+## Las partículas nacían antes de recibir velocidad: todas en un punto.
+func _test_e5_particles_start() -> void:
+	# Sin pantalla no hay posiciones que medir: se comprueba el orden (configurar y DESPUÉS emitir).
+	await _frames(100)
+	for e: CPUParticles3D in FX._emitters:
+		e.emitting = false
+	FX.explosion(gv3.global_position + Vector3(0, 3, -20), 4.0)
+	var early: int = FX._emitters.filter(func(e: Variant) -> bool: return (e as CPUParticles3D).emitting).size()
+	await get_tree().process_frame
+	var fast: int = FX._emitters.filter(func(e: Variant) -> bool: return (e as CPUParticles3D).emitting and (e as CPUParticles3D).initial_velocity_max > 1.0).size()
+	_check("E5 partículas: el efecto se configura antes de emitir (si no, todas nacen en un punto)", early == 0 and fast >= 3,
+		"emitiendo antes %d · con velocidad después %d" % [early, fast])
+
+func _test_e5_style_shaders() -> void:
+	var ok: bool = true
+	var why: String = ""
+	for path: String in ArtStyle.CEL_TARGETS:
+		var src: String = (load(path) as Shader).code
+		var tail: String = src.substr(src.find("void fragment()"))
+		if tail.count("void ") != 1:   # fragment() debe ser la última función: ahí se inyecta la luz
+			ok = false
+			why += path + " "
+		var out: String = ArtStyle._painted_code(src, ArtStyle.CEL_TARGETS[path])
+		ok = ok and out.count("{") == out.count("}") and out.contains("toon_common.gdshaderinc")
+	_check("E5 estilo cómic: los 5 shaders admiten la inyección de luz sin tocar los originales", ok, why)

@@ -24,7 +24,7 @@ const TARGETS: Dictionary = {
 
 ## CEL: cómic nítido (sombras de tinta, arena ocre, cielo turquesa a ámbar).
 const CEL_TARGETS: Dictionary = {
-	"res://art/mecha/mecha_hull.gdshader": [1.3, 1.30, 1.18, "ALBEDO /= 1.0 - seam * panel_depth * 0.75; METALLIC = 0.0; ROUGHNESS = clamp(ROUGHNESS, 0.2, 0.75); SPECULAR = 0.0; RIM = 0.0; EMISSION *= mix(1.0, 0.45, clamp(seam * (1.0 - overdrive), 0.0, 1.0));"],
+	"res://art/mecha/mecha_hull.gdshader": [1.3, 1.30, 1.18, "ALBEDO *= 0.88 / (1.0 - seam * panel_depth * 0.75); METALLIC = 0.0; ROUGHNESS = clamp(ROUGHNESS, 0.2, 0.75); SPECULAR = 0.0; RIM = 0.0; EMISSION *= mix(1.0, 0.45, clamp(seam * (1.0 - overdrive), 0.0, 1.0));"],
 	"res://art/zombie/zombie_skin.gdshader": [1.2, 1.35, 0.95, "ALBEDO *= vec3(1.10, 1.08, 0.82); ROUGHNESS = 0.8; SPECULAR = 0.0; RIM = 0.0;"],
 	"res://art/env/concrete.gdshader": [0.0, 1.0, 1.12, "ALBEDO *= vec3(1.0, 0.95, 0.88); ALBEDO = mix(ALBEDO, vec3(0.80, 0.45, 0.13), smoothstep(3.2, 0.0, wpos.y + 1.6 * fbm(wpos * 0.25)) * 0.75); ROUGHNESS = 1.0; SPECULAR = 0.0;"],
 	"res://art/env/steel.gdshader": [0.0, 1.35, 1.05, "METALLIC = 0.0; ROUGHNESS = 0.7; SPECULAR = 0.0;"],
@@ -45,7 +45,11 @@ static var _ink: ShaderMaterial
 static func is_painted() -> bool:
 	return current != Style.CLASSIC
 
-static func set_style(s: int) -> void:
+## tool = true (herramientas y pruebas): fija el estilo y Ajustes deja de tocarlo.
+static var pinned: bool = false
+
+static func set_style(s: int, tool: bool = true) -> void:
+	pinned = pinned or tool
 	current = s
 	FX.clear_material_cache()
 	for path: String in TARGETS:
@@ -61,7 +65,33 @@ static func _painted_code(src: String, p: Array) -> String:
 	var at: int = src.find("void fragment()")
 	return src.substr(0, at) + ("#define GAV_CEL\n" if current == Style.CEL else "") + "#define GAV_RIM %.2f\n#include \"%s\"\n" % [p[0], TOON] + src.substr(at, end - at) + tail
 
-## Cielo, sol, ambiente y niebla. Llamar después de Settings.apply().
+## Ajustes → escena: aplica o retira el estilo (cielo, sol, niebla y tinta) sin recargar.
+static func apply_scene(scene: Node, ink: bool) -> void:
+	var we := scene.find_child("WorldEnvironment", true, false) as WorldEnvironment
+	var sun := scene.find_child("Sun", true, false) as DirectionalLight3D
+	if we == null or we.environment == null or sun == null:
+		return
+	if not we.has_meta(&"gav_orig"):
+		we.set_meta(&"gav_orig", {"env": we.environment, "color": sun.light_color, "energy": sun.light_energy, "style": Style.CLASSIC})
+	var orig: Dictionary = we.get_meta(&"gav_orig")
+	if int(orig.style) != current:
+		we.environment = orig.env
+		sun.light_color = orig.color
+		sun.light_energy = orig.energy
+		orig.style = current
+		if is_painted():
+			apply_environment(we.get_parent())
+			# El perfil de calidad multiplica estas bases (ver Settings.apply_to_scene).
+			we.environment.set_meta(&"fog_density_base", we.environment.fog_density)
+			we.environment.set_meta(&"fog_height_base", 0.0)
+	var q := we.get_node_or_null("InkPost") as MeshInstance3D
+	if q == null and current == Style.CEL:
+		q = MeshInstance3D.new()
+		_fullscreen(we, q, "InkPost", "res://art/style/ink_post.gdshader")
+	if q != null:
+		q.visible = current == Style.CEL and ink
+
+## Cielo, sol, ambiente y niebla.
 static func apply_environment(arena: Node) -> void:
 	if not is_painted():
 		return
@@ -194,7 +224,7 @@ static func attach_pixel(cam: Camera3D) -> void:
 		return
 	_fullscreen(cam, PixelActors.new(), "PixelPost", "res://art/style/pixel_post.gdshader")
 
-static func _fullscreen(cam: Camera3D, mi: MeshInstance3D, n: String, shader: String) -> void:
+static func _fullscreen(cam: Node, mi: MeshInstance3D, n: String, shader: String) -> void:
 	var q := QuadMesh.new()
 	q.size = Vector2(2, 2)
 	mi.name = n

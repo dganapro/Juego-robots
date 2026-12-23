@@ -56,6 +56,8 @@ var _bounce_v: float = 0.0
 var _tilt := Vector2.ZERO               # cabeceo y alabeo del cuerpo (muelle)
 var _tilt_v := Vector2.ZERO
 var _aim: float = 0.0
+var _twist: float = 0.0                 # sacudida del torso por golpes (muelle)
+var _twist_v: float = 0.0
 var _was_ground: bool = true
 var _t: float = 0.0
 
@@ -115,6 +117,38 @@ func neutral() -> void:
 	_gait = 0.0
 	_bounce = 0.0
 	_bounce_v = 0.0
+
+## Golpe recibido: empuja el cuerpo hacia donde va la fuerza y lo hace girar un poco.
+## Los muelles de peso lo devuelven, así cada impacto se nota sin quitar el control.
+func flinch(push: Vector3, strength: float) -> void:
+	if not ok:
+		return
+	push.y = 0.0
+	var l: Vector3 = m.global_basis.inverse() * push.normalized()
+	var k: float = clampf(strength, 0.0, 1.6) / sqrt(maxf(m.mass, 0.1))
+	_tilt_v += Vector2(l.z, -l.x) * 5.2 * k
+	_twist_v += (4.5 if l.x + l.z * 0.3 > 0.0 else -4.5) * k
+	_bounce_v -= 1.6 * k
+
+## Muerte: las rodillas ceden y los brazos quedan sueltos. t = 0..1.
+func collapse(t: float, delta: float) -> void:
+	if not ok:
+		return
+	var k: float = 1.0 - exp(-10.0 * delta)
+	var b: float = smoothstep(0.0, 0.5, t)
+	var drop: float = leg_length() * 0.26 * b
+	_pel.position.y = _pel_y - drop
+	_spine.position.y = _spine_y - drop
+	_spine.rotation.x = lerpf(_spine.rotation.x, -0.35 * b, k)
+	_neck.rotation.x = lerpf(_neck.rotation.x, -0.5 * b, k)
+	for i: int in 2:
+		var side: float = -1.0 if i == 0 else 1.0
+		var leg: Vector2 = _solve_leg(-leg_length() + drop, side * 0.35)
+		_hip[i].rotation.x = lerpf(_hip[i].rotation.x, leg.x, k)
+		_knee[i].rotation.x = lerpf(_knee[i].rotation.x, leg.y, k)
+		_ank[i].rotation.x = lerpf(_ank[i].rotation.x, -(leg.x + leg.y), k)
+		_sho[i].rotation = _sho[i].rotation.lerp(Vector3(-0.3, 0.0, side * 0.55), k)
+		_elb[i].rotation.x = lerpf(_elb[i].rotation.x, 0.25, k)
 
 func leg_length() -> float:
 	return _l1 + _l2
@@ -189,6 +223,8 @@ func _update_body(delta: float, ground: bool, sm: float) -> void:
 	var c: float = 11.0 / sqrt(sm)
 	_tilt_v += ((goal - _tilt) * k - _tilt_v * c) * h
 	_tilt = (_tilt + _tilt_v * h).clamp(Vector2(-0.45, -0.35), Vector2(0.45, 0.35))
+	_twist_v += (-_twist * 120.0 / sm - _twist_v * 11.0 / sqrt(sm)) * h
+	_twist = clampf(_twist + _twist_v * h, -0.4, 0.4)
 	_bounce_v += (-_bounce * 190.0 / sm - _bounce_v * 15.0 / sqrt(sm)) * h
 	_bounce = clampf(_bounce + _bounce_v * h, -leg_length() * 0.2, leg_length() * 0.05)
 
@@ -211,11 +247,16 @@ func _update_legs(delta: float, speed: float, ground: bool, tuck: float) -> void
 		_phase = fposmod(_phase + delta / period * (-1.0 if _reverse else 1.0), 1.0)
 	# Marcha: el cuerpo baja a mitad del apoyo y sube al despegar.
 	var bob: float = -absf(sin(_phase * TAU)) * len * 0.022 * _gait * clampf(run, 0.3, 1.0) * (1.0 - _air)
-	var drop: float = crouch - _bounce - bob
+	# Cojera: al apoyar la pierna rota el cuerpo se hunde y se ladea hacia ese lado.
+	var hurt: Vector2 = m.zones.limp() if m.zones != null else Vector2.ZERO
+	var on_left: float = clampf(1.0 - fposmod(_phase, 1.0) / 0.5, 0.0, 1.0)
+	var weak: float = maxf(hurt.x * sin(PI * on_left), hurt.y * sin(PI * clampf((fposmod(_phase, 1.0) - 0.5) / 0.5, 0.0, 1.0))) * _gait
+	var lean: float = (hurt.x - hurt.y) * (0.05 + 0.07 * weak) * (1.0 - _air)
+	var drop: float = crouch - _bounce - bob + len * (0.075 * weak + 0.02 * maxf(hurt.x, hurt.y)) * (1.0 - _air)
 	_pel.position.y = _pel_y - drop
 	_spine.position.y = _spine_y - drop
 	_pel.rotation.x = _tilt.x * 0.35
-	_pel.rotation.z = (_tilt.y * 0.4 + sin(_phase * TAU) * 0.035 * _gait) * (1.0 - _air)
+	_pel.rotation.z = (_tilt.y * 0.4 + sin(_phase * TAU) * 0.035 * _gait) * (1.0 - _air) + lean
 	for i: int in 2:
 		var side: float = -1.0 if i == 0 else 1.0
 		var ph: float = fposmod(_phase + 0.5 * float(i), 1.0)
@@ -277,7 +318,7 @@ func _update_torso(delta: float, sm: float, speed: float, melee: Dictionary) -> 
 	var twist: float = -sin(_phase * TAU) * 0.13 * _gait * (1.0 - 0.75 * _aim) * clampf(speed / maxf(m.walk_speed, 1.0), 0.0, 1.0)
 	var breathe: float = sin(_t * 1.5) * 0.012 * (1.0 - _gait)
 	var goal := Vector3(_tilt.x * 0.8 + breathe + m.stagger_pose() * deg_to_rad(-22.0),
-		melee.twist if melee.active else lead + twist, _tilt.y * 0.8 - _pel.rotation.z * 0.6)
+		melee.twist if melee.active else lead + twist + _twist, _tilt.y * 0.8 - _pel.rotation.z * 0.6)
 	_spine.rotation = Vector3(lerp_angle(_spine.rotation.x, goal.x, maxf(k, 1.0 - exp(-20.0 * delta))),
 		lerp_angle(_spine.rotation.y, goal.y, k), lerp_angle(_spine.rotation.z, goal.z, k))
 	# La cabeza mira a donde mira la cámara, aunque el cuerpo no apunte.
@@ -312,6 +353,12 @@ func _update_arms(delta: float, sm: float, speed: float, ground: bool, melee: Di
 			ex = lerpf(ex, AIM_ELBOW + kick * 0.1, w)
 			sy = yaw * w
 			sz *= 1.0 - w
+		# Brazo roto: cuelga suelto y tiembla al apuntar.
+		var slack: float = m.zones.arm_slack(i) if m.zones != null else 0.0
+		if slack > 0.0:
+			sx -= slack * (0.10 * _aim + sin(_t * 23.0 + float(i)) * 0.035 * _aim)
+			ex -= slack * 0.38 * (1.0 - _aim)
+			sz += side * slack * 0.10 * sin(_t * 2.3) * (1.0 - _aim)
 		var k: float = 1.0 - exp(-(30.0 if _aim > 0.5 else 14.0 / sm) * delta)
 		if melee.active:
 			k = 1.0 - exp(-40.0 * delta)
