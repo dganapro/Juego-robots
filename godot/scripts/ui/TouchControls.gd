@@ -1375,7 +1375,7 @@ func _wheel_action(id: StringName, aimed: bool, screen_dir: Vector2, dir: Vector
 
 ## Acción de la DEFINITIVA. Prioridad:
 ##  · Mantener quieta ≥ ULT_HOLD_S → Full Burst (si está al 100 %).
-##  · Toque/arrastre → especial del chasis (Berserker, Infierno ninja, habilidad del
+##  · Toque/arrastre → especial del chasis (Berserker, Infierno carmesí, habilidad del
 ##    vehículo…) si está listo; si no lo está y el Full Burst está al 100 % → Full Burst.
 ##  · Helicóptero (sin especial) → Full Burst.
 func _ult_action(hold: bool) -> StringName:
@@ -1399,7 +1399,7 @@ func special_available() -> bool:
 	var m := mecha.get_node_or_null("MeleeSystem") as MeleeSystem
 	return m != null and m.can_special()
 
-## Berserker / Infierno ninja activos: la DEFINITIVA cambia de color.
+## Berserker / Infierno carmesí activos: la DEFINITIVA cambia de color.
 func _ult_state_active() -> bool:
 	if mecha == null:
 		return false

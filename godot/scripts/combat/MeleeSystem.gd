@@ -73,7 +73,7 @@ const TRAIL_INNER: float = 0.45
 ## Último hit-stop aplicado por un golpe (lectura de pruebas y depuración).
 var last_hitstop: float = 0.0
 
-# --- Kage-Pyro: FUSIÓN ÍGNEA (Transformar) e INFIERNO NINJA (especial) ---
+# --- Kage-Pyro: FUSIÓN ÍGNEA (Transformar) e INFIERNO CARMESÍ (especial) ---
 const FUSION_DAMAGE: float = 1.35
 const FUSION_BREAK: float = 1.6
 const FUSION_REACH: float = 1.15
@@ -261,7 +261,7 @@ func _apply_blade_look() -> void:
 	_trail_color = FUSION_COLOR.lerp(Color(1.0, 0.9, 0.5), 0.2) if fusion_active else data.blade_color
 
 # =====================================================================
-# Kage-Pyro · Infierno ninja (rastro de fuego)
+# Kage-Pyro · Infierno carmesí (rastro de fuego)
 # =====================================================================
 func inferno_begin() -> void:
 	_inferno_active = true

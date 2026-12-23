@@ -240,7 +240,7 @@ burst_gain = 5.0
 
 [sub_resource type="Resource" id="Resource_8b8ms"]
 script = ExtResource("1_ary7i")
-name = "Infierno ninja"
+name = "Infierno carmesí"
 damage = 70.0
 poise_multiplier = 2.2
 heavy = true
@@ -269,7 +269,7 @@ plunge_step = SubResource("Resource_jwo0w")
 charged_step = SubResource("Resource_5ejc1")
 charge_damage = PackedFloat32Array(1, 1.6, 2.5)
 special = 5
-special_name = "Infierno ninja"
+special_name = "Infierno carmesí"
 special_step = SubResource("Resource_8b8ms")
 special_cooldown = 7.0
 blade_length = 5.4

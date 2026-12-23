@@ -1,6 +1,6 @@
 class_name FireTrail
 extends Node3D
-## Rastro ígneo del INFIERNO NINJA (Kage-Pyro): segmentos de fuego en el suelo que
+## Rastro ígneo del INFIERNO CARMESÍ (Kage-Pyro): segmentos de fuego en el suelo que
 ## queman a los enemigos que los pisan durante unos segundos.
 ##  · Dibujo: UN MultiMeshInstance3D de llamas (cuadros en billboard, aditivos):
 ##    una sola llamada de dibujo para todo el rastro, sin luces.

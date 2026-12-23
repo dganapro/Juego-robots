@@ -117,7 +117,7 @@ Las llamas cuelgan de los marcadores `ThrusterFX_*`: al moverse el marcador, la 
 
 ## 8. Firelord en Blender (samurái ígneo)
 
-Nombre visible: **Firelord** (antes Kage-Pyro Shinobi-07). El id interno sigue siendo `kage_pyro` (carpetas, partidas guardadas, red y pruebas).
+Nombre visible: **Firelord** (antes Kage-Pyro Shinobi-07). Avión: **Jet ígneo** (antes Jet sombra). Especial: **Infierno carmesí** (antes Infierno ninja). El id interno sigue siendo `kage_pyro` (carpetas, partidas guardadas, red y pruebas).
 
 - Fuente: `tools/blender/kage_build.py` (usa las herramientas de `gv3_build.py`). Regenerar: `python3 tools/blender/kage_build.py art/models/kage_pyro`, luego `godot --headless --import`. Robot ~16 k triángulos, caza ~4 k; 37 mallas, 9 placas `Plate_*`.
 - Sustituye al Kage-Pyro «cuervo» de la primera versión de `mechs_build.py`.

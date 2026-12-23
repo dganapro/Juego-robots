@@ -991,7 +991,7 @@ func _build_m9(rig: Node3D) -> void:
 		_box(mount, "AmmoBelt", Vector3(0.18, 0.9, 0.5), Vector3(0.22 * sd3, -0.2, 0.3), "accent", Vector3(20.0, 0.0, 0.0))
 		_marker(mount, "Muzzle_Primary" if s3 == "R" else "Muzzle_PrimaryB", Vector3(0.0, -2.2, -0.1))
 
-## Kage-Pyro · Jet sombra (diseño original inspirado en los reactores de
+## Kage-Pyro · Jet ígneo (diseño original inspirado en los reactores de
 ## reconocimiento supersónicos): fuselaje largo y plano con «chines» que se
 ## funden en un ala delta, morro afilado, dos góndolas de motor a media ala con
 ## conos de admisión y escapes ámbar, derivas gemelas inclinadas hacia dentro,

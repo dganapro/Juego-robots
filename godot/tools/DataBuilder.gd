@@ -199,7 +199,7 @@ static func _build_melee() -> void:
 	_save(ig, DIR + "melee/ignis01_fists.tres")
 
 	# KAGE-PYRO (Shinobi-07): katana de cortes cerrados y rápidos (iai, kesa, gyaku,
-	# estocada y tajo ígneo que eleva). Especial INFIERNO NINJA: asalto en línea
+	# estocada y tajo ígneo que eleva). Especial INFIERNO CARMESÍ: asalto en línea
 	# recta que deja un rastro de fuego en el suelo que quema a la horda.
 	var kp := MeleeData.new()
 	kp.weapon_name = "Katana de fusión"
@@ -213,8 +213,8 @@ static func _build_melee() -> void:
 	]
 	kp.combo_window = 0.34
 	kp.special = MeleeData.Special.INFERNO_DASH
-	kp.special_name = "Infierno ninja"
-	kp.special_step = _gb4(_step("Infierno ninja", 70.0, 0.05, 0.36, 0.25, 7.0, 220.0, 62.0, 1, true, 14.0), 0.0, 0.0, 90.0, 0.0, 0.0, 0.0, 5.0)
+	kp.special_name = "Infierno carmesí"
+	kp.special_step = _gb4(_step("Infierno carmesí", 70.0, 0.05, 0.36, 0.25, 7.0, 220.0, 62.0, 1, true, 14.0), 0.0, 0.0, 90.0, 0.0, 0.0, 0.0, 5.0)
 	kp.special_cooldown = 7.0
 	kp.special_energy = 30.0
 	kp.energy_blade = false   # acero oscuro; la FUSIÓN ÍGNEA la vuelve incandescente
@@ -455,7 +455,7 @@ static func _build_chassis() -> void:
 	kg.id = &"kage_pyro"
 	kg.display_name = "Firelord"
 	kg.role = "Samurái ígneo · fuego y velocidad"
-	kg.description = "Armadura carmesí y dorada que arde. Ligero y muy ágil. Sus alas de hojas se cierran y lo convierten en JET SOMBRA supersónico (Q) con picada de shurikens. Katana siempre encendida, con FUSIÓN ÍGNEA (C: más daño y ruptura, sube la Temperatura). Especial: Infierno ninja, rastro de fuego."
+	kg.description = "Armadura carmesí y dorada que arde. Ligero y muy ágil. Sus alas de hojas se cierran y lo convierten en JET ÍGNEO supersónico (Q) con picada de shurikens. Katana siempre encendida, con FUSIÓN ÍGNEA (C: más daño y ruptura, sube la Temperatura). Especial: Infierno carmesí, rastro de fuego."
 	kg.style = ChassisData.Style.KAGE
 	kg.height = 7.8
 	kg.radius = 1.8
@@ -463,7 +463,7 @@ static func _build_chassis() -> void:
 	kg.armor = 0.04
 	kg.can_transform = true
 	kg.vehicle = ChassisData.Vehicle.KUNAI_GLIDER
-	kg.vehicle_name = "JET SOMBRA"
+	kg.vehicle_name = "JET ÍGNEO"
 	kg.vehicle_special = ChassisData.VehicleSpecial.SHURIKEN_DIVE
 	kg.vehicle_special_name = "Picada de shurikens"
 	kg.vehicle_special_cooldown = 6.0
