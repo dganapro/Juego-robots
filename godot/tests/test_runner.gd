@@ -202,6 +202,7 @@ func _run_only(group: String) -> void:
 		"zonas":
 			_test_e5_gv3_model()
 			_test_e6_blender_mechs()
+			await _test_e6_pauldrons_stay()
 			await _test_e5_zone_damage()
 			await _test_e5_zone_repair_and_death()
 			await _test_e5_particles_start()
@@ -6045,6 +6046,27 @@ func _test_e6_blender_mechs() -> void:
 		v.free()
 	_check("E6: los 6 chasis restantes van modelados en Blender, unidos, con placas y en presupuesto (≤ 56 superficies, ≤ 26 k triángulos)",
 		bad.is_empty(), "%s · %s" % [bad, ", ".join(detail)])
+
+## Al apuntar, la hombrera sigue al torso: antes giraba con el brazo y quedaba mirando atrás.
+func _test_e6_pauldrons_stay() -> void:
+	var bad: Array = []
+	for id: String in ["gv3", "sr5", "titan_v", "titan01", "ignis01", "kage_pyro"]:
+		gv3.apply_chassis(_chassis(id))
+		await _reset_gv3(E4_SPOT)
+		Input.action_press("fire_primary")
+		await _frames(40)
+		var spine: Node3D = gv3.get_pivot(&"Spine")
+		for s: String in ["L", "R"]:
+			var sh: Node3D = gv3.get_pivot(StringName("Shoulder_" + s))
+			var plate := sh.find_child("Plate_pauldron", true, false) as Node3D
+			var arm: float = rad_to_deg(sh.basis.get_rotation_quaternion().get_angle())
+			var up: float = rad_to_deg((plate.global_basis.y.normalized()).angle_to(spine.global_basis.y.normalized()))
+			if up > 30.0 or (s == "R" and arm < 45.0):
+				bad.append([id, s, "brazo", snappedf(arm, 0.1), "hombrera", snappedf(up, 0.1)])
+		Input.action_release("fire_primary")
+	gv3.apply_chassis(_chassis("gv3"))
+	await _reset_gv3()
+	_check("E6: al apuntar, la hombrera queda sobre el hombro (≤ 30°) y no gira con el brazo", bad.is_empty(), str(bad))
 
 func _slot_box(v: Node3D, slot: String) -> AABB:
 	var pivot := v.find_child(ModelLibrary.ROBOT_SLOTS[slot], true, false) as Node3D

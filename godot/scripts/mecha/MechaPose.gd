@@ -41,6 +41,10 @@ var _knee: Array[Node3D] = []
 var _ank: Array[Node3D] = []
 var _sho: Array[Node3D] = []
 var _elb: Array[Node3D] = []
+## Hombreras modeladas: [placa, hombro, base del modelo (espejada en el lado derecho)].
+var _pauldron: Array = []
+## Cuánto acompaña la hombrera al brazo (0 = fija al torso, 1 = pegada al brazo).
+const PAULDRON_FOLLOW: float = 0.22
 var _pel_y: float = 0.0
 var _spine_y: float = 0.0
 var _l1: float = 1.6
@@ -96,6 +100,13 @@ func bind() -> void:
 			_skirt.append(sk)
 		if nz != null:
 			_nozzle.append(nz)
+	_pauldron.clear()
+	for sh: Node3D in _sho:
+		var own := sh.get_node_or_null("Model_upper_arm_" + String(sh.name).right(1).to_lower()) as Node3D
+		var plate: Node3D = own.find_child("Plate_pauldron", true, false) as Node3D if own != null else null
+		# Con insignia pintada (M-9) la placa va fija al brazo: la insignia es otra pieza.
+		if plate != null and sh.find_children("UnitMark*", "", false, false).is_empty():
+			_pauldron.append([plate, sh, own.basis])
 	_pel_y = _pel.position.y
 	_spine_y = _spine.position.y
 	_l1 = maxf(-_knee[0].position.y, 0.2)
@@ -125,6 +136,8 @@ func neutral() -> void:
 		sk.rotation = Vector3.ZERO
 	for nz: Node3D in _nozzle:
 		nz.rotation = Vector3.ZERO
+	for p: Array in _pauldron:
+		(p[0] as Node3D).basis = Basis.IDENTITY
 	if _yoke != null:
 		_yoke.rotation = Vector3.ZERO
 	_hip_world = m.facing_yaw
@@ -186,7 +199,16 @@ func update(delta: float, tuck: float, melee: Dictionary) -> void:
 	_update_torso(delta, sm, speed, melee)
 	_update_arms(delta, sm, speed, ground, melee)
 	_update_plates(delta)
+	_update_pauldrons()
 	_was_ground = ground
+
+## La hombrera cuelga del torso: al levantar el brazo para apuntar solo acompaña un poco.
+func _update_pauldrons() -> void:
+	for p: Array in _pauldron:
+		var arm: Basis = (p[1] as Node3D).basis.orthonormalized()
+		var held := Basis(Quaternion.IDENTITY.slerp(arm.get_rotation_quaternion(), PAULDRON_FOLLOW))
+		var side: Basis = p[2]
+		(p[0] as Node3D).basis = side.inverse() * arm.inverse() * held * side
 
 ## Faldones que el muslo levanta y toberas que apuntan contra el empuje pedido.
 func _update_plates(delta: float) -> void:

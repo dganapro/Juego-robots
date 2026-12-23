@@ -111,3 +111,5 @@ Las llamas cuelgan de los marcadores `ThrusterFX_*`: al moverse el marcador, la 
 - Kage y M-9 llevan el muslo fundido, sin placa suelta, para caber en el presupuesto de mallas.
 - `ChassisBuilder.merge_enabled = false` construye solo el esqueleto por código, sin modelos (respaldo y pruebas de forma).
 - Las formas de vehículo siguen siendo por código.
+- `MechaPose._update_pauldrons`: `Plate_pauldron` cuelga del torso y solo acompaña 22 % al brazo (M-9 no: su insignia es otra pieza).
+- Capturas en partida: `tools/snap_mechas.tscn -- <prefijo>`.
