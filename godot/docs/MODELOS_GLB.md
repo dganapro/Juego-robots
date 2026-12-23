@@ -94,3 +94,11 @@ Las llamas cuelgan de los marcadores `ThrusterFX_*`: al moverse el marcador, la 
    xvfb-run godot --path . --rendering-driver opengl3 res://tests/Capture.tscn
    ```
 6. **Cuando el GV-3 esté completo** (todas sus piezas), copia el patrón a `sr5/`, `titan_v/` y `titan01/` y pon su `model_set`.
+
+## 6. GV-3 en Blender (E5)
+
+- Fuente: `tools/blender/gv3_build.py` (bpy). Regenerar: `pip install bpy==5.1.2 && python3 tools/blender/gv3_build.py art/models/gv3`, luego `godot --headless --import`.
+- Color de vértice: R = arista, B = oclusión. `MeshMerge.unify_model` junta cada pieza en una superficie y guarda la zona de daño en `CUSTOM1.w`.
+- Mallas `Plate_*` = placas que saltan con el daño (`ZoneDamage`). `FoldFeathers` se oculta al desplegar las alas.
+- Armas: `rifle.glb` y `cannon.glb` reemplazan la malla de los nodos `Rifle` y `Cannon`.
+- Retratos: `tools/snap_gv3.tscn -- <prefijo> [chasis] [1 = con daño]`.
