@@ -3105,12 +3105,17 @@ func _test_kage_glider() -> void:
 	var fly_ok: bool = gv3.mode == MechaController.Mode.JET and gv3.vehicle_flies() and gv3.state_machine.current_name() == &"FlightMode" \
 		and gv3.jet_form.visible and not gv3.robot_form.visible
 	var wing := gv3.visual.find_child("ScarfWing_L", true, false) as Node3D
-	var w0: float = wing.rotation.z
+	# La onda va con el reloj real: dos instantes sueltos pueden caer en la misma fase. Se mide el recorrido.
+	var w_min: float = INF
+	var w_max: float = -INF
 	Input.action_press(IN.MOVE_FORWARD)
-	await _seconds(1.5)
+	for i: int in 90:
+		await _frames(1)
+		w_min = minf(w_min, wing.rotation.z)
+		w_max = maxf(w_max, wing.rotation.z)
 	var speed: float = gv3.horizontal_speed()
 	Input.action_release(IN.MOVE_FORWARD)
-	var wave_ok: bool = absf(wing.rotation.z - w0) > 0.001
+	var wave_ok: bool = w_max - w_min > 0.05
 	var fast_ok: bool = speed > gv3.walk_speed * 1.5
 	# C en el planeador no hace nada (la fusión es del robot).
 	await _tap(IN.GUARDIAN)
