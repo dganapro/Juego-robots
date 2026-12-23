@@ -27,6 +27,12 @@ static func attach(visual: Node3D, mats: Dictionary, data: ChassisData) -> void:
 	var pelvis := visual.find_child("Pelvis", true, false) as Node3D
 	var spine := visual.find_child("Spine", true, false) as Node3D
 	var hand := visual.find_child("Elbow_R", true, false) as Node3D
+	# Bufanda, vaina y empuñadura por código (ChassisBuilder las respeta): aquí tienen su versión propia.
+	for old: Node in [spine, pack]:
+		for c: Node in old.get_children():
+			if c is MeshInstance3D and (String(c.name).begins_with("Scarf") or String(c.name) in ["Saya", "Tsuka"]):
+				old.remove_child(c)
+				c.free()
 	for sd: float in [-1.0, 1.0]:
 		var s: String = "L" if sd < 0.0 else "R"
 		for b: String in BLADES:

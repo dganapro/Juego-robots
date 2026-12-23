@@ -292,6 +292,7 @@ static func _build_chassis() -> void:
 
 	var sr := ChassisData.new()
 	sr.id = &"sr5"
+	sr.model_set = &"sr5"
 	sr.display_name = "SR-5 Centella"
 	sr.role = "Duelista ágil"
 	sr.description = "El más rápido y frágil. Se transforma en moto de asalto. Robot: Descarga estática. Moto: Esquiva relámpago, embestida eléctrica inmune."
@@ -330,6 +331,7 @@ static func _build_chassis() -> void:
 
 	var tv := ChassisData.new()
 	tv.id = &"titan_v"
+	tv.model_set = &"titan_v"
 	tv.display_name = "TITÁN-V"
 	tv.role = "Guardián pesado"
 	tv.description = "Guardián de espada pesada; se transforma en transporte blindado. Robot: Onda de tajo. Transporte: Derrape, trompo que barre la horda."
@@ -371,6 +373,7 @@ static func _build_chassis() -> void:
 	# escalado: el más lento y resistente, apenas despega.
 	var t1 := ChassisData.new()
 	t1.id = &"titan01"
+	t1.model_set = &"titan01"
 	t1.display_name = "TITÁN-01"
 	t1.role = "Coloso naval"
 	t1.description = "Coloso naval; se transforma en acorazado terrestre que aplasta la horda. Robot: Sobrecarga (tajo de 360°). Acorazado: Cañón de tormenta."

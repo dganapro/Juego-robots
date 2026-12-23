@@ -43,6 +43,10 @@ var _knee: Array[Node3D] = []
 var _ank: Array[Node3D] = []
 var _sho: Array[Node3D] = []
 var _elb: Array[Node3D] = []
+## Hombreras modeladas: [placa, hombro, base del modelo (espejada en el lado derecho)].
+var _pauldron: Array = []
+## Cuánto acompaña la hombrera al brazo (0 = fija al torso, 1 = pegada al brazo).
+const PAULDRON_FOLLOW: float = 0.22
 var _pel_y: float = 0.0
 var _spine_y: float = 0.0
 var _l1: float = 1.6
@@ -55,6 +59,9 @@ var _stepping: bool = false
 var _reverse: bool = false
 var _gait: float = 0.0                  # 0 parado … 1 en marcha
 var _air: float = 0.0                   # 0 suelo … 1 aire
+var _skate: float = 0.0                 # 0 a pie … 1 deslizando (suavizado)
+var _lead: float = 1.0                  # pie adelantado al deslizar: +1 izquierdo, −1 derecho
+var _lead_goal: float = 1.0
 var _bounce: float = 0.0
 var _bounce_v: float = 0.0
 var _tilt := Vector2.ZERO               # cabeceo y alabeo del cuerpo (muelle)
@@ -100,6 +107,13 @@ func bind() -> void:
 			_skirt.append(sk)
 		if nz != null:
 			_nozzle.append(nz)
+	_pauldron.clear()
+	for sh: Node3D in _sho:
+		var own := sh.get_node_or_null("Model_upper_arm_" + String(sh.name).right(1).to_lower()) as Node3D
+		var plate: Node3D = own.find_child("Plate_pauldron", true, false) as Node3D if own != null else null
+		# Con insignia pintada (M-9) la placa va fija al brazo: la insignia es otra pieza.
+		if plate != null and sh.find_children("UnitMark*", "", false, false).is_empty():
+			_pauldron.append([plate, sh, own.basis])
 	_pel_y = _pel.position.y
 	_spine_y = _spine.position.y
 	_l1 = maxf(-_knee[0].position.y, 0.2)
@@ -129,11 +143,14 @@ func neutral() -> void:
 		sk.rotation = Vector3.ZERO
 	for nz: Node3D in _nozzle:
 		nz.rotation = Vector3.ZERO
+	for p: Array in _pauldron:
+		(p[0] as Node3D).basis = Basis.IDENTITY
 	if _yoke != null:
 		_yoke.rotation = Vector3.ZERO
 	_hip_world = m.facing_yaw
 	hip_yaw = 0.0
 	_gait = 0.0
+	_skate = 0.0
 	_bounce = 0.0
 	_bounce_v = 0.0
 
@@ -176,6 +193,10 @@ func leg_length() -> float:
 func aim_weight() -> float:
 	return _aim
 
+## Peso de la postura de deslizamiento 0..1 (pruebas).
+func skate_weight() -> float:
+	return _skate
+
 # =====================================================================
 func update(delta: float, tuck: float, melee: Dictionary) -> void:
 	_t += delta
@@ -184,13 +205,23 @@ func update(delta: float, tuck: float, melee: Dictionary) -> void:
 	_air = move_toward(_air, 0.0 if ground else 1.0, delta * (9.0 if ground else 5.0))
 	var v := Vector3(m.velocity.x, 0.0, m.velocity.z)
 	var speed: float = v.length()
+	_skate = move_toward(_skate, 1.0 if m.is_skating() else 0.0, delta * 4.5)
 	_update_hips(delta, v, speed, ground, sm)
 	_update_body(delta, ground, sm)
 	_update_legs(delta, speed, ground, tuck)
 	_update_torso(delta, sm, speed, melee)
 	_update_arms(delta, sm, speed, ground, melee)
 	_update_plates(delta)
+	_update_pauldrons()
 	_was_ground = ground
+
+## La hombrera cuelga del torso: al levantar el brazo para apuntar solo acompaña un poco.
+func _update_pauldrons() -> void:
+	for p: Array in _pauldron:
+		var arm: Basis = (p[1] as Node3D).basis.orthonormalized()
+		var held := Basis(Quaternion.IDENTITY.slerp(arm.get_rotation_quaternion(), PAULDRON_FOLLOW))
+		var side: Basis = p[2]
+		(p[0] as Node3D).basis = side.inverse() * arm.inverse() * held * side
 
 ## Faldones que el muslo levanta y toberas que apuntan contra el empuje pedido.
 func _update_plates(delta: float) -> void:
@@ -255,6 +286,13 @@ func _update_body(delta: float, ground: bool, sm: float) -> void:
 		# Se echa hacia donde empuja; al soltar o frenar el muelle lo pasa de largo y vuelve.
 		goal.x = clampf(acc.z / 70.0, -1.0, 1.0) * 0.2 + clampf(lv.z / ref, -1.2, 1.2) * 0.13
 		goal.y = clampf(-acc.x / 70.0, -1.0, 1.0) * 0.14 - clampf(lv.x / ref, -1.0, 1.0) * 0.06
+		# Deslizando se tumba hacia dentro de la curva y se echa más sobre el avance.
+		goal.x += clampf(lv.z / ref, -1.6, 1.6) * 0.08 * _skate
+		goal.y += clampf(-acc.x / 45.0, -1.0, 1.0) * 0.2 * _skate
+		# En la curva adelanta el pie de dentro, como un patinador.
+		if absf(acc.x) > 14.0:
+			_lead_goal = -signf(acc.x)
+	_lead = move_toward(_lead, _lead_goal, delta * 5.0)
 	var h: float = minf(delta, 1.0 / 30.0)
 	var k: float = 95.0 / sm
 	var c: float = 11.0 / sqrt(sm)
@@ -268,15 +306,20 @@ func _update_body(delta: float, ground: bool, sm: float) -> void:
 func _update_legs(delta: float, speed: float, ground: bool, tuck: float) -> void:
 	var len: float = leg_length()
 	var u: float = speed / _scale                       # unidades del rig por segundo
-	var moving: bool = ground and (speed > 1.0 or _stepping)
+	var moving: bool = ground and (speed > 1.0 or _stepping) and not m.is_skating()
+	var sk: float = smoothstep(0.0, 1.0, _skate) * (1.0 - _air)
 	_gait = move_toward(_gait, 1.0 if moving else 0.0, delta * 6.0)
 	# Cadencia: a más velocidad pasos más largos y algo más rápidos. El apoyo dura lo justo
 	# para que el pie recorra lo mismo que el cuerpo (d · T · v = zancada).
-	var run: float = clampf(speed / maxf(m.walk_speed, 1.0), 0.0, 1.5)
+	# Con deslizamiento, la marcha a pie llega solo a step_speed_ratio: ahí ya es paso rápido.
+	var pace: float = m.walk_speed * (m.step_speed_ratio if m.can_skate() else 1.0)
+	var run: float = clampf(speed / maxf(pace, 1.0), 0.0, 1.5)
 	# La zancada máxima sale de la pierna: lo que alcanza el tobillo con la cadera a su altura.
 	var crouch: float = len * (0.045 + 0.05 * clampf(run, 0.0, 1.0) * _gait) * (1.0 - _air)
 	var reach: float = 2.0 * sqrt(maxf(pow(len * 0.995, 2.0) - pow(len - crouch, 2.0), 0.01))
 	var period: float = lerpf(1.0, 0.52, clampf(run, 0.0, 1.0)) * sqrt(_scale)
+	if m.can_skate():
+		period = lerpf(0.55, 0.4, clampf(run, 0.0, 1.0)) * sqrt(_scale)   # arranque: pasos cortos y seguidos
 	period = minf(period, reach / maxf(u * MIN_DUTY, 0.01))     # muy rápido: más cadencia
 	var duty: float = clampf(reach / maxf(u * period, 0.01), MIN_DUTY, 0.62)
 	var stride: float = minf(u * period * duty, reach)
@@ -289,7 +332,7 @@ func _update_legs(delta: float, speed: float, ground: bool, tuck: float) -> void
 	var on_left: float = clampf(1.0 - fposmod(_phase, 1.0) / 0.5, 0.0, 1.0)
 	var weak: float = maxf(hurt.x * sin(PI * on_left), hurt.y * sin(PI * clampf((fposmod(_phase, 1.0) - 0.5) / 0.5, 0.0, 1.0))) * _gait
 	var lean: float = (hurt.x - hurt.y) * (0.05 + 0.07 * weak) * (1.0 - _air)
-	var drop: float = crouch - _bounce - bob + len * (0.075 * weak + 0.02 * maxf(hurt.x, hurt.y)) * (1.0 - _air)
+	var drop: float = crouch - _bounce - bob + len * (0.075 * weak + 0.02 * maxf(hurt.x, hurt.y)) * (1.0 - _air) + len * 0.17 * sk
 	_pel.position.y = _pel_y - drop
 	_spine.position.y = _spine_y - drop
 	_pel.rotation.x = _tilt.x * 0.35
@@ -312,9 +355,12 @@ func _update_legs(delta: float, speed: float, ground: bool, tuck: float) -> void
 			toe = lerpf(-0.45, 0.22, s)                            # punta abajo → talón primero
 		# Parado: un pie adelantado, peso repartido (nada de piernas rectas y paralelas).
 		var rest_z: float = side * 0.07 * len
+		# Deslizando: un pie delante y otro detrás, separados, con las rodillas flexionadas.
+		var ahead: float = -side * _lead                       # +1 delante … −1 detrás
+		rest_z = lerpf(rest_z, (-0.3 * ahead + 0.06) * len, sk)
 		z = lerpf(rest_z, z, _gait)
 		lift *= _gait
-		toe *= _gait
+		toe = toe * _gait - 0.2 * maxf(-ahead, 0.0) * sk
 		if moving and plant and not planted[i] and _gait > 0.5:
 			m.pose_footstep(i == 0)
 			_bounce_v -= (0.35 + 0.55 * clampf(run, 0.0, 1.2)) * clampf(m.mass, 0.6, 1.8)
@@ -335,8 +381,9 @@ func _update_legs(delta: float, speed: float, ground: bool, tuck: float) -> void
 		_hip[i].rotation.x = lerpf(_hip[i].rotation.x, hip_x, kk)
 		_knee[i].rotation.x = lerpf(_knee[i].rotation.x, knee_x, kk)
 		_ank[i].rotation.x = lerpf(_ank[i].rotation.x, ank_x, kk)
-		_hip[i].rotation.z = side * 0.055
-		_ank[i].rotation.z = -side * 0.055 - _pel.rotation.z
+		var spread: float = 0.055 + 0.1 * sk
+		_hip[i].rotation.z = side * spread
+		_ank[i].rotation.z = -side * spread - _pel.rotation.z
 
 ## Dos huesos en el plano sagital: (cadera, rodilla) para llevar el tobillo a (y, z).
 func _solve_leg(y: float, z: float) -> Vector2:
@@ -353,8 +400,11 @@ func _update_torso(delta: float, sm: float, speed: float, melee: Dictionary) -> 
 	# El torso adelanta al cuerpo hacia la mira; al andar contrarrota con la zancada.
 	var lead: float = clampf(angle_difference(m.facing_yaw, m.camera_rig.yaw), -TORSO_LIMIT, TORSO_LIMIT) * _aim
 	var twist: float = -sin(_phase * TAU) * 0.13 * _gait * (1.0 - 0.75 * _aim) * clampf(speed / maxf(m.walk_speed, 1.0), 0.0, 1.0)
+	# Deslizando: pecho echado sobre el avance (más cuanto más rápido).
+	var fwd: float = clampf((m.global_basis.inverse() * m.velocity).z / maxf(m.walk_speed, 1.0), -1.6, 1.6)
+	var crouch_lean: float = 0.17 * fwd * _skate * (1.0 - _air)
 	var breathe: float = sin(_t * 1.5) * 0.012 * (1.0 - _gait)
-	var goal := Vector3(_tilt.x * 0.8 + breathe + m.stagger_pose() * deg_to_rad(-22.0),
+	var goal := Vector3(_tilt.x * 0.8 + crouch_lean + breathe + m.stagger_pose() * deg_to_rad(-22.0),
 		melee.twist if melee.active else lead + twist + _twist, _tilt.y * 0.8 - _pel.rotation.z * 0.6)
 	_spine.rotation = Vector3(lerp_angle(_spine.rotation.x, goal.x, maxf(k, 1.0 - exp(-20.0 * delta))),
 		lerp_angle(_spine.rotation.y, goal.y, k), lerp_angle(_spine.rotation.z, goal.z, k))
@@ -377,6 +427,9 @@ func _update_arms(delta: float, sm: float, speed: float, ground: bool, melee: Di
 		var sy: float = 0.0
 		var sz: float = side * (0.1 + 0.05 * run)
 		var ex: float = 0.5 + 0.35 * run + (0.0 if ground else 0.15)
+		# Deslizando: brazos abiertos y algo atrás, para equilibrar.
+		sx -= 0.22 * _skate
+		sz += side * 0.14 * _skate
 		if not ground:
 			sz += clampf(m.air_roll() * 1.4, -0.5, 0.5)
 			sx -= 0.18 * _air

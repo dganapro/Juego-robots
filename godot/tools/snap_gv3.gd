@@ -16,7 +16,7 @@ func _ready() -> void:
 	for n: Node in v.find_children("*", "MeshInstance3D", true, false):
 		for i: int in (n as MeshInstance3D).get_surface_override_material_count():
 			var sm := (n as MeshInstance3D).get_surface_override_material(i) as ShaderMaterial
-			if sm != null and a.size() > 2:
+			if sm != null and a.size() > 2 and a[2] == "1":
 				sm.set_shader_parameter(&"zone_damage", PackedFloat32Array([0.4, 0.7, 1.0, 0.2, 0.9, 0.3]))
 	for s: String in ["L", "R"]:
 		var k: float = -1.0 if s == "L" else 1.0
@@ -32,7 +32,8 @@ func _ready() -> void:
 	ArtStyle.attach_pixel(cam)
 	var i := 0
 	for d: Vector3 in [Vector3(-8.5, 3.6, 12.0), Vector3(9, 7.0, -11.5), Vector3(13.5, 4.5, 3.5)]:
-		cam.look_at_from_position(v.position + d, v.position + Vector3(0, 4.5, 0))
+		var hs: float = (load("res://data/chassis/%s.tres" % (a[1] if a.size() > 1 else "gv3")) as ChassisData).height / 8.0
+		cam.look_at_from_position(v.position + d * hs * 1.12, v.position + Vector3(0, 4.7 * hs, 0))
 		for k: int in 5:
 			await get_tree().process_frame
 		get_viewport().get_texture().get_image().save_png("%s_%d.png" % [a[0], i])

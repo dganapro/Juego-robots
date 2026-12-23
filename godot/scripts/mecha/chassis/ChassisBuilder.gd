@@ -34,7 +34,8 @@ const MERGE_KEEP_PREFIXES: PackedStringArray = ["Scarf", "Wheel", "Flame", "Bers
 	"BladeFire", "WingFire", "TipFire"]
 ## Nombres exactos: cañones con retroceso propio (WeaponSystem.BARREL_NAMES) y piezas que buscan las pruebas.
 const MERGE_KEEP_NAMES: PackedStringArray = ["Rifle", "Cannon", "JetGun", "Visor", "Saya", "Core"]
-## Interruptor global (pruebas/bench): fusionar piezas estáticas por pivote.
+## Interruptor global (pruebas/bench): apagado construye SOLO el esqueleto por código, sin
+## fusionar y sin los modelos .glb que lo visten (es el respaldo cuando falta un modelo).
 static var merge_enabled: bool = true
 ## T3: armadura redondeada (HullMesh.armor) en vez de cajas biseladas, en todos los chasis.
 static var smooth_armor: bool = true
@@ -268,7 +269,7 @@ func _build(data: ChassisData) -> Node3D:
 		var mk := visual.find_child(marker_name, true, false) as Node3D
 		if mk != null:
 			_flame(mk, 1.4 if marker_name.begins_with("Jet") else 1.0)
-	if data.model_set != &"" and ModelLibrary.enabled:
+	if data.model_set != &"" and ModelLibrary.enabled and merge_enabled:
 		_apply_models(visual)
 		if data.style == ChassisData.Style.KAGE:
 			KageKit.attach(visual, _m, data)
@@ -349,11 +350,20 @@ func _apply_models(visual: Node3D) -> PackedStringArray:
 	visual.set_meta(&"glb_slots", loaded)
 	return loaded
 
+## Piezas por código que conviven con el modelo: las anima, oculta o busca el juego.
+const STAY_WITH_MODEL: PackedStringArray = ["Scarf", "Vane", "Saya", "Tsuka", "BerserkVent", "Cannon"]
+
+static func _stays_with_model(n: Node) -> bool:
+	for pre: String in STAY_WITH_MODEL:
+		if String(n.name).begins_with(pre) and not String(n.name).begins_with("CannonRing"):
+			return true
+	return false
+
 func _attach_model(visual: Node3D, pivot: Node3D, model: Node3D, slot: String, mirrored: bool) -> void:
 	# Fuera las mallas procedurales de ESTE pivote (no las de sus pivotes hijos,
 	# ni marcadores/anclajes): menos draw calls, la pieza nueva las reemplaza.
 	for c: Node in pivot.get_children():
-		if c is MeshInstance3D:
+		if c is MeshInstance3D and not _stays_with_model(c):
 			pivot.remove_child(c)
 			c.free()
 	model.name = "Model_" + slot
@@ -937,7 +947,7 @@ func _build_m9(rig: Node3D) -> void:
 			var a: float = TAU * b / 3.0
 			_cyl(spin, "Barrel_%d" % b, 0.06, 1.8, Vector3(cos(a) * 0.17, 0.0, sin(a) * 0.17), "joint")
 		_cyl(spin, "BarrelRing", 0.26, 0.12, Vector3(0.0, -0.75, 0.0), "dark")
-		_box(mount, "AmmoBelt", Vector3(0.18, 0.9, 0.5), Vector3(0.45 * sd3, -0.2, 0.35), "accent", Vector3(20.0, 0.0, 0.0))
+		_box(mount, "AmmoBelt", Vector3(0.18, 0.9, 0.5), Vector3(0.22 * sd3, -0.2, 0.3), "accent", Vector3(20.0, 0.0, 0.0))
 		_marker(mount, "Muzzle_Primary" if s3 == "R" else "Muzzle_PrimaryB", Vector3(0.0, -2.2, -0.1))
 
 ## Kage-Pyro · Jet sombra (diseño original inspirado en los reactores de
