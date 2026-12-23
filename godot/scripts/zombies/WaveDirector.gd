@@ -318,6 +318,9 @@ func prewarm() -> void:
 
 func _take_from_pool(id: StringName) -> Zombie:
 	var pool: Array = _pools[id]
+	for i: int in range(pool.size() - 1, -1, -1):
+		if not is_instance_valid(pool[i]):
+			pool.remove_at(i)   # liberado desde fuera: sin esto la oleada quedaba trabada
 	for z: Zombie in pool:
 		if z.is_free():
 			return z

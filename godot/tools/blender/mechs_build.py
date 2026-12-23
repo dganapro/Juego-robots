@@ -1,7 +1,7 @@
-"""Los otros seis mechas en Blender (diseños originales). Usa las primitivas de gv3_build.
+"""Los otros cinco mechas en Blender (diseños originales). Usa las primitivas de gv3_build.
 
 Uso:  python3 tools/blender/mechs_build.py art/models [id ...]
-Reparto de género (inspiración, no copia): SR-5 y KAGE = héroe estilizado de anime militar;
+Reparto de género (inspiración, no copia): SR-5 = héroe estilizado de anime militar;
 TITÁN-01 e IGNIS = coloso industrial con reactor; TITÁN-V y M-9 = piezas de vehículo a la vista.
 Medidas = las del esqueleto de cada chasis en ChassisBuilder (mismos pivotes).
 Ranuras extra: skirt_l (faldón que levanta el muslo), nozzle_l (tobera orientable),
@@ -435,77 +435,7 @@ def ignis01():
     out.append(f_nozzle(.3, "accent"))
     return out + guns(.75, "corto")
 
-# ---------------------------------------------------------------- KAGE-PYRO · ninja cuervo
-def kage():
-    D = Dim(thigh=(.78, 1.8, .9), tl=1.8, shin=(.9, 1.75, 1.05), sl=1.75, foot=(.85, .3, 1.8), waist=(1.05, .8, .85), chest=(2.4, 1.3, 1.5), cy=1.45, ny=2.35,
-        head=(.78, .74, .88), sx=1.75, sy=1.78, upper=(.58, 1.4, .64), ul=1.6, fore=(.74, 1.4, .82), fl=1.4, hand=.8, pelvis=(1.8, .7, 1.25), hx=.72)
-    out = []
-    p = Piece("head"); out.append(p)  # capucha con pico y una sola ranura
-    p.rod("joint", (0, -.1, .02), (0, .2, 0), .19, .17)
-    p.sym("dark", [(.24, .1, -.34), (.28, .56, -.36), (.25, .1, .3), (.27, .56, .34)], bevel=.02)
-    p.sym("primary", [(0, .74, -.84), (.16, .72, -.56), (.36, .5, -.3), (.4, .16, -.1), (.36, .1, .34), (0, .98, -.1), (.16, .92, .1), (0, .86, .7), (.2, .5, .62), (.3, .62, -.3)], bevel=.025, panel=.06)
-    p.sym("glow", [(0, .52, -.70), (0, .46, -.71), (.27, .6, -.38), (.27, .55, -.38), (0, .5, -.4)], bevel=0)
-    p.sym("accent", [(0, .42, -.80), (0, .06, -.62), (.19, .46, -.48), (.24, .3, -.34), (.17, .04, -.36), (0, .2, -.3)], bevel=.018)
-    for i in range(3): p.box("dark", (.2 - .04 * i, .025, .05), (0, .28 - .07 * i, -.735 + .035 * i), bevel=0)
-    p.plate = "Plate_crest"
-    p.prism("primary", [(-.02, .5), (.0, .72), (.5, 1.1), (1.2, 1.72), (.94, 1.02), (.5, .62)], .32, .38, .04, rot=rotz(-24), pivot=(.33, .5, 0), bevel=.012, mirror=True, panel=.12)
-    p.prism("accent", [(.62, 1.16), (1.24, 1.76), (1.02, 1.2)], .315, .39, 0, rot=rotz(-24), pivot=(.33, .5, 0), bevel=.0, mirror=True)
-
-    p = f_torso(D); out.append(p)
-    p.sym("dark", [(.46, .84, -.46), (.84, 1.2, -.46), (.98, 1.98, -.3), (.36, 2.12, -.4), (.46, .84, .5), (.86, 1.2, .56), (.96, 1.98, .52), (.36, 2.14, .5)], bevel=.04)
-    loft(p, "accent", [(.12, -.5, .5, -.44, .42, .3), (.36, -.53, .53, -.47, .45, .3)], bevel=.02)
-    p.hull("primary", [(.86, .96, -.2), (1.1, 1.4, -.26), (1.12, 1.45, .4), (.84, .96, .42), (1.14, 1.92, -.18), (1.14, 1.92, .4), (.8, 1.8, .1)], bevel=.028, mirror=True, panel=.1)
-    loft(p, "dark", [(2.0, -.62, .62, -.6, .52, .3), (2.22, -.7, .7, -.66, .56, .3), (2.42, -.5, .5, -.48, .44, .3)], bevel=.03)
-    for i in range(3): p.hull("glow", [(.3, 1.0 + .11 * i, -.86 - .03 * i), (.74, 1.12 + .1 * i, -.66 - .02 * i), (.3, .96 + .11 * i, -.86 - .03 * i), (.74, 1.08 + .1 * i, -.66 - .02 * i), (.5, 1.0 + .1 * i, -.4)], bevel=0, mirror=True)
-    p.plate = "Plate_chest"
-    p.hull("primary", [(.0, 1.3, -1.2), (.0, 1.08, -1.04), (.0, 1.98, -.86), (.5, 2.1, -.66), (1.16, 2.04, -.3), (1.34, 1.72, -.28), (.86, 1.42, -.72), (0, 1.4, -.6), (0, 2, -.4), (1.1, 1.9, 0), (1.2, 1.7, 0), (.7, 1.5, -.4)], bevel=.028, mirror=True, panel=.12)
-    p.hull("accent", [(.0, 1.44, -1.2), (.0, 1.62, -1.13), (1.1, 2.0, -.50), (1.26, 1.84, -.42), (.3, 1.5, -.9), (.9, 1.8, -.4)], bevel=.012, mirror=True)
-
-    p = f_pelvis(D); out.append(p)
-    p.sym("accent", [(0, .2, -.66), (0, -1.3, -.86), (.16, .2, -.56), (.2, -.8, -.74), (0, -.4, -.6)], bevel=.015, panel=.06)
-    p.plate = "Plate_skirt"  # faldones de cola de cuervo
-    for a, z, l, r in ((8, 0, 1.0, "primary"), (20, .34, 1.25, "secondary"), (12, .7, 1.45, "primary")):
-        p.prism(r, [(-.2 + z, .22), (.2 + z, .24), (.5 + z, -.7 * l), (.62 + z, -1.7 * l), (.14 + z, -1.0 * l), (-.2 + z, -.4)], .92 - .22 * z, .98 - .22 * z, .05, rot=rotz(a), pivot=(.9, .2, 0), bevel=.012, mirror=True, panel=.2)
-    q = Piece("skirt_l", True); out.append(q)
-    q.hull("primary", [(-.14, .1, -.03), (.28, .1, -.01), (.34, -.6, -.18), (.08, -1.25, -.28), (-.12, -.5, -.18), (-.12, .06, .08), (.26, .06, .08), (.3, -.56, -.08)], bevel=.018, panel=.07)
-
-    p = f_thigh(D); out.append(p)  # muslo fundido (sin placa suelta): presupuesto de mallas
-    loft(p, "primary", [(-.2, -.24, .4, -.4, .18), (-.7, -.3, .46, -.54, .24), (-1.2, -.2, .32, -.4, .16), (-1.55, -.16, .24, -.3, .12)], panel=.12)
-    p.prism("accent", [(-.4, -.5), (-.1, -.42), (.12, -1.0), (-.08, -1.5), (-.3, -1.0)], .4, .47, .05, bevel=.01)
-    for i in range(3): p.hull("secondary", [(.44, -.62 - .2 * i, .1), (.52, -.62 - .2 * i, .12), (.47, -.5 - .2 * i, .34), (.47, -.9 - .2 * i, .18), (.42, -.7 - .2 * i, .1)], bevel=.0)  # kunais
-    p = f_shin(D); out.append(p)
-    loft(p, "primary", [(-.22, -.26, .3, -.08, .32), (-.56, -.32, .36, -.1, .6), (-1.0, -.24, .28, -.1, .4), (-1.65, -.16, .2, -.06, .18)], panel=.11)
-    p.prism("primary", [(.3, -.3), (.8, -.2), (1.5, .3), (1.0, -.5), (1.3, -.76), (.6, -.8)], .28, .34, .04, rot=rotz(4), pivot=(.3, -.5, 0), bevel=.012)
-    for i in range(3): p.box("glow", (.04, .06, .3), (.355, -.5 - .13 * i, .2), rot=rotx(-14), bevel=0)
-    p.plate = "Plate_shin"
-    p.sym("accent", [(0, .9, -.5), (0, .06, -.76), (0, -.4, -.6), (.17, .16, -.44), (.23, -.1, -.34), (.12, .5, -.42), (.1, -.1, -.2)], bevel=.02)
-    p.sym("primary", [(0, -.34, -.66), (.22, -.4, -.38), (.28, -.8, -.26), (0, -.9, -.62), (.16, -1.6, -.18), (0, -1.7, -.4), (.22, -.8, 0), (.14, -1.5, 0)], bevel=.022, panel=.09)
-    p = f_foot(D); out.append(p)  # tabi partido y espolón
-    for x, l in ((.16, 1.0), (-.15, .9)):
-        p.hull("dark", [(x + .13, -.3, .24), (x - .12, -.3, .24), (x + .12, -.05, .2), (x - .11, -.05, .2), (x + .11, -.3, -.9 * l), (x - .1, -.3, -.9 * l), (x + .08, -.12, -.84 * l), (x - .07, -.12, -.84 * l)], bevel=.02)
-        p.hull("accent", [(x + .1, -.3, -.86 * l), (x - .09, -.3, -.86 * l), (x + .07, -.1, -.82 * l), (x - .06, -.1, -.82 * l), (x, -.3, -1.46 * l), (x, -.22, -1.3 * l)], bevel=.01)
-    p.sym("primary", [(.27, -.06, -.3), (.2, .16, -.06), (0, .26, -.14), (0, .06, -.7), (.24, -.06, .16)], bevel=.02)
-    p.prism("primary", [(.2, -.1), (.3, .12), (1.2, .1), (.6, -.24)], -.05, .05, .1, bevel=.012)
-    p = f_upper(D); out.append(p)
-    loft(p, "primary", [(-.48, -.22, .26, -.28, .12), (-.9, -.26, .3, -.32, .16), (-1.35, -.18, .22, -.24, .1)], panel=.08)
-    p.plate = "Plate_pauldron"  # plumas-kunai que caen
-    p.hull("primary", [(-.3, .46, -.36), (-.26, .66, 0), (.4, .62, -.34), (.7, .24, -.42), (.1, .3, -.5), (-.3, .46, .36), (.4, .62, .38), (.7, .24, .46), (.1, .3, .5), (.62, .06, 0)], bevel=.025, panel=.08)
-    for i, (z, l, a) in enumerate(((-.36, 1.15, 18), (-.02, 1.5, 24), (.34, 1.75, 30), (.72, 1.45, 36))):
-        r = "primary" if i % 2 == 0 else "secondary"
-        p.prism(r, [(z - .2, .46), (z + .2, .5), (z + .3, -.2 * l), (z + .34, -.95 * l), (z - .02, -.5 * l), (z - .22, -.1)], .66 + .03 * i, .71 + .03 * i, .04, rot=rotz(a), pivot=(.6, .5, 0), bevel=.01, panel=.14)
-        p.prism("accent", [(z + .28, -.5 * l), (z + .345, -.98 * l), (z + .12, -.64 * l)], .65 + .03 * i, .72 + .03 * i, 0, rot=rotz(a), pivot=(.6, .5, 0), bevel=0)
-    p = f_fore(D); out.append(p); p.plate = "Plate_forearm"
-    loft(p, "primary", [(-.1, -.24, .3, -.28, .24), (-.5, -.32, .38, -.38, .32), (-1.25, -.26, .3, -.3, .24)], panel=.12)
-    for k in range(3): p.prism("accent" if k == 0 else "secondary", [(.0, -.3 - .28 * k), (.26, -.2 - .28 * k), (.9, .28 - .28 * k), (.44, -.44 - .28 * k), (.1, -.52 - .28 * k)], .36, .41, .0, bevel=.008)  # sierra del brazal
-    p = Piece("backpack"); out.append(p)
-    loft(p, "dark", [(-.6, -.36, .36, -.26, .22), (.1, -.5, .5, -.28, .3), (.6, -.36, .36, -.26, .18)], bevel=.035)
-    p.sym("primary", [(.4, .6, -.1), (.2, .2, .4), (.46, -.3, .2), (0, .74, 0), (0, .1, .42), (0, -.5, .34)], bevel=.025, panel=.08)
-    p.plate = "FoldFeathers"
-    for a, l, r in ((-34, 1.0, "primary"), (-58, .9, "secondary"), (-82, .76, "primary")):  # alas cortas de cuervo, hacia atrás
-        p.prism(r, [(.0, .2), (.1, .6), (.7, 1.5 * l), (1.7, 2.1 * l), (1.1, 1.1 * l), (.6, .4), (.3, .1)], .44, .5, .04, rot=rotz(a), pivot=(.42, .3, 0), bevel=.012, mirror=True, panel=.25)
-        p.prism("accent", [(1.18, 1.79 * l), (1.72, 2.13 * l), (1.42, 1.62 * l)], .435, .505, 0, rot=rotz(a), pivot=(.42, .3, 0), bevel=0, mirror=True)
-    out.append(f_nozzle(.24))
-    return out + guns(.6, "sigilo")
+# El Kage-Pyro se modela en kage_build.py (samurái ígneo).
 
 # ---------------------------------------------------------------- M-9 VALKYR · tanque con patas
 def m9():
@@ -627,7 +557,7 @@ def guns(s, kind):
             a = math.tau * i / 4 + .4; c.hull("accent", [S(math.cos(a) * .3, -1.2, math.sin(a) * .3), S(math.cos(a + .5) * .3, -1.2, math.sin(a + .5) * .3), S(math.cos(a + .1) * .95, -1.2, math.sin(a + .1) * .95), S(math.cos(a) * .3, -1.28, math.sin(a) * .3)], bevel=0)
     return [r, c]
 
-MECHS = {"sr5": sr5, "titan_v": titan_v, "titan01": titan01, "ignis01": ignis01, "kage_pyro": kage, "m9_valkyr": m9}
+MECHS = {"sr5": sr5, "titan_v": titan_v, "titan01": titan01, "ignis01": ignis01, "m9_valkyr": m9}
 
 if __name__ == "__main__":
     base = sys.argv[1]

@@ -855,6 +855,8 @@ func set_transform_blend(t: float, to_mode: Mode) -> void:
 			_fold_p = 1.0 if mode == Mode.JET else 0.0
 			_fold_g = 1.0 if _fold_guardian(mode) else 0.0
 			_fold_running = true
+			if _fold.kit:
+				FX.ignite(global_position + Vector3.UP * 3.0, 3.0)
 		_fold_target = 1.0 if to_mode == Mode.JET else 0.0
 		_fold_target_g = 1.0 if to_mode == Mode.GUARDIAN else 0.0
 
@@ -878,7 +880,7 @@ func _fold_guardian(m: Mode) -> bool:
 
 ## Avance del plegado (p: robot→caza, g: →guardián); al llegar deja las formas como el modo final.
 func _update_fold(delta: float) -> void:
-	var step: float = delta / maxf(fold_duration, 0.05)
+	var step: float = delta / maxf(_fold.duration if _fold.duration > 0.0 else fold_duration, 0.05)
 	var was_p: float = _fold_p
 	var was_g: float = _fold_g
 	_fold_p = move_toward(_fold_p, _fold_target, step)
@@ -887,6 +889,8 @@ func _update_fold(delta: float) -> void:
 	for st: StringName in (TransformFold.crossed(was_g, _fold_g) if was_g != _fold_g else TransformFold.crossed(was_p, _fold_p)):
 		_fold_stage(st)
 	_fold.apply(_fold_p, _fold_g, _melee_active)
+	if _fold.kit and (was_p < TransformFold.KIT_ROBOT_OFF) != (_fold_p < TransformFold.KIT_ROBOT_OFF):
+		FX.ignite(global_position + Vector3.UP * 3.2, 4.5)
 	if _fold_p == _fold_target and _fold_g == _fold_target_g and not _transforming:
 		_fold_running = false
 		if not _gerwalk(mode):
@@ -933,7 +937,8 @@ func _fold_stage(st: StringName) -> void:
 			play_sfx(&"SFX_TfLock" if st == &"lock" else &"SFX_TfStand", 0.03, 0.0, tone)
 			if show_fx:
 				var c: Vector3 = global_position + Vector3.UP * (3.4 if st == &"lock" else 1.0)
-				FX.steam(c, 1.6)
+				if not _fold.kit:   # el Kage-Pyro lleva fuego propio
+					FX.steam(c, 1.6)
 				FX.hit_flash(c, 5.0, chassis.color_glow if chassis != null else Color(0.6, 0.9, 1.0), 0.18)
 				if is_on_floor():
 					FX.dust(global_position, 0.9 * sqrt(mass))
@@ -952,7 +957,7 @@ func _joint_fx(names: Array[StringName], sparks: bool, show_fx: bool) -> void:
 		if sparks:
 			var out: Vector3 = piv.global_position - (global_position + Vector3.UP * 4.0)
 			FX.metal_sparks(piv.global_position, out.normalized(), 0.35)
-		else:
+		elif not _fold.kit:
 			FX.steam(piv.global_position, 0.7)
 	if sparks:
 		camera_rig.add_trauma(0.05)

@@ -3,13 +3,13 @@
 importer="scene"
 importer_version=1
 type="PackedScene"
-uid="uid://crasktkk01pa2"
-path="res://.godot/imported/nozzle_l.glb-9901c54d3ecef74070cfa93019b74469.scn"
+uid="uid://rh1ma68nlvft"
+path="res://.godot/imported/jet_tail_l.glb-45cada21fef5beefcc35fbe18622aacd.scn"
 
 [deps]
 
-source_file="res://art/models/kage_pyro/nozzle_l.glb"
-dest_files=["res://.godot/imported/nozzle_l.glb-9901c54d3ecef74070cfa93019b74469.scn"]
+source_file="res://art/models/kage_pyro/jet_tail_l.glb"
+dest_files=["res://.godot/imported/jet_tail_l.glb-45cada21fef5beefcc35fbe18622aacd.scn"]
 
 [params]
 
