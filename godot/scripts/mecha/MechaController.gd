@@ -1230,6 +1230,8 @@ func _animate(delta: float) -> void:
 		_animate_transform()
 	if mode != Mode.JET or _transforming or _fold_running:
 		_animate_robot(delta)
+	if _fold != null and _fold.unified and _fold_g + _fold_target_g > 0.0:
+		_animate_guardian(delta)
 	if _fold_running:
 		_update_fold(delta)
 	elif _gerwalk(mode):
@@ -1249,6 +1251,22 @@ func _animate(delta: float) -> void:
 			_scarf_wings[i].rotation.z = sd * 0.05 * sin(ph)
 			_scarf_wings[i].rotation.x = 0.14 * sin(ph * 1.3)
 			_scarf_wings[i].rotation.y = sd * 0.12 * sin(ph * 0.8)
+
+## E7: guardián del GV-3 vivo. Los brazos apuntan, las piernas arrastran la inercia y las
+## alas flexan: la de fuera sube en la curva y ambas al frenar o trepar.
+func _animate_guardian(delta: float) -> void:
+	var kk: float = 1.0 - exp(-7.0 * delta / sqrt(maxf(mass, 0.1)))
+	var chest: Vector3 = global_position + Vector3.UP * (chassis.height if chassis != null else 8.0) * 0.5
+	var d: Vector3 = (global_basis.orthonormalized().inverse() * (aim_target() - chest)).normalized()
+	var yaw: float = clampf(atan2(-d.x, -d.z), -0.8, 0.8) if d.z < 0.2 else 0.0
+	_fold.aim = _fold.aim.lerp(Vector2(clampf(asin(clampf(d.y, -1.0, 1.0)), -0.6, 0.6), yaw), 1.0 - exp(-14.0 * delta))
+	var lv: Vector3 = global_basis.inverse() * velocity
+	var ref: float = maxf(flight_speed * 0.6, 1.0)
+	var sway := Vector2(clampf(-lv.z / ref, -0.5, 1.0) * 0.4 + _lean.x * 0.22, clampf(-lv.x / ref, -1.0, 1.0) * 0.22 - _lean.y * 0.1)
+	_fold.leg_sway = _fold.leg_sway.lerp(sway, kk)
+	var turn: float = clampf(_lean.y + lv.x / ref, -1.0, 1.0) * 0.16
+	var lift: float = clampf(_vert_accel / 40.0, -1.0, 1.0) * 0.2 + sin(_anim_time * 2.2) * 0.02
+	_fold.wing_flex = _fold.wing_flex.lerp(Vector2(lift - turn, lift + turn), kk)
 
 ## Forma helicóptero (guardián del M-9): rotor desplegado que acelera al despegar.
 func _animate_rotor(delta: float) -> void:

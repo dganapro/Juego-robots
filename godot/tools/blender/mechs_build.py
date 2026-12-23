@@ -13,7 +13,7 @@ from mathutils import Vector, Matrix
 import gv3_build as G
 from gv3_build import Piece, rotz, rotx
 
-G.ROLES += ["tire", "glass"]
+G.ROLES += [r for r in ("tire", "glass") if r not in G.ROLES]
 
 def loft(p, role, rings, bevel=0.03, panel=0.0, mirror=False):
     """Volumen por secciones octogonales: (y, x0, x1, z0, z1[, chaflán]). Admite cinturas y campanas."""

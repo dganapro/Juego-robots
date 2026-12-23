@@ -609,9 +609,12 @@ func _show_model(c: ChassisData) -> void:
 		return
 	if is_instance_valid(_model):
 		_model.free()
+	_model_fold = null
 	_model = ChassisBuilder.build_visual(c)
 	_model_pivot.add_child(_model)
 	_apply_form()
+
+var _model_fold: TransformFold = null
 
 func preview_model() -> Node3D:
 	return _model
@@ -633,8 +636,13 @@ func _apply_form() -> void:
 		hf.visible = third
 		if rf != null and third:
 			rf.visible = false
+	# E7: guardián del GV-3 con su pose real (alas y proa abiertas), no un robot encogido.
+	var frame := _model.find_child("Airframe", true, false) as Node3D
+	if _model_fold == null and frame != null and c != null:
+		_model_fold = TransformFold.create(_model, c.height, frame.position.y, c.vehicle)
+	var gerwalk: bool = third and hf == null and _model_fold != null and _model_fold.has_gerwalk()
 	# Tercera forma sin modelo propio: piernas recogidas.
-	var tuck: bool = third and hf == null
+	var tuck: bool = third and hf == null and not gerwalk
 	for pn: String in ["Hip_L", "Hip_R"]:
 		var p := _model.find_child(pn, true, false) as Node3D
 		if p != null:
@@ -643,7 +651,12 @@ func _apply_form() -> void:
 		var p := _model.find_child(pn, true, false) as Node3D
 		if p != null:
 			p.rotation.x = deg_to_rad(-90.0) if tuck else 0.0
-	_model_pivot.position.y = 3.0 if tuck else (1.5 if third else 0.0)
+	if _model_fold != null and _model_fold.has_gerwalk():
+		if gerwalk:
+			_model_fold.apply(0.0, 1.0)
+		else:
+			_model_fold.reset()
+	_model_pivot.position.y = 3.0 if tuck else (1.5 if third and not gerwalk else 0.0)
 	var h: float = c.height if c != null else 8.0
 	var dist: float = h * (2.1 if veh else (2.3 if (third and hf != null) else (2.05 if third else 1.75)))
 	var look_y: float = h * (0.25 if veh else 0.55) + _model_pivot.position.y * 0.6
