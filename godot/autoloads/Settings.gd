@@ -522,7 +522,7 @@ func _ensure_buses() -> void:
 			AudioServer.set_bus_send(idx, &"Master")
 	_ensure_mix()
 
-## E6: compresor en los efectos y limitador final, para que la horda no sature.
+## E7: compresor en los efectos y limitador final, para que la horda no sature.
 ## En web los sonidos los mezcla el navegador y Godot no aplica efectos de bus: ahí
 ## protege solo el límite de voces de MechaAudio.
 func _ensure_mix() -> void:

@@ -1,4 +1,4 @@
-"""E6 · Mezcla los sonidos del juego a partir de grabaciones CC0.
+"""E7 · Mezcla los sonidos del juego a partir de grabaciones CC0.
 
 Uso:  python3 tools/audio/mix_sfx.py <carpeta de CC0-Public-Domain-Sounds>
       (requiere numpy, scipy y ffmpeg; la colección: github.com/lavenderdotpet/CC0-Public-Domain-Sounds)

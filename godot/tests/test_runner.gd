@@ -20,7 +20,7 @@ func _run() -> void:
 	add_child(main)
 	await _frames(10)
 	gv3 = main.get_node("GV3") as MechaController
-	# Las pruebas anteriores a E6 miden tiempos con el plegado de 0,6 s; las de E6 usan el valor del juego.
+	# Las pruebas anteriores a E7 miden tiempos con el plegado de 0,6 s; las de E7 usan el valor del juego.
 	gv3.fold_duration = 0.6
 	# Despejar el área: GV-3 en una zona abierta, enemigos lejos salvo cuando se prueban
 	_park_enemies()
@@ -204,17 +204,17 @@ func _finish() -> void:
 
 func _run_only(group: String) -> void:
 	match group:
+		"sonido":
+			_test_e7_sound_bank()
+			await _test_e7_voice_limit()
+			await _test_e7_fold_stages()
+			await _test_e7_heli_fold()
+			await _test_e7_loops()
 		"deslizar":
 			await _test_e6_steps_then_skate()
 			await _test_e6_sprint_skate()
 			await _test_e6_skid_and_release()
 			await _test_e6_all_chassis()
-		"sonido":
-			_test_e6_sound_bank()
-			await _test_e6_voice_limit()
-			await _test_e6_fold_stages()
-			await _test_e6_heli_fold()
-			await _test_e6_loops()
 		"zonas":
 			_test_e5_gv3_model()
 			_test_e7_same_figure()
@@ -6520,9 +6520,9 @@ func _test_e6_all_chassis() -> void:
 	_check("Deslizar: los 7 chasis patinan con los pies en el suelo y llamas de talón solo al deslizar", bad.is_empty(), "%s · %s" % [" · ".join(out), bad])
 
 # =====================================================================
-# E6 · Sonido y transformación por etapas
+# E7 · Sonido y transformación por etapas
 # =====================================================================
-func _test_e6_sound_bank() -> void:
+func _test_e7_sound_bank() -> void:
 	var a: MechaAudio = gv3.audio
 	var missing: PackedStringArray = []
 	for n: StringName in MechaAudio.BANK:
@@ -6541,11 +6541,11 @@ func _test_e6_sound_bank() -> void:
 	var layout := load("res://default_bus_layout.tres") as AudioBusLayout
 	var buses_ok: bool = layout != null and layout.get("bus/1/name") == &"SFX" and layout.get("bus/2/name") == &"Ambient" \
 		and AudioServer.get_bus_index(&"SFX") == 1 and AudioServer.get_bus_index(&"Ambient") == 2
-	_check("E6: todos los sonidos existen, con variantes, bucles y en su bus (los deslizadores de volumen los controlan)",
+	_check("E7: todos los sonidos existen, con variantes, bucles y en su bus (los deslizadores de volumen los controlan)",
 		missing.is_empty() and many and on_master == 0 and buses_ok,
 		"faltan %s · pasos %d · en Master %d · buses del proyecto %s" % [", ".join(missing), a.variants(&"SFX_Footstep"), on_master, buses_ok])
 
-func _test_e6_voice_limit() -> void:
+func _test_e7_voice_limit() -> void:
 	await _reset_gv3()
 	MechaAudio.reset_voices()
 	var played: int = 0
@@ -6565,16 +6565,16 @@ func _test_e6_voice_limit() -> void:
 		same += 1 if now == last else 0
 		last = now
 	MechaAudio.reset_voices()
-	_check("E6: el límite de voces frena a la horda, deja pasar lo importante y no repite la misma toma",
+	_check("E7: el límite de voces frena a la horda, deja pasar lo importante y no repite la misma toma",
 		played <= MechaAudio.VOICES_PC and played > 0 and forced and not repeat and same == 0,
 		"sonaron %d de 300 · importante %s · repetición %s · tomas iguales %d" % [played, forced, repeat, same])
 
-func _e6_track(seconds: float, probe: Callable) -> void:
+func _e7_track(seconds: float, probe: Callable) -> void:
 	for i: int in int(ceil(seconds * 60.0)):
 		await get_tree().physics_frame
 		probe.call()
 
-func _test_e6_fold_stages() -> void:
+func _test_e7_fold_stages() -> void:
 	await _reset_gv3()
 	gv3.fold_duration = 0.95
 	MechaAudio.reset_voices()
@@ -6585,7 +6585,7 @@ func _test_e6_fold_stages() -> void:
 	var rest_k: Vector3 = knee.position
 	var open: Array[float] = [0.0]
 	await _tap(IN.TRANSFORM)
-	await _e6_track(1.1, func() -> void: open[0] = maxf(open[0], minf(rest_s.x - shoulder.position.x, rest_k.y - knee.position.y)))
+	await _e7_track(1.1, func() -> void: open[0] = maxf(open[0], minf(rest_s.x - shoulder.position.x, rest_k.y - knee.position.y)))
 	var want: Array[StringName] = [&"SFX_TfUnlock", &"SFX_TfServo", &"SFX_TfLegs", &"SFX_TfArms", &"SFX_TfWings", &"SFX_TfJet", &"SFX_TfLock"]
 	var got: Array[StringName] = []
 	for n: StringName in gv3.audio.history:
@@ -6604,11 +6604,11 @@ func _test_e6_fold_stages() -> void:
 	var rest_ok: bool = shoulder.position.distance_to(rest_s) < 0.01 and knee.position.distance_to(rest_k) < 0.01 \
 		and shoulder.scale.is_equal_approx(Vector3.ONE) and gv3.mode == MechaController.Mode.ROBOT
 	gv3.fold_duration = 0.6
-	_check("E6: la transformación separa y encaja las piezas, y cada etapa suena en orden (ida y vuelta)",
+	_check("E7: la transformación separa y encaja las piezas, y cada etapa suena en orden (ida y vuelta)",
 		got == want and open[0] > 0.2 and jet_ok and back_ok and rest_ok,
 		"ida %s · vuelta %s · apertura %.2f · caza %s · reposo %s" % [str(got), str(back), open[0], jet_ok, rest_ok])
 
-func _test_e6_heli_fold() -> void:
+func _test_e7_heli_fold() -> void:
 	await _reset_gv3(Vector3(20.0, 0.0, 100.0))
 	await _m9()
 	gv3.fold_duration = 0.95
@@ -6617,7 +6617,7 @@ func _test_e6_heli_fold() -> void:
 	var rig := gv3.robot_form.get_node("Rig") as Node3D
 	var seen: Dictionary = {"shrunk": false, "tilt": 0.0, "both": false}
 	await _tap(IN.GUARDIAN)
-	await _e6_track(1.1, func() -> void:
+	await _e7_track(1.1, func() -> void:
 		seen.shrunk = seen.shrunk or gv3.robot_form.scale.x < 0.99
 		seen.tilt = minf(seen.tilt, rig.rotation.x)
 		seen.both = seen.both or (gv3.robot_form.visible and gv3.heli_form.visible))
@@ -6632,11 +6632,11 @@ func _test_e6_heli_fold() -> void:
 	gv3.apply_chassis(_chassis("gv3"))
 	gv3.fold_duration = 0.6
 	await _frames(3)
-	_check("E6: el M-9 se pliega en helicóptero por piezas (sin encogerse), arranca el rotor y vuelve a robot",
+	_check("E7: el M-9 se pliega en helicóptero por piezas (sin encogerse), arranca el rotor y vuelve a robot",
 		not seen.shrunk and seen.tilt < -1.4 and seen.both and heli_ok and gun_ok and rotor_snd and back,
 		"encoge %s · cabeceo %.2f · conviven %s · heli %s · armas %s · rotor suena %s · vuelve %s" % [seen.shrunk, seen.tilt, seen.both, heli_ok, gun_ok, rotor_snd, back])
 
-func _test_e6_loops() -> void:
+func _test_e7_loops() -> void:
 	await _reset_gv3(Vector3(20.0, 0.0, 100.0))
 	gv3.apply_chassis(_chassis("sr5"))
 	await _frames(5)
@@ -6654,6 +6654,6 @@ func _test_e6_loops() -> void:
 	await _seconds(1.2)
 	var off: bool = not eng.playing
 	gv3.apply_chassis(_chassis("gv3"))
-	_check("E6: el motor del vehículo arranca, sube de tono con la velocidad y se apaga al volver a robot",
+	_check("E7: el motor del vehículo arranca, sube de tono con la velocidad y se apaga al volver a robot",
 		idle_off and on and revs and off, "robot %s · en marcha %s · sube %.2f → %s · se apaga %s" % [idle_off, on, p0, revs, off])
 	await _reset_gv3()

@@ -1,5 +1,5 @@
 extends Node
-## E6 · Graba en video CON SONIDO las transformaciones, dentro de la arena real:
+## E7 · Graba en video CON SONIDO las transformaciones, dentro de la arena real:
 ## godot --path . --write-movie /tmp/t.avi --fixed-fps 30 --resolution 960x540 res://tools/film_transform.tscn
 const IN := preload("res://autoloads/InputSetup.gd")
 
@@ -32,7 +32,7 @@ func _run() -> void:
 	var cam := Camera3D.new()
 	cam.fov = 48.0
 	add_child(cam)
-	for id: String in ["gv3", "sr5", "titan_v", "m9_valkyr"]:
+	for id: String in ["gv3", "kage_pyro", "sr5", "titan_v", "m9_valkyr"]:
 		m.apply_chassis(load("res://data/chassis/%s.tres" % id))
 		m.global_position = Vector3(-80.0, 0.1, 95.0)
 		m.velocity = Vector3.ZERO

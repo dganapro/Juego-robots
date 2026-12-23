@@ -287,7 +287,7 @@ var _melee_spin: float = 0.0
 var _hull_materials: Array[ShaderMaterial] = []
 ## E5: daño por zonas (placas, penalizaciones, cojera).
 var zones: ZoneDamage
-## E6: sonido (variantes, bucles, voces).
+## E7: sonido (variantes, bucles, voces).
 var audio: MechaAudio
 var _death_t: float = -1.0
 var _death_dir: Vector3 = Vector3.FORWARD
@@ -874,7 +874,7 @@ func _fold_handles(from: Mode, to: Mode) -> bool:
 func _gerwalk(m: Mode) -> bool:
 	return m == Mode.GUARDIAN and _fold != null and heli_form == null and _fold.has_gerwalk()
 
-## Guardián que el plegado sabe armar: GERWALK (GV-3) o helicóptero (M-9, E6).
+## Guardián que el plegado sabe armar: GERWALK (GV-3) o helicóptero (M-9, E7).
 func _fold_guardian(m: Mode) -> bool:
 	return _gerwalk(m) or (m == Mode.GUARDIAN and _fold != null and _fold.has_heli())
 
@@ -904,7 +904,7 @@ func begin_transform_fx(to_mode: Mode) -> void:
 	if _fold == null or not _fold_handles(mode, to_mode):
 		play_sfx(&"SFX_Transform", 0.04)
 
-## E6: cada etapa del plegado suena y suelta chispas o vapor donde ocurre.
+## E7: cada etapa del plegado suena y suelta chispas o vapor donde ocurre.
 func _fold_stage(st: StringName) -> void:
 	var tone: float = 1.0 / pow(mass, 0.35)   # los pesados suenan más graves
 	var show_fx: bool = visual.is_visible_in_tree()
@@ -937,7 +937,8 @@ func _fold_stage(st: StringName) -> void:
 			play_sfx(&"SFX_TfLock" if st == &"lock" else &"SFX_TfStand", 0.03, 0.0, tone)
 			if show_fx:
 				var c: Vector3 = global_position + Vector3.UP * (3.4 if st == &"lock" else 1.0)
-				FX.steam(c, 1.6)
+				if not _fold.kit:   # el Kage-Pyro lleva fuego propio
+					FX.steam(c, 1.6)
 				FX.hit_flash(c, 5.0, chassis.color_glow if chassis != null else Color(0.6, 0.9, 1.0), 0.18)
 				if is_on_floor():
 					FX.dust(global_position, 0.9 * sqrt(mass))
@@ -956,7 +957,7 @@ func _joint_fx(names: Array[StringName], sparks: bool, show_fx: bool) -> void:
 		if sparks:
 			var out: Vector3 = piv.global_position - (global_position + Vector3.UP * 4.0)
 			FX.metal_sparks(piv.global_position, out.normalized(), 0.35)
-		else:
+		elif not _fold.kit:
 			FX.steam(piv.global_position, 0.7)
 	if sparks:
 		camera_rig.add_trauma(0.05)
