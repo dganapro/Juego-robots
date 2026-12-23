@@ -1,5 +1,5 @@
 extends Node
-## Retratos del GV-3 en estilo cómic. -- <prefijo> [chasis] [daño 0..1]
+## Retratos del GV-3 en estilo cómic. -- <prefijo> [chasis] [daño: 1, sin daño: 0] [robot|caza|guardian]
 func _ready() -> void:
 	var a := OS.get_cmdline_user_args()
 	ArtStyle.set_style(ArtStyle.Style.CEL)
@@ -16,7 +16,7 @@ func _ready() -> void:
 	for n: Node in v.find_children("*", "MeshInstance3D", true, false):
 		for i: int in (n as MeshInstance3D).get_surface_override_material_count():
 			var sm := (n as MeshInstance3D).get_surface_override_material(i) as ShaderMaterial
-			if sm != null and a.size() > 2:
+			if sm != null and a.size() > 2 and a[2] == "1":
 				sm.set_shader_parameter(&"zone_damage", PackedFloat32Array([0.4, 0.7, 1.0, 0.2, 0.9, 0.3]))
 	for s: String in ["L", "R"]:
 		var k: float = -1.0 if s == "L" else 1.0
@@ -25,6 +25,11 @@ func _ready() -> void:
 		(v.find_child("Hip_" + s, true, false) as Node3D).rotation = Vector3(0.22 - 0.1 * k, 0, k * 0.09)
 		(v.find_child("Knee_" + s, true, false) as Node3D).rotation.x = -0.4
 		(v.find_child("Ankle_" + s, true, false) as Node3D).rotation = Vector3(0.18 + 0.1 * k, 0, -k * 0.09)
+	var form: String = a[3] if a.size() > 3 else "robot"
+	if form != "robot":
+		var frame := v.find_child("Airframe", true, false) as Node3D
+		var fold := TransformFold.create(v, 8.0, frame.position.y)
+		fold.apply(1.0 if form == "caza" else 0.0, 0.0 if form == "caza" else 1.0)
 	var cam := Camera3D.new()
 	cam.fov = 38
 	add_child(cam)

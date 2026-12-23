@@ -102,3 +102,12 @@ Las llamas cuelgan de los marcadores `ThrusterFX_*`: al moverse el marcador, la 
 - Mallas `Plate_*` = placas que saltan con el daño (`ZoneDamage`). `FoldFeathers` se oculta al desplegar las alas.
 - Armas: `rifle.glb` y `cannon.glb` reemplazan la malla de los nodos `Rifle` y `Cannon`.
 - Retratos: `tools/snap_gv3.tscn -- <prefijo> [chasis] [1 = con daño]`.
+
+## 7. GV-3 de tres formas con un solo modelo (E7)
+
+- Robot, caza y guardián usan las mismas piezas. `TransformFold.unified` se activa si el chasis trae `wing_in_l`, `wing_out_l`, `nose` y `vehicle`.
+- **Reposo:** `backpack.glb › FoldRest` son las alas y la proa ya plegadas (una malla). Al empezar a transformarse se oculta y aparecen las piezas vivas (`DeployWing_*`, `TipWing_*`, `FoldNose`) en la misma postura.
+- **Caza:** `vehicle.glb` es el robot plegado (p = 1) congelado en una malla. El cambio de nodo no se ve. El color de vértice G guarda la zona de daño / 10.
+- **Regla:** las poses de caza y de reposo están en `TransformFold.gd` y en `gv3_build.py` (`JET`, `REST`, `vehicle()`). Si cambia una, cambia la otra y se vuelve a exportar. Lo vigila la prueba «E7: … misma figura».
+- **Guardián vivo:** `MechaController._animate_guardian` alimenta `aim`, `leg_sway` y `wing_flex`.
+- Retratos: `tools/snap_gv3.tscn -- <prefijo> gv3 0 <robot|caza|guardian>`.

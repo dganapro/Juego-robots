@@ -278,10 +278,10 @@ static func _build_chassis() -> void:
 	gv.vehicle_special_damage = 260.0
 	gv.stats = {}
 	gv.melee = load(DIR + "melee/gv3_blade.tres")
-	gv.color_primary = Color("a9bcdc")
-	gv.color_secondary = Color("5a73a0")
-	gv.color_dark = Color("2e3b56")
-	gv.color_accent = Color("ff8a3d")
+	gv.color_primary = Color("3e577c")
+	gv.color_secondary = Color("283f60")
+	gv.color_dark = Color("162235")
+	gv.color_accent = Color("d0561f")
 	gv.color_glow = Color("7fe3ff")
 	gv.color_flame = Color("ff9a50")
 	# Peso y carga (Etapa 4): armazón, límite total sin penalización y capacidad EN.

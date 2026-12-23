@@ -84,7 +84,9 @@ static func _add_model_surface(mesh: ArrayMesh, mi: MeshInstance3D, surfaces: Ar
 			norms.append(sn[i])
 			cols.append(Color(c.r, 0.0, c.b))
 			c0.append_array([sv[i].x, sv[i].y, sv[i].z, role])
-			c1.append_array([sn[i].x, sn[i].y, sn[i].z, zone * 10.0 + 1.0 + clampf(c.b, 0.0, 1.0)])
+			# E7: un modelo de varias zonas (vehicle.glb) la trae por vértice en G = zona / 10.
+			var vz: int = roundi(c.g * 10.0) if c.g > 0.05 else zone
+			c1.append_array([sn[i].x, sn[i].y, sn[i].z, vz * 10.0 + 1.0 + clampf(c.b, 0.0, 1.0)])
 		if arr[Mesh.ARRAY_INDEX] != null:
 			for k: int in arr[Mesh.ARRAY_INDEX] as PackedInt32Array:
 				idx.append(off + k)

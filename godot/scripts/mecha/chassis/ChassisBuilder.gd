@@ -30,7 +30,7 @@ var _p: Dictionary = {}
 ## Piezas que el código o las pruebas buscan por nombre (o animan, ocultan o giran):
 ## no se fusionan. Se compara por prefijo.
 const MERGE_KEEP_PREFIXES: PackedStringArray = ["Scarf", "Wheel", "Flame", "BerserkVent", "HeliRotor", "RotorFolded",
-	"TailRotor", "Vane", "UnitMark", "Model_", "DeployWing", "FoldNose"]
+	"TailRotor", "Vane", "UnitMark", "Model_", "DeployWing", "TipWing", "FoldNose"]
 ## Nombres exactos: cañones con retroceso propio (WeaponSystem.BARREL_NAMES) y piezas que buscan las pruebas.
 const MERGE_KEEP_NAMES: PackedStringArray = ["Rifle", "Cannon", "JetGun", "Visor", "Saya", "Core"]
 ## Interruptor global (pruebas/bench): fusionar piezas estáticas por pivote.
@@ -321,6 +321,9 @@ func _apply_models(visual: Node3D) -> PackedStringArray:
 		var vmodel := ModelLibrary.instantiate_visual(ModelLibrary.slot_path(set_id, ModelLibrary.VEHICLE_SLOT), _m)
 		if vmodel != null:
 			_attach_model(visual, airframe, vmodel, ModelLibrary.VEHICLE_SLOT, false)
+			# Es el casco entero en una malla (tabla por rol), como las que arma MeshMerge.
+			for vm: Node in vmodel.find_children("*", "MeshInstance3D", true, false):
+				vm.name = MeshMerge.MERGED_NAME
 			loaded.append(ModelLibrary.VEHICLE_SLOT)
 	# Armas modeladas: se cambia la malla, no el nodo (retroceso y bocas siguen igual).
 	for w: Array in [["Rifle", "rifle", "RifleStripe"], ["Cannon", "cannon", "CannonRing"]]:
@@ -341,8 +344,46 @@ func _apply_models(visual: Node3D) -> PackedStringArray:
 			trim.get_parent().remove_child(trim)
 			trim.free()
 		gm.free()
+	_apply_fold_models(visual, set_id, loaded)
 	visual.set_meta(&"glb_slots", loaded)
 	return loaded
+
+## E7: alas en dos tramos y proa bajo Spine, y las mismas armas del robot en el vientre del caza.
+## En reposo se ve FoldRest (backpack.glb): estas piezas esperan ocultas en la misma postura.
+func _apply_fold_models(visual: Node3D, set_id: StringName, loaded: PackedStringArray) -> void:
+	for slot: String in ModelLibrary.FOLD_SLOTS:
+		if not ModelLibrary.has_model(ModelLibrary.slot_path(set_id, slot)):
+			return
+	var spine := visual.find_child("Spine", true, false) as Node3D
+	if spine == null or not loaded.has(ModelLibrary.VEHICLE_SLOT):
+		return
+	for old: String in ["DeployWing_L", "DeployWing_R", "FoldNose"]:
+		var o: Node = visual.find_child(old, true, false)
+		if o != null:
+			o.get_parent().remove_child(o)
+			o.free()
+	var nose := _pivot(spine, "FoldNose", Vector3.ZERO)
+	_attach_model(visual, nose, ModelLibrary.instantiate_visual(ModelLibrary.slot_path(set_id, "nose"), _m), "nose", false)
+	nose.visible = false
+	for s: String in ["L", "R"]:
+		var wing := _pivot(spine, "DeployWing_" + s, Vector3.ZERO)
+		var tip := _pivot(wing, "TipWing_" + s, Vector3((-2.4 if s == "L" else 2.4), 0.0, 0.0))
+		_attach_model(visual, wing, ModelLibrary.instantiate_visual(ModelLibrary.slot_path(set_id, "wing_in_l"), _m), "wing_in", s == "R")
+		_attach_model(visual, tip, ModelLibrary.instantiate_visual(ModelLibrary.slot_path(set_id, "wing_out_l"), _m), "wing_out", s == "R")
+		wing.visible = false
+		var mount := visual.find_child("JetWeaponMount_" + s, true, false) as Node3D
+		var gun := visual.find_child("Cannon" if s == "L" else "Rifle", true, false) as MeshInstance3D
+		var jet_gun := mount.get_node_or_null("JetGun") as MeshInstance3D if mount != null else null
+		if gun == null or jet_gun == null:
+			continue
+		mount.position = TransformFold.belly_gun_in_jet(-1.0 if s == "L" else 1.0)
+		jet_gun.mesh = gun.mesh
+		jet_gun.material_override = null
+		for i: int in gun.mesh.get_surface_count():
+			jet_gun.set_surface_override_material(i, gun.get_surface_override_material(i))
+		jet_gun.transform = Transform3D(Basis(Vector3.RIGHT, -PI * 0.5) * Basis(Vector3.BACK, PI), Vector3.ZERO)
+		(mount.get_node("JetMuzzle_" + s) as Node3D).position = Vector3(0.0, 0.0, -3.0 if s == "L" else -2.4)
+	loaded.append_array(ModelLibrary.FOLD_SLOTS)
 
 func _attach_model(visual: Node3D, pivot: Node3D, model: Node3D, slot: String, mirrored: bool) -> void:
 	# Fuera las mallas procedurales de ESTE pivote (no las de sus pivotes hijos,

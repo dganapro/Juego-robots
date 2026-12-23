@@ -152,8 +152,11 @@ func _drop_plate(z: int, out: Vector3) -> void:
 	var pos: Vector3 = _point(z)
 	if _dropped[z] < list.size():
 		var p := list[_dropped[z]] as MeshInstance3D
-		if is_instance_valid(p) and p.is_visible_in_tree():
-			PlateDebris.launch(p, m, out)
+		if is_instance_valid(p):
+			if p.is_visible_in_tree():
+				PlateDebris.launch(p, m, out)
+			else:
+				PlateDebris.launch_scrap(pos, m, out)  # en caza: salta chatarra y falta al volver a robot
 			p.visible = false
 	else:
 		PlateDebris.launch_scrap(pos, m, out)
