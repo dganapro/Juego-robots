@@ -90,9 +90,12 @@ static func _soft_dot() -> GradientTexture2D:
 		_dot.fill_to = Vector2(1.0, 0.5)
 	return _dot
 
-static func _glow(color: Color, energy: float = 4.0) -> StandardMaterial3D:
+static func _glow(color: Color, energy: float = 4.0) -> Material:
 	var key: String = "%s_%.1f" % [color.to_html(), energy]
 	if _mats.has(key):
+		return _mats[key]
+	if ArtStyle.is_painted():  # estilo pintado: trama de puntos opaca
+		_mats[key] = ArtStyle.particle_material(color, energy)
 		return _mats[key]
 	var m := StandardMaterial3D.new()
 	m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
@@ -106,6 +109,11 @@ static func _glow(color: Color, energy: float = 4.0) -> StandardMaterial3D:
 	m.billboard_mode = BaseMaterial3D.BILLBOARD_PARTICLES
 	_mats[key] = m
 	return m
+
+## Al cambiar de estilo visual, los materiales de partícula se vuelven a crear.
+static func clear_material_cache() -> void:
+	_mats.clear()
+	_quads.clear()
 
 static func _quad(color: Color, size: float, energy: float) -> QuadMesh:
 	var key: String = "%s_%.2f_%.1f" % [color.to_html(), size, energy]
@@ -132,7 +140,10 @@ static func _next_emitter() -> CPUParticles3D:
 	var root: Node = _root()
 	# Limpia emisores liberados con la escena anterior.
 	if not _emitters.is_empty() and not is_instance_valid(_emitters[0]):
-		_emitters = _emitters.filter(func(e: CPUParticles3D) -> bool: return is_instance_valid(e))
+		# Sin lambda tipada: un nodo ya liberado no se puede pasar como argumento y el pool quedaba muerto.
+		for i: int in range(_emitters.size() - 1, -1, -1):
+			if not is_instance_valid(_emitters[i]):
+				_emitters.remove_at(i)
 		_emit_i = 0
 	var p: CPUParticles3D
 	var cap: int = clampi(emitter_cap, 1, MAX_EMITTERS)
@@ -172,8 +183,9 @@ static func _particles(pos: Vector3, amount: int, lifetime: float, color: Color,
 	p.lifetime = lifetime
 	p.mesh = _quad(color, size, energy)
 	p.global_position = pos
-	p.restart()
-	p.emitting = true
+	# Diferido: al encender, Godot crea las partículas en el acto. Si arranca aquí, todas nacen
+	# antes de que el efecto fije velocidad, dispersión y forma, y quedan apiladas en un punto.
+	p.restart.call_deferred()
 	return p
 
 static func _flash_light(pos: Vector3, color: Color, energy: float, radius: float, duration: float) -> void:
