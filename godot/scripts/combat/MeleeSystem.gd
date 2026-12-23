@@ -84,6 +84,8 @@ const INFERNO_HEAT: float = 18.0
 var fusion_active: bool = false
 var fusion_time: float = 0.0
 var _blade_mesh: MeshInstance3D
+## Katana que forma parte del modelo (Kage-Pyro): siempre desenvainada, en la mano derecha.
+var _held: bool = false
 var _blade_mesh_r: MeshInstance3D
 var _inferno_active: bool = false
 
@@ -185,7 +187,7 @@ func _physics_process(delta: float) -> void:
 			_mecha.move_speed_multiplier = 1.0
 	if _sheathe_t > 0.0:
 		_sheathe_t -= delta
-		if _sheathe_t <= 0.0 and _blade_root != null and not fusion_active:
+		if _sheathe_t <= 0.0 and _blade_root != null and not fusion_active and not _held:
 			_blade_root.visible = false
 			if _blade_root_r != null:
 				_blade_root_r.visible = false
@@ -254,6 +256,8 @@ func _apply_blade_look() -> void:
 	for b: MeshInstance3D in [_blade_mesh, _blade_mesh_r]:
 		if b != null and is_instance_valid(b):
 			b.material_override = mat
+	if _held and is_instance_valid(_blade_root):
+		KageKit.set_blade_fusion(_blade_root, fusion_active)
 	_trail_color = FUSION_COLOR.lerp(Color(1.0, 0.9, 0.5), 0.2) if fusion_active else data.blade_color
 
 # =====================================================================
@@ -659,10 +663,19 @@ func _build_blade() -> void:
 	_blade_mesh = null
 	_blade_mesh_r = null
 	for old: Node3D in [_blade_root, _blade_root_r]:
-		if old != null and is_instance_valid(old):
+		if old != null and is_instance_valid(old) and not (_held and old == _blade_root):
 			old.queue_free()
 	_blade_root = null
 	_blade_root_r = null
+	_held = false
+	var katana := _mecha.visual.find_child("Katana", true, false) as Node3D if _mecha.visual != null else null
+	if katana != null and data != null:
+		_held = true
+		_blade_root = katana
+		_blade_tip = katana.get_node("Tip") as Node3D
+		_trail_color = data.blade_color
+		_apply_blade_look()
+		return
 	var elbow: Node3D = _mecha.get_pivot(&"Elbow_L")
 	if elbow == null or data == null:
 		return

@@ -74,7 +74,7 @@ body.touch .keys,body.touch .desk-only{display:none}
 <div id="boot">
   <div class="card">
     <h1>Escuadrón Gaviota · Horda</h1>
-    <p class="sub">4 mechas contra hordas de zombis · Godot 4.7 para web · <b>build 2026-12-23 16:01</b></p>
+    <p class="sub">4 mechas contra hordas de zombis · Godot 4.7 para web · <b>build 2026-12-23 16:18</b></p>
     <ul class="keys">
       <li><kbd>WASD</kbd>Mover</li>
       <li><kbd>Mouse</kbd>Mirar (flechas si no se captura)</li>
@@ -185,7 +185,7 @@ window.GavGuard = (() => {
       const ext = gl.getExtension('WEBGL_debug_renderer_info');
       gpu = gl.getParameter(ext ? ext.UNMASKED_RENDERER_WEBGL : gl.RENDERER);
     } catch (e) { gpu = 'sin WebGL'; }
-    return ['Escuadrón Gaviota · build 2026-12-23 16:01', navigator.userAgent, 'GPU: ' + gpu,
+    return ['Escuadrón Gaviota · build 2026-12-23 16:18', navigator.userAgent, 'GPU: ' + gpu,
       `Pantalla: ${innerWidth}×${innerHeight} @${devicePixelRatio} · memoria: ${navigator.deviceMemory || '?'} GB`,
       'Cierres seguidos: ' + st.crashes, ...st.lines].join('\n');
   };
@@ -293,7 +293,7 @@ document.getElementById('canvas').addEventListener('webglcontextlost', (e) => {
   // contexto aparte: quedan en la caché del navegador y el juego los encuentra listos.
   // index.shaders.json lo genera tools/web/capture_shaders.py. Si falta, no coincide o el
   // navegador no puede, el juego arranca igual (compila como antes).
-  const SHADERS = "index.shaders.json?v=c55fcac5ae";
+  const SHADERS = "index.shaders.json?v=4a3db47314";
   const EXTENSIONS = ["ANGLE_instanced_arrays", "EXT_blend_minmax", "EXT_disjoint_timer_query", "EXT_frag_depth", "EXT_shader_texture_lod", "EXT_sRGB", "OES_element_index_uint", "OES_fbo_render_mipmap", "OES_standard_derivatives", "OES_texture_float", "OES_texture_half_float", "OES_texture_half_float_linear", "OES_vertex_array_object", "WEBGL_color_buffer_float", "WEBGL_depth_texture", "WEBGL_draw_buffers", "EXT_color_buffer_float", "EXT_conservative_depth", "EXT_disjoint_timer_query_webgl2", "EXT_texture_norm16", "NV_shader_noperspective_interpolation", "WEBGL_clip_cull_distance", "EXT_clip_control", "EXT_color_buffer_half_float", "EXT_depth_clamp", "EXT_float_blend", "EXT_polygon_offset_clamp", "EXT_texture_compression_bptc", "EXT_texture_compression_rgtc", "EXT_texture_filter_anisotropic", "KHR_parallel_shader_compile", "OES_texture_float_linear", "WEBGL_blend_func_extended", "WEBGL_compressed_texture_astc", "WEBGL_compressed_texture_etc", "WEBGL_compressed_texture_etc1", "WEBGL_compressed_texture_s3tc", "WEBGL_compressed_texture_s3tc_srgb", "WEBGL_multi_draw", "WEBGL_polygon_mode", "WEBGL_draw_instanced_base_vertex_base_instance", "WEBGL_multi_draw_instanced_base_vertex_base_instance", "OCULUS_multiview", "OVR_multiview2"];
   const WARM_LIMIT_MS = 45000;
   const warmShaders = async () => {
@@ -352,7 +352,7 @@ document.getElementById('canvas').addEventListener('webglcontextlost', (e) => {
     state.textContent = 'Error';
   };
 
-  const config = {"args": [], "canvasResizePolicy": 2, "emscriptenPoolSize": 8, "ensureCrossOriginIsolationHeaders": false, "executable": "index", "experimentalVK": false, "fileSizes": {"index.pck": 5638256, "index.wasm": 39514754}, "focusCanvas": true, "gdextensionLibs": [], "godotPoolSize": 4, "serviceWorker": "index.service.worker.js"};
+  const config = {"args": [], "canvasResizePolicy": 2, "emscriptenPoolSize": 8, "ensureCrossOriginIsolationHeaders": false, "executable": "index", "experimentalVK": false, "fileSizes": {"index.pck": 5842216, "index.wasm": 39514754}, "focusCanvas": true, "gdextensionLibs": [], "godotPoolSize": 4, "serviceWorker": "index.service.worker.js"};
   config.onPrintError = (...a) => { console.error(...a); window.GavGuard.engineError(a.join(' ')); };
   const engine = new Engine(config);
   document.getElementById('crashReload').addEventListener('click', () => location.reload());

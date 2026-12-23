@@ -11,6 +11,7 @@ extends RefCounted
 ##   head→Neck · torso→Spine · pelvis→Pelvis · backpack→Backpack
 ##   upper_arm_l/r→Shoulder_L/R · forearm_l/r→Elbow_L/R
 ##   thigh_l/r→Hip_L/R · shin_l/r→Knee_L/R · foot_l/r→Ankle_L/R
+##   skirt_l/r→Skirt_L/R (faldones con bisagra)
 ##   vehicle→JetForm/Airframe (forma vehículo completa)
 ##   wing_in_l→DeployWing_L/R · wing_out_l→TipWing_L/R · nose→FoldNose (E7, bajo Spine)
 ## Si falta la pieza "_r" pero existe la "_l", se reutiliza espejada (escala X −1).

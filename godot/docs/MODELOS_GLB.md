@@ -103,18 +103,29 @@ Las llamas cuelgan de los marcadores `ThrusterFX_*`: al moverse el marcador, la 
 - Armas: `rifle.glb` y `cannon.glb` reemplazan la malla de los nodos `Rifle` y `Cannon`.
 - Retratos: `tools/snap_gv3.tscn -- <prefijo> [chasis] [1 = con daño]`.
 
-## 7. Los otros 6 mechas en Blender
+## 7. Los otros mechas en Blender
 
 - Fuente: `tools/blender/mechs_build.py` (usa las primitivas de `gv3_build.py`). Desde `tools/blender`: `python3 mechs_build.py ../../art/models [id…]`, luego `godot --headless --import`. La carpeta de salida es el `model_set` del chasis.
 - Líneas de diseño (originales, sin copiar modelos existentes): héroe ágil = GV-3, SR-5, Kage-Pyro · coloso = TITÁN-01, IGNIS-01 · vehículo visible = TITÁN-V, M-9.
 - Slots nuevos: `skirt_l/r`, `nozzle_l/r`, `artillery`, `pod`. Lo de `ChassisBuilder.STAY_WITH_MODEL` (bufanda, vaina, veletas, respiraderos, cañón) sigue siendo de código.
-- Kage y M-9 llevan el muslo fundido, sin placa suelta, para caber en el presupuesto de mallas.
+- El Kage-Pyro tiene su propio script (§8).
+- M-9 lleva el muslo fundido, sin placa suelta, para caber en el presupuesto de mallas.
 - `ChassisBuilder.merge_enabled = false` construye solo el esqueleto por código, sin modelos (respaldo y pruebas de forma).
 - Las formas de vehículo siguen siendo por código.
 - `MechaPose._update_pauldrons`: `Plate_pauldron` cuelga del torso y solo acompaña 22 % al brazo (M-9 no: su insignia es otra pieza).
 - Capturas en partida: `tools/snap_mechas.tscn -- <prefijo>`.
 
-## 8. GV-3 de tres formas con un solo modelo (E7)
+## 8. Kage-Pyro en Blender (samurái ígneo)
+
+- Fuente: `tools/blender/kage_build.py` (usa las herramientas de `gv3_build.py`). Regenerar: `python3 tools/blender/kage_build.py art/models/kage_pyro`, luego `godot --headless --import`. Robot ~16 k triángulos, caza ~4 k; 37 mallas, 9 placas `Plate_*`.
+- Sustituye al Kage-Pyro «cuervo» de la primera versión de `mechs_build.py`.
+- Slots propios: `skirt_l/r` (faldones con bisagra), `upper_arm_r` (kanji 侍; la izquierda lleva la flor), `wing_a/b/c_l`, `katana` (material `blade`), `jet_nose`, `jet_body`, `jet_engine_l`, `jet_tail_l`.
+- `scripts/mecha/chassis/KageKit.gd` monta lo que no es pieza de pivote: alas, katana en `Elbow_R`, capa (`Scarf_A`), brasas, velo de la transformación y el caza por piezas.
+- Fuego sin luces ni texturas: `art/mecha/fire_sheet.gdshader` (llamas), `katana_fire.gdshader` (hoja; `heat` = Fusión ígnea), `burning_cape.gdshader`.
+- Plegado (`TransformFold.kit`, 0,8 s): 0–0,30 despliegue · 0,25–0,72 reconfiguración · 0,72–1 caza completo. Las hojas del ala son la misma malla en las dos formas. No usa `FoldNose` ni `DeployWing`: esos nombres activan el guardián GERWALK, que es solo del GV-3.
+- Capturas: `tools/snap_kage.tscn -- <prefijo> [robot|fold|jet|all]`.
+
+## 9. GV-3 de tres formas con un solo modelo (E7)
 
 - Robot, caza y guardián usan las mismas piezas. `TransformFold.unified` se activa si el chasis trae `wing_in_l`, `wing_out_l`, `nose` y `vehicle`.
 - **Reposo:** `backpack.glb › FoldRest` son las alas y la proa ya plegadas (una malla). Al empezar a transformarse se oculta y aparecen las piezas vivas (`DeployWing_*`, `TipWing_*`, `FoldNose`) en la misma postura.
