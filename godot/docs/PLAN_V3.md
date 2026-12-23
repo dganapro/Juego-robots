@@ -880,3 +880,12 @@ Rama `etapa-e4-mecha-real`. Puntos 1, 2, 3 y 7 del plan aprobado. Sin luces, nod
 Pruebas: **149/149** (142 + 7). `GODOT_TEST_ONLY=mecha_real`.
 
 **Parte 2 (pendiente)**: puntos 4, 5 y 6: hombros unidos, cuello, pistones, faldones, placas, toberas; shader y hangar; inercia de vuelo, empuje y cámara. También puntas flotantes de Kage e IGNIS y bruma al sol.
+
+## Etapa E4 · Mecha real, parte 2 (2026-12-23)
+Rama `etapa-e4-parte2`, encima de E5 (estilo cómic, GV-3 de Blender, daño por zonas). El GV-3 no cambia; aplica a los otros 6 chasis.
+- `ChassisBuilder._mechanics()`: clavícula y zócalo entre pecho y brazo, trapecio, cuello con anillos, gorguera, abdomen en láminas, tapas de cadera, pistones, codera, espinillera, talón y manos con dedos. Cuelga de pivotes existentes: se funde en su malla.
+- Pivotes nuevos: `Skirt_L/R` (el muslo levanta el faldón) y `Nozzle_L/R` (tobera orientable; `ThrusterFX_*` cuelga de ella). Los mueve `MechaPose._update_plates`.
+- Corregido: puntas de hombrera del Kage y base de la cresta y del halo del IGNIS, que flotaban.
+- `QuickBoost`: el empuje sube en 35-80 ms según la masa, con la misma distancia total. `CameraRig`: alabeo lateral de 1,2 grados en suelo y 2,6 en aire (`bank_*_deg`).
+- Pruebas: **157/157**. `GODOT_TEST_ONLY=mecha_forma`.
+- Pendiente: pintura e iluminación del hangar, resto de chasis en Blender, FPS reales.

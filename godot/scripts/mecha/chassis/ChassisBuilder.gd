@@ -23,6 +23,9 @@ var _m: Dictionary = {}
 var _data: ChassisData
 ## Etapa Modelos: chasis con piezas HullMesh (piloto: GV-3). El resto sigue con cajas.
 var _v2: bool = false
+## Pivotes y medidas del esqueleto en construcción (los usa _mechanics).
+var _k: Dictionary = {}
+var _p: Dictionary = {}
 
 ## Piezas que el código o las pruebas buscan por nombre (o animan, ocultan o giran):
 ## no se fusionan. Se compara por prefijo.
@@ -221,6 +224,8 @@ func _build(data: ChassisData) -> Node3D:
 			_build_kage(rig)
 		ChassisData.Style.M9:
 			_build_m9(rig)
+	if not _v2:
+		_mechanics()
 	if data.can_transform and data.vehicle != ChassisData.Vehicle.NONE:
 		# "JetForm" se conserva como nombre de la forma vehículo (compatibilidad v1/v2).
 		var jet := Node3D.new()
@@ -383,6 +388,8 @@ func _design_height() -> float:
 ## Devuelve los pivotes creados para que cada kit los decore.
 func _skeleton(rig: Node3D, p: Dictionary) -> Dictionary:
 	var out: Dictionary = {}
+	_k = out
+	_p = p
 	var pelvis := _pivot(rig, "Pelvis", Vector3(0.0, p.hip_y, 0.0))
 	_part(pelvis, "PelvisBlock", p.pelvis, Vector3.ZERO, "dark", Vector3.ZERO, {"bottom": Vector2(0.72, 0.85)})
 	out.pelvis = pelvis
@@ -431,7 +438,14 @@ func _skeleton(rig: Node3D, p: Dictionary) -> Dictionary:
 		_nozzle(pack, "Vernier", 0.18, 0.4, Vector3(p.pack.x * 0.42 * vs, p.pack.y * 0.42, p.pack.z * 0.45), Vector3(90.0, 0.0, 0.0))
 	# Faldones frontales y laterales (silueta clásica de Mobile Suit).
 	for fs: float in [-1.0, 1.0]:
-		_box(pelvis, "FrontSkirt", Vector3(p.pelvis.x * 0.36, p.pelvis.y * 1.1, 0.22), Vector3(p.pelvis.x * 0.25 * fs, -p.pelvis.y * 0.35, -p.pelvis.z * 0.56), "primary", Vector3(-12.0, 0.0, 0.0))
+		if _v2:
+			_box(pelvis, "FrontSkirt", Vector3(p.pelvis.x * 0.36, p.pelvis.y * 1.1, 0.22), Vector3(p.pelvis.x * 0.25 * fs, -p.pelvis.y * 0.35, -p.pelvis.z * 0.56), "primary", Vector3(-12.0, 0.0, 0.0))
+		else:
+			# Faldón con bisagra: MechaPose lo levanta con el muslo (no lo atraviesa).
+			var hinge := _pivot(pelvis, "Skirt_" + ("L" if fs < 0.0 else "R"), Vector3(p.pelvis.x * 0.25 * fs, p.pelvis.y * 0.2, -p.pelvis.z * 0.5))
+			_part(hinge, "FrontSkirt", Vector3(p.pelvis.x * 0.38, p.pelvis.y * 1.15, 0.24), Vector3(0.0, -p.pelvis.y * 0.55, -0.12), "primary", Vector3(-10.0, 0.0, 0.0), {"bottom": Vector2(0.72, 0.8)})
+			_part(hinge, "SkirtInset", Vector3(p.pelvis.x * 0.2, p.pelvis.y * 0.5, 0.12), Vector3(0.0, -p.pelvis.y * 0.5, -0.26), "secondary", Vector3(-10.0, 0.0, 0.0), {"bottom": Vector2(0.6, 1.0)})
+			_cyl(hinge, "SkirtHinge", 0.1, p.pelvis.x * 0.3, Vector3.ZERO, "joint", Vector3(0.0, 0.0, 90.0))
 		_box(pelvis, "SideSkirt", Vector3(0.22, p.pelvis.y * 1.2, p.pelvis.z * 0.8), Vector3(p.pelvis.x * 0.56 * fs, -p.pelvis.y * 0.3, 0.0), "secondary", Vector3(0.0, 0.0, 8.0 * fs))
 	out.pack = pack
 	for side: int in [-1, 1]:
@@ -442,7 +456,10 @@ func _skeleton(rig: Node3D, p: Dictionary) -> Dictionary:
 		var elbow := _pivot(shoulder, "Elbow_" + s, Vector3(0.0, -p.upper_len, 0.0))
 		_joint(elbow, "ElbowJoint", p.forearm.x * 0.38, p.forearm.x * 0.75, Vector3.ZERO, Vector3(0.0, 0.0, 90.0))
 		_part(elbow, "Forearm", p.forearm, Vector3(0.0, -p.forearm_len * 0.5, -0.05), "primary", Vector3.ZERO, {"top": Vector2(0.8, 0.84)})
-		_box(elbow, "Hand", Vector3(0.6, 0.5, 0.6) * p.get("hand_scale", 1.0), Vector3(0.0, -p.forearm_len - 0.2, 0.0), "dark")
+		if _v2:
+			_box(elbow, "Hand", Vector3(0.6, 0.5, 0.6) * p.get("hand_scale", 1.0), Vector3(0.0, -p.forearm_len - 0.2, 0.0), "dark")
+		else:
+			_hand(elbow, side, float(p.get("hand_scale", 1.0)), p.forearm_len)
 		if _v2:
 			_cyl(shoulder, "ArmPiston", 0.06, p.upper_len * 0.6, Vector3(0.0, -p.upper_len * 0.55, p.upper.z * 0.56), "joint")
 			_cyl(elbow, "ArmSleeve", 0.1, p.forearm_len * 0.35, Vector3(0.0, -p.forearm_len * 0.2, p.forearm.z * 0.55), "dark")
@@ -453,6 +470,99 @@ func _skeleton(rig: Node3D, p: Dictionary) -> Dictionary:
 		out["elbow_" + s] = elbow
 		out["mount_" + s] = mount
 	return out
+
+## Mano cerrada: palma, cuatro dedos y pulgar (antes, un cubo).
+func _hand(elbow: Node3D, side: int, hs: float, fl: float) -> void:
+	_part(elbow, "Hand", Vector3(0.42, 0.44, 0.6) * hs, Vector3(0.0, -fl - 0.16 * hs, 0.0), "dark", Vector3.ZERO, {"top": Vector2(0.8, 0.8)})
+	for j: int in 4:
+		_part(elbow, "Finger", Vector3(0.2, 0.36, 0.125) * hs, Vector3(-0.1 * side * hs, -fl - 0.5 * hs, (-0.21 + 0.14 * float(j)) * hs), "joint", Vector3(0.0, 0.0, -16.0 * side))
+	_part(elbow, "Thumb", Vector3(0.16, 0.34, 0.16) * hs, Vector3(-0.2 * side * hs, -fl - 0.3 * hs, -0.33 * hs), "joint", Vector3(24.0, 0.0, -10.0 * side))
+
+## E4 parte 2: mecánica visible que une las piezas (los 6 chasis por código). Todo cuelga de
+## pivotes que ya existen, así que se funde en la misma malla: casi sin llamadas nuevas.
+##   Hombro: clavícula y zócalo entre pecho y brazo, trapecio blindado encima.
+##   Cuello con anillos y gorguera · abdomen en láminas · tapas de cadera.
+##   Pistones en codos y rodillas · codera, espinillera, talón · toberas que giran.
+func _mechanics() -> void:
+	var p: Dictionary = _p
+	var spine: Node3D = _k.spine
+	var pelvis: Node3D = _k.pelvis
+	var c: Vector3 = p.chest
+	var top_y: float = p.chest_y + c.y * 0.5
+	var ur: float = p.upper.x * 0.5
+	for side: int in [-1, 1]:
+		var s: String = "L" if side < 0 else "R"
+		var fs: float = float(side)
+		# --- Hombro ---
+		var x0: float = c.x * 0.34
+		var x1: float = p.shoulder_x
+		_ringed(spine, "Clavicle", ur * 0.92, x1 - x0, 4, Vector3((x0 + x1) * 0.5 * fs, p.shoulder_y, 0.0), Vector3(0.0, 0.0, 90.0))
+		_part(spine, "ShoulderSocket", Vector3(0.34, c.y * 0.66, c.z * 0.64), Vector3((c.x * 0.5 - 0.02) * fs, p.shoulder_y - 0.05, 0.0), "dark", Vector3(0.0, 0.0, 5.0 * fs), {"bottom": Vector2(0.8, 0.7), "top": Vector2(0.9, 0.8)})
+		var tx0: float = p.head.x * 0.55
+		_part(spine, "Trapezius", Vector3(x1 - tx0 + 0.1, 0.3, c.z * 0.52), Vector3((x1 + tx0) * 0.5 * fs, lerpf(top_y, p.shoulder_y + ur * 1.25, 0.5), 0.06), "primary",
+			Vector3(0.0, 0.0, -rad_to_deg(atan2(top_y - (p.shoulder_y + ur * 1.25), x1 - tx0)) * fs), {"top": Vector2(0.94, 0.7)})
+		# Cilindro que empuja el hombro desde la espalda.
+		_cyl(spine, "ShoulderRam", 0.09, (x1 - x0) * 0.95, Vector3((x0 + x1) * 0.5 * fs, p.shoulder_y - ur * 0.5, ur * 1.25), "joint", Vector3(0.0, -14.0 * fs, 90.0))
+		# --- Brazo ---
+		var sh: Node3D = _k["shoulder_" + s]
+		var el: Node3D = _k["elbow_" + s]
+		_part(sh, "ArmPlate", Vector3(0.16, p.upper.y * 0.56, p.upper.z * 0.74), Vector3(p.upper.x * 0.5 * fs, -p.upper_len * 0.56, 0.0), "secondary", Vector3.ZERO, {"bottom": Vector2(1.0, 0.72)})
+		_cyl(sh, "ArmPiston", 0.06, p.upper_len * 0.6, Vector3(0.0, -p.upper_len * 0.6, -p.upper.z * 0.54), "joint")
+		_cyl(el, "ArmSleeve", 0.1, p.forearm_len * 0.34, Vector3(0.0, -p.forearm_len * 0.24, -p.forearm.z * 0.5), "dark")
+		_part(el, "ElbowGuard", Vector3(p.forearm.x * 0.62, 0.62, 0.26), Vector3(0.0, 0.02, p.forearm.z * 0.46), "secondary", Vector3(8.0, 0.0, 0.0), {"top": Vector2(0.6, 0.8), "bottom": Vector2(0.8, 1.0)})
+		_ringed(el, "WristCuff", 0.27 * float(p.get("hand_scale", 1.0)), 0.22, 1, Vector3(0.0, -p.forearm_len, 0.0), Vector3.ZERO)
+		# --- Pierna ---
+		var hip: Node3D = _k["hip_" + s]
+		var knee: Node3D = _k["knee_" + s]
+		var ank: Node3D = _k["ankle_" + s]
+		_joint(hip, "HipCap", p.thigh.x * 0.36, 0.2, Vector3(p.thigh.x * 0.5 * fs, -0.02, 0.0), Vector3(0.0, 0.0, 90.0))
+		_part(hip, "ThighSidePanel", Vector3(0.14, p.thigh.y * 0.52, p.thigh.z * 0.6), Vector3(p.thigh.x * 0.5 * fs, -p.thigh_len * 0.56, 0.0), "secondary", Vector3.ZERO, {"bottom": Vector2(1.0, 0.66)})
+		for px: float in [-0.24, 0.24]:
+			_cyl(hip, "PistonRod", 0.06, p.thigh_len * 0.62, Vector3(p.thigh.x * px, -p.thigh_len * 0.64, p.thigh.z * 0.5), "joint")
+			_cyl(knee, "PistonSleeve", 0.1, p.shin_len * 0.34, Vector3(p.thigh.x * px, -p.shin_len * 0.16, p.shin.z * 0.46), "dark")
+		_part(knee, "ShinPlate", Vector3(p.shin.x * 0.6, p.shin.y * 0.58, 0.2), Vector3(0.0, -p.shin_len * 0.66, 0.06 - p.shin.z * 0.48), "secondary", Vector3(4.0, 0.0, 0.0), {"top": Vector2(0.72, 1.0), "bottom": Vector2(0.86, 1.0)})
+		for g: int in 3:
+			_box(knee, "CalfSlat", Vector3(p.shin.x * 0.5, 0.07, 0.14), Vector3(0.0, -p.shin_len * (0.52 + 0.11 * float(g)), 0.06 + p.shin.z * 0.5), "dark")
+		_joint(ank, "AnkleJoint", p.foot.x * 0.24, p.foot.x * 0.6, Vector3(0.0, 0.02, 0.0), Vector3(0.0, 0.0, 90.0))
+		_part(ank, "AnkleArmor", Vector3(p.foot.x * 0.78, p.foot.y * 1.35, 0.24), Vector3(0.0, 0.06, -p.foot.z * 0.2), "primary", Vector3(-24.0, 0.0, 0.0), {"top": Vector2(0.66, 1.0)})
+		_part(ank, "Heel", Vector3(p.foot.x * 0.62, p.foot.y * 1.2, p.foot.z * 0.2), Vector3(0.0, -p.foot.y * 0.34, p.foot.z * 0.36), "joint", Vector3.ZERO, {"top": Vector2(0.7, 0.6)})
+		# --- Tobera orientable: la llama cuelga del mismo pivote ---
+		var th := _k.pack.get_node_or_null("Thruster_" + s) as MeshInstance3D
+		var fx := _k.pack.get_node_or_null("ThrusterFX_" + s) as Node3D
+		if th != null and fx != null:
+			var at: Vector3 = th.position
+			var r: float = (th.mesh as CylinderMesh).top_radius
+			var noz := _pivot(_k.pack, "Nozzle_" + s, at)
+			_k.pack.remove_child(th)
+			th.free()
+			_k.pack.remove_child(fx)
+			noz.add_child(fx)
+			fx.position -= at
+			_joint(noz, "Gimbal", r * 0.95, r * 1.9, Vector3(0.0, 0.0, -r * 0.2), Vector3(0.0, 0.0, 90.0))
+			_nozzle(noz, "Thruster_" + s, r * 1.2, r * 2.3, Vector3(0.0, 0.0, r * 0.75), Vector3(90.0, 0.0, 0.0))
+			_ringed(noz, "NozzleRing", r * 1.12, r * 0.35, 1, Vector3(0.0, 0.0, r * 0.7), Vector3(90.0, 0.0, 0.0))
+		# --- Cabeza ---
+		_joint(_k.neck, "EarDisc", p.head.y * 0.24, 0.14, Vector3(p.head.x * 0.54 * fs, p.head.y * 0.55, 0.04), Vector3(0.0, 0.0, 90.0))
+		_cyl(spine, "NeckRam", 0.055, 0.5, Vector3(p.head.x * 0.36 * fs, p.neck_y - 0.06, 0.18), "joint", Vector3(-14.0, 0.0, 12.0 * fs))
+		_cyl(spine, "WaistRam", 0.09, p.waist.y * 1.1, Vector3(p.waist.x * 0.42 * fs, p.waist.y * 0.42, -p.waist.z * 0.3), "joint", Vector3(0.0, 0.0, -9.0 * fs))
+	# --- Cuello, gorguera y abdomen ---
+	var nk0: float = top_y - 0.25
+	_ringed(spine, "NeckColumn", p.head.x * 0.36, p.neck_y + 0.16 - nk0, 3, Vector3(0.0, (p.neck_y + 0.16 + nk0) * 0.5, 0.02), Vector3.ZERO)
+	_part(spine, "Gorget", Vector3(p.head.x * 1.35, 0.4, 0.26), Vector3(0.0, p.neck_y - 0.04, -p.head.z * 0.5), "secondary", Vector3(-20.0, 0.0, 0.0), {"bottom": Vector2(0.55, 1.0)})
+	for a: int in 3:
+		_part(spine, "AbsPlate", Vector3(p.waist.x * (0.74 - 0.1 * float(a)), p.waist.y * 0.27, 0.26), Vector3(0.0, p.waist.y * (0.78 - 0.31 * float(a)), -p.waist.z * 0.46), "secondary" if a != 1 else "dark", Vector3.ZERO, {"bottom": Vector2(0.9, 0.9)})
+	_part(pelvis, "RearSkirt", Vector3(p.pelvis.x * 0.62, p.pelvis.y * 1.05, 0.22), Vector3(0.0, -p.pelvis.y * 0.3, p.pelvis.z * 0.54), "primary", Vector3(12.0, 0.0, 0.0), {"bottom": Vector2(0.7, 0.8)})
+	if _data.style != ChassisData.Style.M9 and _data.style != ChassisData.Style.SR5:
+		_part(pelvis, "Codpiece", Vector3(p.pelvis.x * 0.24, p.pelvis.y * 0.95, 0.42), Vector3(0.0, -p.pelvis.y * 0.18, -p.pelvis.z * 0.5), "accent", Vector3.ZERO, {"bottom": Vector2(0.5, 0.8)})
+
+## Pieza torneada con anillos (fuelle blindado): cuello, clavícula, muñeca.
+func _ringed(parent: Node, n: String, radius: float, length: float, rings: int, pos: Vector3, rot: Vector3) -> MeshInstance3D:
+	var prof := PackedVector2Array()
+	var step: float = length / float(rings)
+	for i: int in rings:
+		var y: float = -length * 0.5 + step * float(i)
+		prof.append_array(PackedVector2Array([Vector2(radius * 0.8, y), Vector2(radius, y + step * 0.18), Vector2(radius, y + step * 0.72), Vector2(radius * 0.8, y + step * 0.9)]))
+	return _mesh(parent, n, HullMesh.lathe(prof, 14), pos, "joint", rot)
 
 ## Rifle (derecha) y cañón (izquierda) con sus bocas. Escala según el chasis.
 func _weapons(k: Dictionary, scale: float) -> void:
@@ -652,6 +762,7 @@ func _build_ignis(rig: Node3D) -> void:
 	_box(k.neck, "Horn", Vector3(0.12, 0.5, 0.16), Vector3(0.0, 0.95, -0.45), "accent", Vector3(-12.0, 0.0, 0.0))
 	_box(k.neck, "Crest_L", Vector3(0.09, 0.85, 0.14), Vector3(-0.3, 0.98, -0.42), "accent", Vector3(0.0, 0.0, 42.0))
 	_box(k.neck, "Crest_R", Vector3(0.09, 0.85, 0.14), Vector3(0.3, 0.98, -0.42), "accent", Vector3(0.0, 0.0, -42.0))
+	_part(k.neck, "CrestBase", Vector3(0.46, 0.26, 0.34), Vector3(0.0, 0.74, -0.38), "accent", Vector3(-12.0, 0.0, 0.0), {"top": Vector2(0.6, 0.6)})
 	_box(k.neck, "Mask", Vector3(0.5, 0.2, 0.12), Vector3(0.0, 0.18, -0.5), "dark")
 	for s: String in ["L", "R"]:
 		var side: float = -1.0 if s == "L" else 1.0
@@ -671,6 +782,7 @@ func _build_ignis(rig: Node3D) -> void:
 		_cyl(k.pack, "Thruster_" + s, 0.3, 0.6, Vector3(0.45 * side, -0.4, 0.55), "joint", Vector3(90.0, 0.0, 0.0))
 		_marker(k.pack, "ThrusterFX_" + s, Vector3(0.45 * side, -0.4, 0.9))
 	# Halo de 5 álabes de energía (aura de llama) en abanico detrás de la mochila
+	_ringed(k.pack, "VaneHub", 0.62, 0.34, 1, Vector3(0.0, 0.6, 0.5), Vector3(90.0, 0.0, 0.0))
 	for i: int in 5:
 		var a: float = deg_to_rad(-70.0 + i * 35.0)
 		_box(k.pack, "Vane_%d" % i, Vector3(0.16, 1.5, 0.3), Vector3(sin(a) * 1.2, 0.55 + cos(a) * 0.9, 0.55), "glow", Vector3(0.0, 0.0, -rad_to_deg(a)))
@@ -715,7 +827,7 @@ func _build_kage(rig: Node3D) -> void:
 		var sh: Node3D = k["shoulder_" + s]
 		# Hombreras en punta (dos placas superpuestas) con borde rojo y escape ámbar
 		_box(sh, "Pauldron", Vector3(1.05, 0.3, 1.25), Vector3(0.32 * side, 0.42, 0.0), "primary", Vector3(0.0, 0.0, -26.0 * side))
-		_box(sh, "PauldronTip", Vector3(0.7, 0.22, 0.5), Vector3(0.85 * side, 0.62, -0.25), "accent", Vector3(0.0, 25.0 * side, -38.0 * side))
+		_part(sh, "PauldronTip", Vector3(0.62, 0.2, 0.8), Vector3(0.92 * side, 0.26, 0.0), "accent", Vector3(0.0, 0.0, 24.0 * side), {"top": Vector2(0.8, 0.5)})
 		_box(sh, "ShoulderVent", Vector3(0.12, 0.35, 0.6), Vector3(0.62 * side, 0.15, 0.25), "glow")
 		_box(k["elbow_" + s], "Bracer", Vector3(0.85, 0.9, 0.95), Vector3(0.0, -0.75, 0.0), "secondary")
 		_box(k["knee_" + s], "KneeBlade", Vector3(0.5, 0.95, 0.4), Vector3(0.0, 0.25, -0.55), "accent", Vector3(-25.0, 0.0, 0.0))
@@ -1348,8 +1460,6 @@ func _part(parent: Node, n: String, size: Vector3, pos: Vector3, role: String, r
 
 ## Articulación: en v2, pieza torneada con anillos; si no, cilindro.
 func _joint(parent: Node, n: String, radius: float, height: float, pos: Vector3, rot: Vector3) -> MeshInstance3D:
-	if not _v2:
-		return _cyl(parent, n, radius, height, pos, "joint", rot)
 	var h: float = height * 0.5
 	var prof := PackedVector2Array([Vector2(radius * 0.55, -h), Vector2(radius, -h + 0.05), Vector2(radius, -h * 0.35),
 		Vector2(radius * 0.8, -h * 0.25), Vector2(radius * 0.8, h * 0.25), Vector2(radius, h * 0.35), Vector2(radius, h - 0.05),
@@ -1358,11 +1468,9 @@ func _joint(parent: Node, n: String, radius: float, height: float, pos: Vector3,
 
 ## Tobera: en v2, campana torneada; si no, cilindro.
 func _nozzle(parent: Node, n: String, radius: float, height: float, pos: Vector3, rot: Vector3) -> MeshInstance3D:
-	if not _v2:
-		return _cyl(parent, n, radius, height, pos, "joint", rot)
 	var h: float = height * 0.5
 	var prof := PackedVector2Array([Vector2(radius * 0.6, -h), Vector2(radius * 0.7, -h * 0.4), Vector2(radius * 0.95, h * 0.5),
-		Vector2(radius * 1.15, h), Vector2(radius * 0.95, h)])
+		Vector2(radius * 1.15, h), Vector2(radius * 0.98, h * 0.94), Vector2(radius * 0.7, h * 0.2), Vector2(radius * 0.4, -h * 0.1), Vector2(0.01, -h * 0.1)])
 	return _mesh(parent, n, HullMesh.lathe(prof, 14, false), pos, "joint", rot)
 
 ## Pieza de armadura biselada (malla compartida en caché entre todos los mechas).

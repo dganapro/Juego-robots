@@ -185,6 +185,7 @@ func _run() -> void:
 	await _run_only("jefe")
 	await _run_only("escuadra")
 	await _run_only("mecha_real")
+	await _run_only("mecha_forma")
 	await _run_only("zonas")
 
 	_finish()
@@ -212,6 +213,10 @@ func _run_only(group: String) -> void:
 			await _test_e4_touch_rail()
 			_test_e4_layout_migration()
 			await _test_e4_touch_hud_no_keys()
+		"mecha_forma":
+			_test_e4_shoulders_joined()
+			await _test_e4_skirts_and_nozzles()
+			await _test_e4_boost_ramp()
 		"jefe":
 			await _test_e3_boss_parts()
 			await _test_e3_boss_attacks()
@@ -6088,3 +6093,80 @@ func _test_e5_style_shaders() -> void:
 		var out: String = ArtStyle._painted_code(src, ArtStyle.CEL_TARGETS[path])
 		ok = ok and out.count("{") == out.count("}") and out.contains("toon_common.gdshaderinc")
 	_check("E5 estilo cómic: los 5 shaders admiten la inyección de luz sin tocar los originales", ok, why)
+
+# =====================================================================
+# E4 parte 2 · FORMA: hombros unidos, faldones, toberas y arranque con masa
+# =====================================================================
+## Ningún brazo flota: la clavícula sale del pecho y llega a la articulación. Cuello igual.
+func _test_e4_shoulders_joined() -> void:
+	var merged: bool = ChassisBuilder.merge_enabled
+	ChassisBuilder.merge_enabled = false
+	var bad: Array = []
+	for id: String in E4_CHASSIS:
+		if id == "gv3":
+			continue   # modelado en Blender
+		var v: Node3D = ChassisBuilder.build_visual(_chassis(id))
+		var spine := v.find_child("Spine", true, false) as Node3D
+		var chest := spine.get_node("Chest") as MeshInstance3D
+		var half: float = chest.mesh.get_aabb().size.x * 0.5
+		var reach: Array[float] = [0.0, 0.0]
+		var inner: Array[float] = [99.0, 99.0]
+		for c: Node in spine.get_children():
+			if not String(c.name).contains("Clavicle") and not (c is MeshInstance3D and (c as MeshInstance3D).mesh.get_aabb().size.y > 0.4 and absf((c as Node3D).rotation_degrees.z - 90.0) < 0.1 and absf((c as Node3D).position.x) > half * 0.5):
+				continue
+			var mi := c as MeshInstance3D
+			var i: int = 0 if mi.position.x < 0.0 else 1
+			var h: float = mi.mesh.get_aabb().size.y * 0.5
+			reach[i] = maxf(reach[i], absf(mi.position.x) + h)
+			inner[i] = minf(inner[i], absf(mi.position.x) - h)
+		for i: int in 2:
+			var sx: float = absf((v.find_child("Shoulder_L" if i == 0 else "Shoulder_R", true, false) as Node3D).position.x)
+			if inner[i] > half * 0.95 or reach[i] < sx - 0.1:
+				bad.append([id, i, snappedf(inner[i], 0.01), snappedf(reach[i], 0.01), sx])
+		var nk := spine.get_node_or_null("NeckColumn") as MeshInstance3D
+		if nk == null or nk.position.y + nk.mesh.get_aabb().size.y * 0.5 < (v.find_child("Neck", true, false) as Node3D).position.y:
+			bad.append([id, "cuello"])
+		v.free()
+	ChassisBuilder.merge_enabled = merged
+	_check("Forma: en los 6 chasis por código la clavícula une pecho y brazo, y el cuello une torso y cabeza", bad.is_empty(), "sueltos %s" % [bad])
+
+func _test_e4_skirts_and_nozzles() -> void:
+	gv3.apply_chassis(_chassis("sr5"))
+	await _reset_gv3(E4_SPOT)
+	Input.action_press("move_forward")
+	var lift: float = 0.0
+	var through: float = 0.0
+	for i: int in 60:
+		await _frames(1)
+		for s: String in ["L", "R"]:
+			var sk: float = (gv3.visual.find_child("Skirt_" + s, true, false) as Node3D).rotation.x
+			lift = maxf(lift, sk)
+			through = maxf(through, gv3.get_pivot(StringName("Hip_" + s)).rotation.x * 0.6 - sk)
+	_release_all()
+	await _reset_gv3(E4_SPOT)
+	Input.action_press("jump_ascend")
+	await _frames(40)
+	var noz := gv3.visual.find_child("Nozzle_L", true, false) as Node3D
+	var down: float = -(noz.global_basis.z.normalized()).y
+	var fx_ok: bool = noz.is_ancestor_of(gv3.visual.find_child("ThrusterFX_L", true, false))
+	_release_all()
+	gv3.apply_chassis(_chassis("gv3"))
+	await _reset_gv3()
+	_check("Forma: los faldones suben con el muslo y las toberas (con su llama) apuntan abajo al elevarse",
+		lift > 0.2 and through < 0.35 and down > 0.35 and fx_ok, "faldón %.2f rad · desfase %.2f · tobera abajo %.2f · llama %s" % [lift, through, down, fx_ok])
+
+## El boost arranca con masa pero recorre lo mismo.
+func _test_e4_boost_ramp() -> void:
+	await _reset_gv3(E4_SPOT)
+	var p0: Vector3 = gv3.global_position
+	gv3.state_machine.transition_to(&"QuickBoost")
+	var first: float = gv3.horizontal_speed()
+	var peak: float = first
+	for i: int in 60:
+		await _frames(1)
+		peak = maxf(peak, gv3.horizontal_speed())
+		if gv3.state_machine.current_name() != &"QuickBoost":
+			break
+	var d: float = p0.distance_to(gv3.global_position)
+	_check("Forma: el impulso sube en unos ticks (no de golpe) y conserva su distancia",
+		first < peak * 0.7 and absf(d - gv3.boost_distance) < gv3.boost_distance * 0.12, "primer tick %.0f · pico %.0f m/s · %.1f de %.1f m" % [first, peak, d, gv3.boost_distance])

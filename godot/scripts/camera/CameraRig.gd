@@ -38,6 +38,9 @@ extends Node3D
 @export var thrust_rumble_deg: float = 0.3
 ## Tope del FOV dinámico + golpes (anti mareo).
 @export var max_total_fov: float = 96.0
+## Inclinación al acelerar de lado (grados): suelo y aire. Se recorta con cámara encajonada.
+@export var bank_ground_deg: float = 1.2
+@export var bank_air_deg: float = 2.6
 
 @export_group("Trauma / shake")
 @export var trauma_decay: float = 1.5
@@ -87,6 +90,7 @@ var _mecha: MechaController
 ## 0 = en suelo · 1 = en vuelo (suavizado): mezcla el seguimiento de vuelo.
 var _air_k: float = 0.0
 var _rumble_t: float = 0.0
+var _bank: float = 0.0
 ## Mayor salto de retraso entre dos cuadros (m) desde reset_flight_metrics (pruebas).
 var max_lag_step: float = 0.0
 var max_lag_seen: float = 0.0
@@ -249,6 +253,11 @@ func _process(delta: float) -> void:
 		max_a * shake * 0.6 * _noise.get_noise_2d(_noise_t, 200.0))
 	camera.h_offset = max_shake_offset * shake * _noise.get_noise_2d(_noise_t, 300.0)
 	camera.v_offset = max_shake_offset * shake * _noise.get_noise_2d(_noise_t, 400.0)
+	# Alabeo: la cámara se ladea hacia el desplazamiento lateral, con inercia propia.
+	var side_v: float = _body.velocity.dot(global_basis.x) / speed_for_max_effect
+	var bank_goal: float = -clampf(side_v * 1.8, -1.0, 1.0) * deg_to_rad(lerpf(bank_ground_deg, bank_air_deg, _air_k)) * (1.0 - obstruction * obstructed_shake_cut)
+	_bank = lerpf(_bank, bank_goal, 1.0 - exp(-4.0 * real_dt))
+	camera.rotation.z += _bank
 	# Vibración fina de propulsores: solo en el aire, según empuje real y velocidad.
 	if _mecha != null and _air_k > 0.05:
 		var rumble: float = _mecha.thrust_level() * clampf(sp01 * 1.4, 0.25, 1.0) * _air_k * (1.0 - obstruction * obstructed_shake_cut)
