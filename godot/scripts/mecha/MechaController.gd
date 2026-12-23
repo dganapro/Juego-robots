@@ -40,6 +40,18 @@ enum Mode { ROBOT, JET, GUARDIAN }
 @export var ground_friction: float = 45.0
 @export var turn_speed: float = 10.0
 
+@export_group("Deslizamiento")
+## E6: a pie los primeros pasos; luego los propulsores deslizan al mecha. false = solo andar.
+@export var skate_enabled: bool = true
+## Segundos andando antes de deslizar (escala con √masa). Con sprint es inmediato.
+@export var skate_delay: float = 0.6
+## Velocidad a pie, como fracción de walk_speed (deslizando se llega a walk_speed completa).
+@export var step_speed_ratio: float = 0.6
+## Agarre deslizando (fracción de ground_acceleration): menos = curvas más abiertas.
+@export var skate_grip: float = 0.65
+## Frenada deslizando (fracción de ground_friction): menos = derrapa más lejos.
+@export var skate_brake_ratio: float = 0.66
+
 @export_group("Aire")
 @export var air_acceleration: float = 16.0
 @export var air_friction: float = 1.5
@@ -166,7 +178,11 @@ var frontal_invulnerable_deg: float = 0.0
 var damage_taken_multiplier: float = 1.0
 var move_speed_multiplier: float = 1.0
 ## Etapa 4.5: sprint del joystick táctil (empujar el pulgar al borde). Solo robot.
-const TOUCH_SPRINT_MULT: float = 1.3
+## E6: 1,3 → 1,6 en robot (se desliza); los vehículos de tierra conservan 1,3.
+const TOUCH_SPRINT_MULT: float = 1.6
+const VEHICLE_SPRINT_MULT: float = 1.3
+## Deslizando sobre el suelo (lo escribe el estado Walk). Para animar, usar is_skating().
+var skating: bool = false
 var touch_sprint: bool = false
 
 @onready var visual: Node3D = $Visual
@@ -241,6 +257,11 @@ var _air_fx_t: float = 0.0
 ## Polvo levantado por vuelo rasante (pruebas: el ritmo está limitado).
 var low_flight_dust_count: int = 0
 const RIBBON_SLOT_AIR: int = 8
+const RIBBON_SLOT_SKATE: int = 10
+var _skate_ms: int = -100000
+var _skate_fx_t: float = 0.0
+var _skate_foot: bool = false
+var _foot_jets: Array[Node3D] = []
 ## M-9: rotor del helicóptero (se despliega y gira en la forma guardián).
 var _heli_rotor: Node3D
 var _rotor_folded: Node3D
@@ -436,9 +457,41 @@ func get_move_direction() -> Vector3:
 func sprint_factor() -> float:
 	if not (touch_sprint or (input != null and input.sprint_held())):
 		return 1.0
-	if mode == Mode.ROBOT or (mode == Mode.JET and not is_flying_form() and not is_heli_form()):
+	if mode == Mode.ROBOT:
 		return TOUCH_SPRINT_MULT
+	if mode == Mode.JET and not is_flying_form() and not is_heli_form():
+		return VEHICLE_SPRINT_MULT
 	return 1.0
+
+# --- E6: deslizamiento en tierra ---
+func can_skate() -> bool:
+	return skate_enabled and mode == Mode.ROBOT
+
+func skate_friction() -> float:
+	return ground_friction * skate_brake_ratio
+
+## Por debajo de esta velocidad, sin empujar el stick, vuelve a andar.
+func skate_exit_speed() -> float:
+	return walk_speed * 0.47
+
+## ¿El robot patina ahora? Vale también para títeres de red (se deduce del empuje).
+func is_skating() -> bool:
+	if not skate_enabled or mode != Mode.ROBOT or _transforming or not alive or not is_on_floor():
+		return false
+	if net_puppet:
+		return not _melee_active and _thrust > 0.3 and horizontal_speed() > skate_exit_speed()
+	return skating or state_machine.current_name() == &"QuickBoost"
+
+## Encendido de los propulsores al pasar de andar a deslizar.
+func skate_ignite(sprint: bool) -> void:
+	var now: int = Time.get_ticks_msec()
+	if now - _skate_ms < 500:
+		return
+	_skate_ms = now
+	play_sfx(&"SFX_QuickBoost", 0.08, -8.0 if sprint else -13.0, 0.85)
+	FX.dust(global_position, (0.8 if sprint else 0.5) * sqrt(mass))
+	if sprint:
+		camera_rig.fov_kick(3.0)
 
 func get_camera_forward() -> Vector3:
 	return camera_rig.get_yaw_basis() * Vector3.FORWARD
@@ -726,6 +779,7 @@ func _bind_visual() -> void:
 	if robot_form != null:
 		for f: Node in robot_form.find_children("Flame*", "Node3D", true, false):
 			_flames_robot.append(f as Node3D)
+	_bind_foot_jets()
 	_wheels.clear()
 	_heli_rotor = visual.find_child("HeliRotor", true, false) as Node3D
 	_rotor_folded = visual.find_child("RotorFolded", true, false) as Node3D
@@ -1166,6 +1220,7 @@ func _animate(delta: float) -> void:
 	_vert_accel = lerpf(_vert_accel, accel.y, 1.0 - exp(-6.0 * delta))
 	_update_air_pose(delta)
 	_air_fx(delta)
+	_skate_fx(delta)
 	if _transforming and not _fold_running:
 		_animate_transform()
 	if mode != Mode.JET or _transforming or _fold_running:
@@ -1479,6 +1534,61 @@ func _air_fx(delta: float) -> void:
 			FX.dust(Vector3(global_position.x, 0.0, global_position.z), clampf(0.3 + 0.6 * sp * h01, 0.25, 1.0))
 			low_flight_dust_count += 1
 			_air_fx_t = 0.14
+
+## Llamas de talón para deslizar: copia de la llama de la mochila (misma malla y material).
+func _bind_foot_jets() -> void:
+	_foot_jets.clear()
+	if _flames_robot.is_empty():
+		return
+	for left: bool in [true, false]:
+		var foot := _foot_fx.get(left) as Node3D
+		if foot == null:
+			continue
+		var jet := _flames_robot[0].duplicate() as Node3D
+		jet.name = "HeelJet"
+		jet.visible = false
+		jet.position = Vector3(0.0, 0.22, 0.55)
+		foot.add_child(jet)
+		_foot_jets.append(jet)
+
+## Deslizando: llamas de talón, polvo, estela en el suelo y chispas al derrapar o frenar.
+## Reutiliza los pools; la escuadra aliada no gasta cintas y levanta menos polvo.
+func _skate_fx(delta: float) -> void:
+	var on: bool = is_skating()
+	var speed: float = horizontal_speed()
+	var s: float = clampf(speed / maxf(walk_speed * TOUCH_SPRINT_MULT, 1.0), 0.0, 1.3)
+	var flicker: float = 0.85 + randf() * 0.3
+	for j: Node3D in _foot_jets:
+		j.visible = on and _thrust > 0.2
+		if j.visible:
+			var w: float = 0.45 + 0.5 * _thrust
+			j.scale = Vector3(w, maxf((0.35 + 0.9 * s) * _thrust * flicker, 0.01), w)
+	if not on or speed < 4.0:
+		return
+	var ally: bool = is_in_group(&"allies")
+	if not ally:
+		var hot: Color = chassis.color_flame if chassis != null else Color(1.0, 0.6, 0.3)
+		for i: int in 2:
+			var f := _foot_fx.get(i == 0) as Node3D
+			if f != null:
+				var p: Vector3 = f.global_position
+				p.y = global_position.y + 0.12
+				FX.ribbon_feed(self, RIBBON_SLOT_SKATE + i, p, 0.3 + 0.35 * s, Color(hot, 0.16 + 0.24 * s), true)
+	_skate_fx_t -= delta
+	if _skate_fx_t > 0.0:
+		return
+	_skate_fx_t = 0.4 if ally else 0.15
+	_skate_foot = not _skate_foot
+	var foot := _foot_fx.get(_skate_foot) as Node3D
+	var at: Vector3 = foot.global_position if foot != null else global_position
+	at.y = global_position.y
+	FX.dust(at, 0.3 + 0.35 * s)
+	# Derrape: la aceleración va de lado o en contra del avance.
+	var dir: Vector3 = Vector3(velocity.x, 0.0, velocity.z) / speed
+	var acc := Vector3(_anim_accel.x, 0.0, _anim_accel.z)
+	var along: float = acc.dot(dir)
+	if along < -14.0 or (acc - dir * along).length() > 20.0:
+		FX.ground_sparks(at, dir, 0.4 + 0.4 * s)
 
 func _update_flames() -> void:
 	var flicker: float = 0.85 + randf() * 0.3
