@@ -184,6 +184,7 @@ func _run() -> void:
 	await _run_only("graficos")
 	await _run_only("jefe")
 	await _run_only("escuadra")
+	await _run_only("mecha_real")
 
 	_finish()
 
@@ -196,6 +197,14 @@ func _finish() -> void:
 
 func _run_only(group: String) -> void:
 	match group:
+		"mecha_real":
+			await _test_e4_arms_forward_and_aim()
+			await _test_e4_hips_follow_travel()
+			await _test_e4_feet_planted()
+			await _test_e4_pose_continuity()
+			await _test_e4_touch_rail()
+			_test_e4_layout_migration()
+			await _test_e4_touch_hud_no_keys()
 		"jefe":
 			await _test_e3_boss_parts()
 			await _test_e3_boss_attacks()
@@ -5750,3 +5759,216 @@ func _test_e3_squad_quiet() -> void:
 	_check("Escuadra: los golpes de aliados no sacuden ni marcan al jugador y pegan menos; los tuyos siguen igual",
 		quiet and loud and clean and ally_dmg > 0.0 and is_equal_approx(ally_dmg, my_dmg * gfm.ALLY_DAMAGE),
 		"callados %s · míos %s · daño %.0f / %.0f · contexto limpio %s · %s" % [quiet, loud, ally_dmg, my_dmg, clean, seen])
+
+# =====================================================================
+# E4 · MECHA REAL: brazos, cadera, pies, transiciones y táctil limpio
+# =====================================================================
+const E4_CHASSIS: Array[String] = ["gv3", "sr5", "titan_v", "titan01", "ignis01", "kage_pyro", "m9_valkyr"]
+const E4_SPOT := Vector3(-80.0, 0.0, 95.0)
+
+## Flexión con signo del codo: positiva = el antebrazo va hacia delante.
+func _e4_elbow(side: String) -> float:
+	var up: Vector3 = -gv3.get_pivot(StringName("Shoulder_" + side)).global_basis.y.normalized()
+	var fore: Vector3 = -gv3.get_pivot(StringName("Elbow_" + side)).global_basis.y.normalized()
+	return rad_to_deg(up.signed_angle_to(fore, gv3.get_pivot(StringName("Shoulder_" + side)).global_basis.x.normalized()))
+
+func _e4_forearm_error(side: String) -> float:
+	var el: Node3D = gv3.get_pivot(StringName("Elbow_" + side))
+	var sh: Node3D = gv3.get_pivot(StringName("Shoulder_" + side))
+	return rad_to_deg((-el.global_basis.y.normalized()).angle_to((gv3.aim_target() - sh.global_position).normalized()))
+
+func _e4_world_foot(i: int) -> Vector3:
+	return gv3.get_pivot(&"Ankle_L" if i == 0 else &"Ankle_R").global_position
+
+## En los 7: codos hacia delante siempre; al apuntar, antebrazos y cañón a la mira.
+func _test_e4_arms_forward_and_aim() -> void:
+	var bad: Array = []
+	var worst_arm: float = 0.0
+	var worst_cannon: float = 0.0
+	for id: String in E4_CHASSIS:
+		gv3.apply_chassis(_chassis(id))
+		for st: String in ["quieto", "corre", "arriba", "abajo"]:
+			await _reset_gv3(E4_SPOT)
+			if st == "corre":
+				Input.action_press("move_forward")
+			for i: int in 45:
+				if st == "arriba" or st == "abajo":
+					gv3.aim_hold_time = 0.5
+					gv3.camera_rig.pitch = 0.4 if st == "arriba" else -0.2
+				await _frames(1)
+				if i > 10:
+					for s: String in ["L", "R"]:
+						if _e4_elbow(s) < 2.0:
+							bad.append([id, st, s, snappedf(_e4_elbow(s), 0.1)])
+			if st == "arriba" or st == "abajo":
+				worst_arm = maxf(worst_arm, maxf(_e4_forearm_error("L"), _e4_forearm_error("R")))
+				var yoke := gv3.visual.find_child("ArtilleryYoke", true, false) as Node3D
+				if yoke != null:
+					var dir: Vector3 = (gv3.aim_target() - yoke.global_position).normalized()
+					worst_cannon = maxf(worst_cannon, rad_to_deg((-yoke.global_basis.z.normalized()).angle_to(dir)))
+			_release_all()
+	gv3.apply_chassis(_chassis("gv3"))
+	_check("Mecha real: en los 7 los codos doblan hacia delante y, al apuntar, brazos y cañón de hombro van a la mira",
+		bad.is_empty() and worst_arm < 5.0 and worst_cannon < 5.0,
+		"codos atrás %s · peor brazo %.1f° · peor cañón %.1f°" % [bad.slice(0, 4), worst_arm, worst_cannon])
+
+## Andar de lado o hacia atrás apuntando: torso a la mira, piernas al avance, con límite.
+func _test_e4_hips_follow_travel() -> void:
+	var out: Array[String] = []
+	var ok: bool = true
+	for c: Array in [["move_right", -90.0], ["move_left", 90.0], ["move_back", 0.0], ["move_forward", 0.0]]:
+		await _reset_gv3(E4_SPOT)
+		Input.action_press(c[0])
+		for i: int in 50:
+			gv3.aim_hold_time = 0.5
+			await _frames(1)
+		var hip: float = rad_to_deg(gv3.pose().hip_yaw)
+		var chest: Vector3 = -gv3.get_pivot(&"Spine").global_basis.z
+		var err: float = rad_to_deg(Vector2(chest.x, chest.z).angle_to(Vector2(0.0, -1.0)))
+		ok = ok and absf(hip - float(c[1])) < 14.0 and absf(err) < 14.0 and absf(hip) <= rad_to_deg(MechaPose.HIP_LIMIT) + 0.1
+		out.append("%s cadera %.0f° torso %.0f°" % [c[0], hip, err])
+		_release_all()
+	_check("Mecha real: apuntando de lado la cadera sigue el avance y el torso la mira (con límite); hacia atrás no gira 180°",
+		ok, " · ".join(out))
+
+## El pie apoyado se queda quieto en el suelo aunque el cuerpo avance.
+func _test_e4_feet_planted() -> void:
+	await _reset_gv3(E4_SPOT)
+	Input.action_press("move_forward")
+	await _frames(40)
+	var slip: float = 0.0
+	var n: int = 0
+	var travel: float = 0.0
+	var steps: int = 0
+	var prev: Array[Vector3] = [_e4_world_foot(0), _e4_world_foot(1)]
+	var was: Array[bool] = [gv3.pose().planted[0], gv3.pose().planted[1]]
+	var max_y: float = -INF
+	var min_y: float = INF
+	var body: Vector3 = gv3.global_position
+	for i: int in 60:
+		await _frames(1)
+		travel += gv3.global_position.distance_to(body)
+		body = gv3.global_position
+		for f: int in 2:
+			var p: Vector3 = _e4_world_foot(f)
+			var pl: bool = gv3.pose().planted[f]
+			if pl and was[f]:
+				slip += Vector2(p.x - prev[f].x, p.z - prev[f].z).length()
+				n += 1
+			if pl and not was[f]:
+				steps += 1
+			max_y = maxf(max_y, p.y)
+			min_y = minf(min_y, p.y)
+			prev[f] = p
+			was[f] = pl
+	_release_all()
+	var ratio: float = (slip / maxf(n, 1)) / maxf(travel / 60.0, 0.001)
+	_check("Mecha real: el pie apoyado se clava (resbala menos del 30 % de lo que avanza el cuerpo) y el otro se levanta",
+		ratio < 0.3 and steps >= 2 and max_y - min_y > gv3.chassis.height * 0.03,
+		"resbalón %.0f %% · pasos %d · levanta %.2f m" % [ratio * 100.0, steps, max_y - min_y])
+
+## Cambios bruscos (andar → apuntar → frenar → saltar → caer): ninguna pieza da tirones.
+func _test_e4_pose_continuity() -> void:
+	await _reset_gv3(E4_SPOT)
+	var names: Array[StringName] = [&"Pelvis", &"Spine", &"Neck", &"Hip_L", &"Knee_L", &"Hip_R", &"Knee_R", &"Shoulder_L", &"Elbow_L", &"Shoulder_R", &"Elbow_R"]
+	var last: Dictionary = {}
+	for nm: StringName in names:
+		last[nm] = gv3.get_pivot(nm).quaternion
+	var worst: float = 0.0
+	var who: StringName = &""
+	var dip: float = 0.0
+	var rest: float = gv3.get_pivot(&"Pelvis").position.y
+	for i: int in 190:
+		match i:
+			0: Input.action_press("move_forward")
+			45: Input.action_press("move_right")
+			80:
+				Input.action_release("move_forward")
+				Input.action_release("move_right")
+			105: gv3.velocity.y = 14.0
+		if i > 30 and i < 70:
+			gv3.aim_hold_time = 0.3
+		await _frames(1)
+		for nm: StringName in names:
+			var q: Quaternion = gv3.get_pivot(nm).quaternion
+			var d: float = rad_to_deg(q.angle_to(last[nm]))
+			if d > worst:
+				worst = d
+				who = nm
+			last[nm] = q
+		if i > 110:
+			dip = maxf(dip, rest - gv3.get_pivot(&"Pelvis").position.y)
+	_release_all()
+	await _frames(60)
+	var settled: bool = absf(gv3.get_pivot(&"Pelvis").position.y - rest) < 0.06
+	_check("Mecha real: andar, apuntar, frenar, saltar y caer sin tirones de pose; al aterrizar se comprime y se recupera",
+		worst < 28.0 and dip > 0.1 and settled, "peor giro en 1 tick %.1f° (%s) · hundimiento %.2f · asienta %s" % [worst, who, dip, settled])
+
+## FORMA, HANGAR y BLANCO en el riel de arriba; el abanico de formas cabe en pantalla y no
+## tapa pausa ni pulgar derecho.
+func _test_e4_touch_rail() -> void:
+	await _reset_gv3()
+	var tc := _moba_on()
+	gv3.apply_chassis(_chassis("m9_valkyr"))
+	await _reset_gv3()
+	var bad: Array = []
+	for s: Vector2 in [Vector2(2340, 1080), Vector2(2400, 1080), Vector2(1920, 1440), Vector2(1920, 1080)] as Array[Vector2]:
+		tc.layout_for(s)
+		for b: Dictionary in tc._buttons:
+			var rail: bool = b.id in [&"transform", &"hangar", &"lock", &"pause"]
+			if rail and (b.pos as Vector2).y > s.y * 0.15:
+				bad.append([s, b.id, "no está arriba"])
+			if not rail and (b.pos as Vector2).x < s.x * 0.5 and b.id != &"descend":
+				bad.append([s, b.id, "fuera del pulgar derecho"])
+	tc._layout()
+	var view: Vector2 = get_viewport().get_visible_rect().size
+	var opts: Array[Dictionary] = tc.form_radial_positions()
+	for i: int in opts.size():
+		var p: Vector2 = opts[i].pos
+		var r: float = opts[i].r
+		if not Rect2(Vector2.ZERO, view).grow(-r).has_point(p):
+			bad.append(["radial fuera", p])
+		for j: int in range(i + 1, opts.size()):
+			if p.distance_to(opts[j].pos) < r + float(opts[j].r):
+				bad.append(["radial solapado", i, j])
+		if p.distance_to(_btn_pos(tc, &"fire")) < r + 130.0:
+			bad.append(["radial sobre disparo", i])
+	_moba_off()
+	gv3.apply_chassis(_chassis("gv3"))
+	_check("Táctil: FORMA, HANGAR y BLANCO en riel superior; armas solo en el arco del pulgar; el selector de formas no se solapa",
+		bad.is_empty() and opts.size() >= 2, "problemas %s · formas %d" % [bad, opts.size()])
+
+## El Clásico guardado antes de E4 pasa una vez al diseño limpio; elegirlo después se respeta.
+func _test_e4_layout_migration() -> void:
+	var path := "user://test_e4_controles.cfg"
+	var cf := ConfigFile.new()
+	cf.set_value("layout", "preset", int(TouchLayout.Preset.CLASSIC))
+	cf.set_value("camera", "sens_x", 1.7)
+	cf.save(path)
+	var a := TouchLayout.new()
+	var moved: bool = a.load_from(path) and a.preset == TouchLayout.Preset.MOBA and is_equal_approx(a.look_sens_x, 1.7)
+	a.apply_preset(TouchLayout.Preset.CLASSIC)
+	a.save(path)
+	var b := TouchLayout.new()
+	var kept: bool = b.load_from(path) and b.preset == TouchLayout.Preset.CLASSIC
+	_check("Táctil: un Clásico antiguo pasa una sola vez al diseño limpio (sensibilidad intacta) y volver a elegirlo se respeta",
+		moved and kept, "migra %s · respeta %s" % [moved, kept])
+
+## En el celular no aparece ninguna tecla de PC.
+func _test_e4_touch_hud_no_keys() -> void:
+	await _reset_gv3()
+	_moba_on()
+	var hud := main.get_node("HUD") as HUD
+	hud.set_touch_layout(true)
+	await _frames(4)
+	var keys: Array[String] = []
+	var rx := RegEx.create_from_string("(\\bCLIC\\b|\\bclic\\b|H hangar|CON X\\b|^V ·|^[A-Z]$)")
+	for l: Node in hud.find_children("*", "Label", true, false):
+		var lb := l as Label
+		if lb.is_visible_in_tree() and rx.search(lb.text) != null:
+			keys.append(lb.text)
+	hud.set_touch_layout(false)
+	var pc_ok: bool = hud._fire_key.visible and hud._cannon_bar.visible
+	_moba_off()
+	_check("Táctil: el HUD no muestra teclas de PC; al volver a teclado reaparecen", keys.is_empty() and pc_ok,
+		"teclas %s · PC %s" % [keys, pc_ok])

@@ -146,10 +146,6 @@ enum Mode { ROBOT, JET, GUARDIAN }
 @export var input_buffer_time: float = 0.14
 
 @export_group("Animación")
-@export var stride_length: float = 5.2
-@export var leg_swing_deg: float = 30.0
-@export var knee_bend_deg: float = 45.0
-@export var lean_deg: float = 9.0
 @export var footstep_trauma: float = 0.07
 @export var landing_trauma_per_speed: float = 0.012
 
@@ -200,8 +196,6 @@ var _thrust_requests: Dictionary[StringName, float] = {}
 
 # Animación
 var _pivots: Dictionary[StringName, Node3D] = {}
-var _stride_phase: float = 0.0
-var _last_step_sign: float = 1.0
 var _lean: Vector2 = Vector2.ZERO
 var _bank: float = 0.0
 var _thrust: float = 0.0
@@ -257,7 +251,8 @@ var _scarf_wings: Array[Node3D] = []
 var _arm_kick: float = 0.0
 var _stagger_pose: float = 0.0
 var _anim_time: float = 0.0
-var _spine_base_y: float = 0.0
+var _anim_accel: Vector3 = Vector3.ZERO
+var _pose: MechaPose = MechaPose.new(self)
 var _airframe_base_y: float = 0.0
 var _transform_blend: float = 0.0
 var _transform_to: Mode = Mode.ROBOT
@@ -654,7 +649,6 @@ func apply_chassis(data: ChassisData, rebuild_visual: bool = true) -> void:
 		shape.height = data.height
 		collision_shape.shape = shape
 		collision_shape.position = Vector3(0.0, data.height * 0.5, 0.0)
-	stride_length = 5.2 * data.height / 8.0
 	if rebuild_visual or visual.get_node_or_null("RobotForm") == null:
 		var new_visual: Node3D = ChassisBuilder.build_visual(data)
 		var old: Node3D = visual
@@ -743,7 +737,6 @@ func _bind_visual() -> void:
 		for mk: Node in jet_form.find_children("JetThrusterFX_*", "Node3D", true, false):
 			_trail_markers.append(mk as Node3D)
 	FX.ribbon_release(self)
-	_spine_base_y = _pivots[&"Spine"].position.y if _pivots.has(&"Spine") else 4.1
 	_airframe_base_y = _pivots[&"Airframe"].position.y if _pivots.has(&"Airframe") else 3.2
 	_fold = TransformFold.create(visual, chassis.height if chassis != null else 8.0, _airframe_base_y,
 		chassis.vehicle if chassis != null else ChassisData.Vehicle.JET) if chassis != null and chassis.can_transform else null
@@ -752,6 +745,7 @@ func _bind_visual() -> void:
 	_fold_target = _fold_p
 	_fold_g = 1.0 if _gerwalk(mode) else 0.0
 	_fold_target_g = _fold_g
+	_pose.bind()
 	_hull_materials.clear()
 	# Materiales nuevos: forzar el próximo envío de calor/sobrecarga/suelo/residuos.
 	_hull_heat_sent = -1.0
@@ -1114,6 +1108,7 @@ func _animate(delta: float) -> void:
 	else:
 		stop_loop(&"SFX_ThrusterLoop")
 	var accel: Vector3 = (velocity - _prev_velocity) / maxf(delta, 0.0001)
+	_anim_accel = _anim_accel.lerp(accel, 1.0 - exp(-12.0 * delta))
 	var local_accel: Vector3 = global_basis.inverse() * accel
 	var target_lean := Vector2(clampf(-local_accel.z / 60.0, -1.0, 1.0), clampf(-local_accel.x / 60.0, -1.0, 1.0))
 	_lean = _lean.lerp(target_lean, 1.0 - exp(-8.0 * delta / sqrt(mass)))
@@ -1194,74 +1189,55 @@ func _animate_transform() -> void:
 	visual.rotation.z = TAU * ease(t, -2.2) * (1.0 if _transform_to != Mode.ROBOT else -1.0)
 
 func _animate_robot(delta: float) -> void:
-	var hs: float = horizontal_speed()
-	# Guardián: piernas recogidas hacia atrás como tren de aterrizaje, sin pasos.
+	# Guardián sin modelo propio: piernas recogidas como tren de aterrizaje.
 	var guardian: bool = mode == Mode.GUARDIAN or (_transforming and _transform_to == Mode.GUARDIAN)
-	var grounded: bool = is_on_floor() and not guardian
-	var move_ratio: float = clampf(hs / walk_speed, 0.0, 1.3) if grounded else 0.0
-	_stride_phase += (hs / (stride_length * 2.0)) * TAU * delta if grounded else 0.0
-	var swing: float = sin(_stride_phase) * deg_to_rad(leg_swing_deg) * move_ratio
-	var bend_l: float = maxf(0.0, cos(_stride_phase)) * deg_to_rad(knee_bend_deg) * move_ratio
-	var bend_r: float = maxf(0.0, -cos(_stride_phase)) * deg_to_rad(knee_bend_deg) * move_ratio
-	var air_tuck: float = 0.0 if grounded else deg_to_rad(18.0)
-	# En vuelo rápido las piernas se arrastran hacia atrás (estabilizadores), sin rigidez.
-	if not grounded and not guardian:
-		air_tuck += clampf(-_air_pose.x / maxf(deg_to_rad(air_pose_pitch_deg), 0.01), -0.5, 1.0) * deg_to_rad(16.0)
-	if guardian:
-		air_tuck = deg_to_rad(62.0)
-	var step_sign: float = signf(sin(_stride_phase))
-	if grounded and move_ratio > 0.25 and step_sign != _last_step_sign and step_sign != 0.0:
-		_on_footstep(step_sign < 0.0)
-	_last_step_sign = step_sign if step_sign != 0.0 else _last_step_sign
-
-	var k: float = 1.0 - exp(-18.0 * delta)
-	_rot_x(&"Hip_L", swing + air_tuck, k)
-	_rot_x(&"Hip_R", -swing + air_tuck * 0.6, k)
-	_rot_x(&"Knee_L", -bend_l - air_tuck * 1.6, k)
-	_rot_x(&"Knee_R", -bend_r - air_tuck * 1.2, k)
-
-	var aiming: bool = aim_hold_time > 0.0
-	var aim_pitch: float = camera_rig.pitch if aiming else 0.0
-	var right_arm: float = (PI * 0.5 + aim_pitch - _arm_kick * 0.35) if aiming else (-swing * 0.6)
-	var left_arm: float = (PI * 0.42 + aim_pitch - _arm_kick * 0.5) if aiming else (swing * 0.6)
-	# Alabeo aéreo: el brazo exterior se abre para equilibrar.
-	var left_z: float = clampf(_air_pose.y * 1.4, -0.6, 0.6) if not grounded else 0.0
-	var spine_twist: float = sin(_stride_phase) * 0.08 * move_ratio
+	if _fold_running or _gerwalk(mode):
+		_pose.neutral()   # el plegado manda en las piernas; el corte de espada sigue libre
+	var tuck: float = deg_to_rad(62.0 if guardian else 18.0)
+	var melee: Dictionary = {"active": _melee_active, "arm": 0.0, "arm_z": 0.0, "twist": 0.0}
 	if _melee_active:
 		# Barrido de espada con el brazo izquierdo: levantar → cortar a través.
 		var t: float = _melee_t
 		var wind: float = ease(clampf(t / 0.3, 0.0, 1.0), 0.5)
 		var cut: float = ease(clampf((t - 0.3) / 0.35, 0.0, 1.0), -2.0)
 		if _melee_sweep == 0:
-			left_arm = lerpf(PI * 0.95, PI * 0.25, cut) if t > 0.3 else lerpf(0.0, PI * 0.95, wind)
-			spine_twist = 0.0
+			melee.arm = lerpf(PI * 0.95, PI * 0.25, cut) if t > 0.3 else lerpf(0.0, PI * 0.95, wind)
 		else:
 			var s: float = float(_melee_sweep)
-			left_arm = PI * 0.5
-			left_z = lerpf(-1.1 * s, 1.0 * s, cut) if t > 0.3 else lerpf(0.0, -1.1 * s, wind)
-			spine_twist = lerpf(0.45 * s, -0.5 * s, cut) if t > 0.3 else lerpf(0.0, 0.45 * s, wind)
-		k = 1.0 - exp(-40.0 * delta)
-	_rot_x(&"Shoulder_R", right_arm, k)
-	_rot_x(&"Shoulder_L", left_arm, k)
-	var sl := _pivots.get(&"Shoulder_L") as Node3D
-	if sl != null:
-		sl.rotation.z = lerpf(sl.rotation.z, left_z, k)
-	var sr := _pivots.get(&"Shoulder_R") as Node3D
-	if sr != null:
-		sr.rotation.z = lerpf(sr.rotation.z, clampf(_air_pose.y * 1.4, -0.6, 0.6) if not grounded and not aiming else 0.0, k)
-	_rot_x(&"Elbow_R", -0.15 if aiming else -0.25 - move_ratio * 0.3, k)
-	_rot_x(&"Elbow_L", -0.1 if (aiming or _melee_active) else -0.25 - move_ratio * 0.3, k)
+			melee.arm = PI * 0.5
+			melee.arm_z = lerpf(-1.1 * s, 1.0 * s, cut) if t > 0.3 else lerpf(0.0, -1.1 * s, wind)
+			melee.twist = lerpf(0.45 * s, -0.5 * s, cut) if t > 0.3 else lerpf(0.0, 0.45 * s, wind)
+	_pose.update(delta, tuck, melee)
 
-	var spine := _pivots.get(&"Spine") as Node3D
-	if spine != null:
-		var bob: float = absf(sin(_stride_phase)) * 0.12 * move_ratio + sin(_anim_time * 1.7) * 0.03
-		spine.position.y = lerpf(spine.position.y, _spine_base_y - bob, k)
-		var lean_x: float = _lean.x * deg_to_rad(lean_deg) + _stagger_pose * deg_to_rad(-22.0)
-		var lean_z: float = _lean.y * deg_to_rad(lean_deg)
-		spine.rotation = spine.rotation.lerp(Vector3(lean_x, spine_twist, lean_z), k)
-	var neck := _pivots.get(&"Neck") as Node3D
-	if neck != null:
-		neck.rotation.x = lerpf(neck.rotation.x, camera_rig.pitch * 0.5 if aiming else 0.0, k)
+# --- Lecturas para MechaPose ---
+func anim_accel() -> Vector3:
+	return _anim_accel
+
+func arm_kick() -> float:
+	return _arm_kick
+
+func stagger_pose() -> float:
+	return _stagger_pose
+
+func air_roll() -> float:
+	return _air_pose.y
+
+func pose_footstep(left: bool) -> void:
+	_on_footstep(left)
+
+func pose() -> MechaPose:
+	return _pose
+
+## Punto al que apuntan brazos y artillería. Nunca demasiado cerca: con el cursor pegado al
+## mecha los brazos se cruzarían.
+func aim_target() -> Vector3:
+	var chest: Vector3 = global_position + Vector3.UP * (chassis.height if chassis != null else 8.0) * 0.7
+	var ws := get_node_or_null("WeaponSystem") as WeaponSystem
+	if ws != null and not net_puppet:
+		var to: Vector3 = ws.aim_point - chest
+		if to.length() > 14.0:
+			return ws.aim_point
+	return chest + Basis.from_euler(Vector3(camera_rig.pitch, camera_rig.yaw, 0.0)) * Vector3.FORWARD * 120.0
 
 func _animate_jet(delta: float) -> void:
 	var frame := _pivots.get(&"Airframe") as Node3D
@@ -1452,11 +1428,6 @@ func _air_fx(delta: float) -> void:
 			FX.dust(Vector3(global_position.x, 0.0, global_position.z), clampf(0.3 + 0.6 * sp * h01, 0.25, 1.0))
 			low_flight_dust_count += 1
 			_air_fx_t = 0.14
-
-func _rot_x(pivot: StringName, angle: float, k: float) -> void:
-	var node := _pivots.get(pivot) as Node3D
-	if node != null:
-		node.rotation.x = lerpf(node.rotation.x, angle, k)
 
 func _update_flames() -> void:
 	var flicker: float = 0.85 + randf() * 0.3

@@ -782,7 +782,9 @@ func _build_m9(rig: Node3D) -> void:
 	_box(pod, "TubeFace", Vector3(1.0, 0.8, 0.1), Vector3(0.0, 0.0, -0.78), "dark")
 	_marker(pod, "SalvoOrigin", Vector3(0.0, 0.3, -0.2))
 	# Hombro derecho: artillería articulada con amortiguadores (la patada mueve este soporte)
-	var art := _pivot(k.spine, "ArtilleryMount", Vector3(1.45, 2.65, 0.25))
+	# El yugo apunta (MechaPose); el soporte que cuelga de él hace el retroceso (WeaponSystem).
+	var yoke := _pivot(k.spine, "ArtilleryYoke", Vector3(1.45, 2.65, 0.25))
+	var art := _pivot(yoke, "ArtilleryMount", Vector3.ZERO)
 	_box(art, "ArtilleryCradle", Vector3(0.9, 0.7, 1.4), Vector3.ZERO, "dark")
 	_cyl(art, "Cannon", 0.28, 4.6, Vector3(0.0, 0.1, -2.6), "dark", Vector3(90.0, 0.0, 0.0))
 	_cyl(art, "MuzzleBrake", 0.38, 0.5, Vector3(0.0, 0.1, -4.9), "joint", Vector3(90.0, 0.0, 0.0))
