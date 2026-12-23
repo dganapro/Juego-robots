@@ -242,7 +242,7 @@ func _update_charge(delta: float) -> void:
 	var level: int = 2 if _charge_t >= d.charge_time_l2 else (1 if _charge_t >= d.charge_time_l1 else 0)
 	if level != _charge_level:
 		_charge_level = level
-		mecha.play_sfx(&"SFX_Special", 0.02, -6.0, 0.8 + level * 0.25)
+		mecha.play_sfx(&"SFX_Charge", 0.02, -2.0, 0.8 + level * 0.25)
 		FX.charge_flash(mecha.global_position + Vector3.UP * 4.0, d.blade_color, level)
 		mecha.camera_rig.add_trauma(0.08 * level)
 	_melee.charge_changed.emit(clampf(_charge_t / d.charge_time_l2, 0.0, 1.0), _charge_level)

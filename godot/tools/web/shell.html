@@ -115,6 +115,31 @@ body.touch .keys,body.touch .desk-only{display:none}
 <div id="fsmsg">Este visor no permite pantalla completa en el teléfono. Para jugar a pantalla completa usa la versión instalable del juego (GitHub Pages → «Añadir a pantalla de inicio»).</div>
 <div id="rotate"><div><div class="ph"></div><p>Gira el teléfono para jugar</p></div></div>
 <script>
+// E6 · Limitador de audio: en web el navegador mezcla los sonidos y Godot no aplica sus efectos
+// de bus, así que la horda saturaba. Todo lo que va a la salida pasa antes por un compresor.
+(() => {
+	try {
+		const connect = AudioNode.prototype.connect, chains = new WeakMap();
+		AudioNode.prototype.connect = function (dest, ...rest) {
+			if (!(dest instanceof AudioDestinationNode)) return connect.call(this, dest, ...rest);
+			let c = chains.get(dest);
+			if (!c) {
+				const x = dest.context, out = x.createGain();
+				c = x.createDynamicsCompressor();
+				c.threshold.value = -12; c.knee.value = 8; c.ratio.value = 12;
+				c.attack.value = 0.002; c.release.value = 0.16;
+				out.gain.value = 0.9;
+				connect.call(c, out);
+				connect.call(out, dest);
+				chains.set(dest, c);
+				window.__gavAudioOut = out;
+			}
+			return connect.call(this, c, ...rest);
+		};
+	} catch (e) { /* sin Web Audio: el juego sigue igual */ }
+})();
+</script>
+<script>
 // Rendimiento en PC. Con escala 3D < 1 Godot (Compatibility) copia la PROFUNDIDAD del
 // búfer 3D al del lienzo con otro tamaño. En Windows, WebGL va sobre D3D11, que no sabe
 // escalar profundidad en la GPU: la baja a la CPU en cada cuadro (medido en una Radeon

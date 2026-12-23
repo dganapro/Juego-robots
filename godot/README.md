@@ -148,7 +148,7 @@ Para cambios de **estructura** (piezas, arena, nodos), edita `SceneBuilder.gd` y
 Cuando el ajuste sea definitivo, cambia el valor por defecto en el script correspondiente.
 
 ## Audio
-Los sonidos de `audio/sfx/` son **provisionales y sintetizados** (`tools/generate_placeholder_sfx.py`).
+Los sonidos de `audio/sfx/` se mezclan con `tools/audio/mix_sfx.py` a partir de grabaciones CC0 (fuentes en `audio/CREDITOS.md`); `Nombre_2.wav`, `_3`… son variantes que `MechaAudio` alterna.
 Para usar los tuyos, reemplaza el archivo manteniendo el nombre (`.wav` u `.ogg`) y regenera las escenas:
 `SFX_Footstep`, `SFX_Landing`, `SFX_ThrusterLoop` (bucle), `SFX_QuickBoost`, `SFX_Transform`,
 `SFX_ImpactMetal`, `SFX_FirePrimary`, `SFX_FireHeavy`, `SFX_EnemyShot`, `SFX_Explosion`.
@@ -183,7 +183,7 @@ res://
 ├─ art/                    shader de casco de mecha, materiales de prototipo y enemigos
 ├─ audio/sfx/              sonidos (reemplazables)
 ├─ tests/                  TestRunner (pruebas automáticas)
-└─ tools/                  SceneBuilder, BuildScenes, build_scenes_cli, generate_placeholder_sfx.py
+└─ tools/                  SceneBuilder, BuildScenes, build_scenes_cli, audio/mix_sfx.py, film_transform (video con sonido)
 ```
 
 ## Capas de colisión (`scripts/core/CollisionLayers.gd`)

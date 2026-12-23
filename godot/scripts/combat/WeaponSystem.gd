@@ -528,7 +528,7 @@ func use_salvo() -> String:
 		_salvo_target = target if is_instance_valid(target) else _make_zone_marker()
 		add_heat(salvo_heat)
 		kick_recoil(&"Backpack", "salvo")
-		_mecha.play_sfx(&"SFX_FireHeavy", 0.06, -3.0, 1.25)
+		_mecha.play_sfx(&"SFX_Missile", 0.06)
 	_mecha.camera_rig.add_trauma(0.15)
 	salvo_fired.emit(_salvo_n())
 	return "salvo"

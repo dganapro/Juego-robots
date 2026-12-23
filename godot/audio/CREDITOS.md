@@ -1,0 +1,94 @@
+# Origen de los sonidos
+
+Mezclados por `tools/audio/mix_sfx.py` a partir de grabaciones **CC0 1.0** (dominio público, no exigen crédito) de la colección https://github.com/lavenderdotpet/CC0-Public-Domain-Sounds (Kenney, rubberduck, Ben Burnes, Team Forbidden/Warfork). Servos, pistones, rotor y capas graves son síntesis propia.
+
+- 100-CC0-wood-metal-SFX/metal_close_01.ogg
+- 100-CC0-wood-metal-SFX/metal_hit_01.ogg
+- 100-CC0-wood-metal-SFX/metal_hit_03.ogg
+- 100-CC0-wood-metal-SFX/metal_sheet_01.ogg
+- 100-CC0-wood-metal-SFX/metal_sheet_03.ogg
+- 100-CC0-wood-metal-SFX/metal_sheet_05.ogg
+- 100-CC0-wood-metal-SFX/metal_slam_01.ogg
+- 25-CC0-bang-sfx/bang_06.ogg
+- 25-CC0-bang-sfx/bang_10.ogg
+- 25-CC0-bang-sfx/cannon_01.ogg
+- 25-CC0-bang-sfx/cannon_02.ogg
+- 25-CC0-bang-sfx/cannon_04.ogg
+- 25-CC0-bang-sfx/fw_04.ogg
+- 25-CC0-bang-sfx/shot_01.ogg
+- 25-CC0-bang-sfx/shot_02.ogg
+- 25-CC0-bang-sfx/shot_03.ogg
+- 30-cc0-sfx-loops/machine_08.ogg
+- 50-cc0-sci-fi-sfx/explosion_01.ogg
+- 75-cc0-breaking-falling-hit-sfx/bfh1_metal_falling_01.ogg
+- 75-cc0-breaking-falling-hit-sfx/bfh1_metal_falling_02.ogg
+- 75-cc0-breaking-falling-hit-sfx/bfh1_metal_hit_02.ogg
+- 75-cc0-breaking-falling-hit-sfx/bfh1_metal_hit_03.ogg
+- 75-cc0-breaking-falling-hit-sfx/bfh1_metal_hit_04.ogg
+- 75-cc0-breaking-falling-hit-sfx/bfh1_rock_falling_01.ogg
+- 75-cc0-breaking-falling-hit-sfx/bfh1_rock_falling_03.ogg
+- 80-CC0-creature-SFX/monster_04.ogg
+- 80-CC0-creature-SFX/monster_06.ogg
+- 80-CC0-creature-sfx-2/die_02.ogg
+- 80-CC0-creature-sfx-2/die_03.ogg
+- 80-CC0-creature-sfx-2/grunt_07.ogg
+- 80-CC0-creature-sfx-2/grunt_09.ogg
+- 80-CC0-creature-sfx-2/monster_09.ogg
+- Micro Pack - Kitchen Knives/Big Knife - Unsheath 1.wav
+- Micro Pack - Kitchen Knives/Big Knife - Unsheath 2.wav
+- bb - Fans and Drones (Jul 2021)/Air Vent.wav
+- bb - Fans and Drones (Jul 2021)/Furnace Fan.wav
+- bb - Smol Mechanisms (May 2021)/Cable Coiler 2.wav
+- bb - Smol Mechanisms (May 2021)/Cable Coiler 3.wav
+- bb - Smol Mechanisms (May 2021)/Ratchet Harsh 1.wav
+- bb - Smol Mechanisms (May 2021)/Spring Loaded Blade 1.wav
+- bb - Smol Mechanisms (May 2021)/Spring Loaded Blade 2.wav
+- bb - Smol Mechanisms (May 2021)/Spring Loaded Blade 3.wav
+- bb - Smol Mechanisms (May 2021)/Spring Loaded Blade 5.wav
+- bb - Toolbox Rummaging (Sept 2021)/Drawer Move.wav
+- kenney_impactsounds/Audio/footstep_concrete_000.ogg
+- kenney_impactsounds/Audio/footstep_concrete_001.ogg
+- kenney_impactsounds/Audio/footstep_concrete_002.ogg
+- kenney_impactsounds/Audio/footstep_concrete_003.ogg
+- kenney_impactsounds/Audio/impactMetal_heavy_001.ogg
+- kenney_impactsounds/Audio/impactMetal_heavy_003.ogg
+- kenney_impactsounds/Audio/impactMetal_medium_000.ogg
+- kenney_impactsounds/Audio/impactMetal_medium_003.ogg
+- kenney_impactsounds/Audio/impactPlate_heavy_000.ogg
+- kenney_impactsounds/Audio/impactPlate_heavy_001.ogg
+- kenney_impactsounds/Audio/impactPlate_heavy_002.ogg
+- kenney_impactsounds/Audio/impactPlate_heavy_003.ogg
+- kenney_impactsounds/Audio/impactPlate_heavy_004.ogg
+- kenney_impactsounds/Audio/impactPlate_medium_000.ogg
+- kenney_impactsounds/Audio/impactPlate_medium_001.ogg
+- kenney_impactsounds/Audio/impactPunch_heavy_000.ogg
+- kenney_impactsounds/Audio/impactPunch_heavy_001.ogg
+- kenney_impactsounds/Audio/impactPunch_heavy_002.ogg
+- kenney_impactsounds/Audio/impactPunch_heavy_003.ogg
+- kenney_impactsounds/Audio/impactPunch_medium_000.ogg
+- kenney_impactsounds/Audio/impactPunch_medium_001.ogg
+- kenney_impactsounds/Audio/impactPunch_medium_002.ogg
+- kenney_impactsounds/Audio/impactSoft_heavy_000.ogg
+- kenney_impactsounds/Audio/impactSoft_heavy_001.ogg
+- kenney_impactsounds/Audio/impactSoft_heavy_002.ogg
+- sci-fi-sounds/Audio/engineCircular_001.ogg
+- sci-fi-sounds/Audio/forceField_002.ogg
+- sci-fi-sounds/Audio/thrusterFire_002.ogg
+- sci-fi-sounds/Audio/thrusterFire_004.ogg
+- warfork-cc0/sounds/items/ammo_pickup.ogg
+- warfork-cc0/sounds/items/armor_shard.ogg
+- warfork-cc0/sounds/weapons/blade_hitflsh1.ogg
+- warfork-cc0/sounds/weapons/blade_hitflsh2.ogg
+- warfork-cc0/sounds/weapons/blade_hitflsh3.ogg
+- warfork-cc0/sounds/weapons/blade_strike1.ogg
+- warfork-cc0/sounds/weapons/blade_strike2.ogg
+- warfork-cc0/sounds/weapons/blade_strike3.ogg
+- warfork-cc0/sounds/weapons/electrobolt_strong.ogg
+- warfork-cc0/sounds/weapons/gren_strong_explosion1.ogg
+- warfork-cc0/sounds/weapons/grenlaunch_strong.ogg
+- warfork-cc0/sounds/weapons/instagun_strong.ogg
+- warfork-cc0/sounds/weapons/machinegun_fire.ogg
+- warfork-cc0/sounds/weapons/ric1.ogg
+- warfork-cc0/sounds/weapons/riotgun_fire_strong.ogg
+- warfork-cc0/sounds/weapons/rocket_fire_strong.ogg
+- warfork-cc0/sounds/weapons/rocket_strong_explosion.ogg

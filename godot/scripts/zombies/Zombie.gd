@@ -946,14 +946,25 @@ func _load_streams() -> void:
 	if not _streams.is_empty():
 		return
 	for k: String in ["groan", "hit", "death"]:
-		var path: String = "res://audio/sfx/SFX_Zombie%s.wav" % k.capitalize()
-		if ResourceLoader.exists(path):
-			_streams[k] = load(path)
+		var list: Array[AudioStream] = []
+		for i: int in MechaAudio.MAX_VARIANTS:
+			var path: String = "res://audio/sfx/SFX_Zombie%s%s.wav" % [k.capitalize(), "" if i == 0 else "_%d" % (i + 1)]
+			if not ResourceLoader.exists(path):
+				break
+			list.append(load(path))
+		if not list.is_empty():
+			_streams[k] = list
+
+## Separación mínima (ms) entre voces iguales de toda la horda.
+const VOICE_GAP: Dictionary = {&"groan": 140, &"hit": 60, &"death": 50}
 
 func _play(kind: StringName, pitch: float) -> void:
-	var s: AudioStream = _streams.get(String(kind))
-	if s == null or _voice == null:
+	var list: Array = _streams.get(String(kind), [])
+	if list.is_empty() or _voice == null:
+		return
+	var s: AudioStream = list[MechaAudio.rng.randi() % list.size()]
+	if not MechaAudio.take_voice(StringName("z_" + String(kind)), VOICE_GAP.get(kind, 60), s.get_length()):
 		return
 	_voice.stream = s
-	_voice.pitch_scale = pitch * randf_range(0.9, 1.1) / sqrt(_mass)
+	_voice.pitch_scale = pitch * MechaAudio.rng.randf_range(0.9, 1.1) / sqrt(_mass)
 	_voice.play()
