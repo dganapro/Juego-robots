@@ -6,7 +6,7 @@
 [resource]
 script = ExtResource("2_5rf07")
 id = &"kage_pyro"
-display_name = "Kage-Pyro Shinobi-07"
+display_name = "Firelord"
 role = "Samurái ígneo · fuego y velocidad"
 description = "Armadura carmesí y dorada que arde. Ligero y muy ágil. Sus alas de hojas se cierran y lo convierten en JET SOMBRA supersónico (Q) con picada de shurikens. Katana siempre encendida, con FUSIÓN ÍGNEA (C: más daño y ruptura, sube la Temperatura). Especial: Infierno ninja, rastro de fuego."
 style = 5

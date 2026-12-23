@@ -845,7 +845,7 @@ func _build_ignis(rig: Node3D) -> void:
 	_weapons(k, 0.75)
 
 # =====================================================================
-# KAGE-PYRO «Shinobi-07»: ninja mecánico (diseño original). Silueta estrecha y
+# FIRELORD (id kage_pyro): ninja mecánico (diseño original). Silueta estrecha y
 # alta, hombreras en punta, casco con cuernos laterales y careta, bufanda en dos
 # tiras hacia atrás, katana envainada a la espalda, shuriken en el antebrazo
 # izquierdo y rejillas térmicas ámbar en pecho, hombros y pantorrillas.

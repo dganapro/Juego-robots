@@ -115,7 +115,9 @@ Las llamas cuelgan de los marcadores `ThrusterFX_*`: al moverse el marcador, la 
 - `MechaPose._update_pauldrons`: `Plate_pauldron` cuelga del torso y solo acompaña 22 % al brazo (M-9 no: su insignia es otra pieza).
 - Capturas en partida: `tools/snap_mechas.tscn -- <prefijo>`.
 
-## 8. Kage-Pyro en Blender (samurái ígneo)
+## 8. Firelord en Blender (samurái ígneo)
+
+Nombre visible: **Firelord** (antes Kage-Pyro Shinobi-07). El id interno sigue siendo `kage_pyro` (carpetas, partidas guardadas, red y pruebas).
 
 - Fuente: `tools/blender/kage_build.py` (usa las herramientas de `gv3_build.py`). Regenerar: `python3 tools/blender/kage_build.py art/models/kage_pyro`, luego `godot --headless --import`. Robot ~16 k triángulos, caza ~4 k; 37 mallas, 9 placas `Plate_*`.
 - Sustituye al Kage-Pyro «cuervo» de la primera versión de `mechs_build.py`.

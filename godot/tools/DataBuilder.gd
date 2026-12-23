@@ -453,7 +453,7 @@ static func _build_chassis() -> void:
 
 	var kg := ChassisData.new()
 	kg.id = &"kage_pyro"
-	kg.display_name = "Kage-Pyro Shinobi-07"
+	kg.display_name = "Firelord"
 	kg.role = "Samurái ígneo · fuego y velocidad"
 	kg.description = "Armadura carmesí y dorada que arde. Ligero y muy ágil. Sus alas de hojas se cierran y lo convierten en JET SOMBRA supersónico (Q) con picada de shurikens. Katana siempre encendida, con FUSIÓN ÍGNEA (C: más daño y ruptura, sube la Temperatura). Especial: Infierno ninja, rastro de fuego."
 	kg.style = ChassisData.Style.KAGE
