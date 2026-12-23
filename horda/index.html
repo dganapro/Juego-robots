@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-capable" content="yes">
-<title>GV-3 Corte Vertical</title>
+<title>Escuadrón Gaviota · Horda</title>
 <link rel="manifest" href="index.manifest.json">
 <link rel="apple-touch-icon" href="index.apple-touch-icon.png">
 <link rel="icon" href="index.icon.png">
@@ -42,6 +42,10 @@ button:disabled{background:#34505a;color:#8fb3c0;cursor:wait}
 button:focus-visible{outline:3px solid var(--sig);outline-offset:3px}
 .note{margin:16px 0 0;font-size:13px;color:var(--dim)}
 #err{display:none;margin-top:14px;padding:12px;border:1px solid #9b3943;background:#3a1c22;border-radius:6px;font-size:14px;white-space:pre-wrap}
+#crash{position:fixed;inset:0;z-index:20;display:none;place-items:center;padding:16px;background:rgba(7,18,25,.94)}
+button.alt{background:transparent;color:var(--hud);border:1px solid var(--line)}
+#prev{display:none;margin:14px 0 0;padding:10px 12px;border:1px solid var(--sig);border-radius:6px;font-size:14px}
+#prev button{font-size:14px;padding:6px 14px;min-height:44px;margin-top:8px;display:block}
 #hint{position:fixed;left:50%;bottom:16px;transform:translateX(-50%);font:500 13px Inter,sans-serif;color:var(--dim);background:rgba(6,18,26,.7);padding:6px 12px;border-radius:6px;z-index:4;display:none}
 @media(max-width:600px){.keys{grid-template-columns:minmax(0,1fr)}}
 .touch-only{display:none}
@@ -70,11 +74,11 @@ body.touch .keys,body.touch .desk-only{display:none}
 <div id="boot">
   <div class="card">
     <h1>Escuadrón Gaviota · Horda</h1>
-    <p class="sub">4 mechas contra hordas de zombis · Godot 4.7 para web · <b>build 2026-12-12 16:57</b></p>
+    <p class="sub">4 mechas contra hordas de zombis · Godot 4.7 para web · <b>build 2026-12-23 10:38</b></p>
     <ul class="keys">
       <li><kbd>WASD</kbd>Mover</li>
       <li><kbd>Mouse</kbd>Mirar (flechas si no se captura)</li>
-      <li><kbd>Shift</kbd>Quick Boost</li>
+      <li><kbd>Shift</kbd>mantener: correr · ×2: dash</li>
       <li><kbd>Espacio</kbd>Saltar · propulsar · subir</li>
       <li><kbd>Q</kbd>Transformar robot ↔ caza</li>
       <li><kbd>Ctrl</kbd>Bajar en modo caza</li>
@@ -87,9 +91,9 @@ body.touch .keys,body.touch .desk-only{display:none}
       <li><kbd>Esc</kbd>Liberar el mouse</li>
     </ul>
     <ul class="tkeys touch-only">
-      <li><b>Pulgar izquierdo:</b> joystick para moverte (aparece donde toques).</li>
-      <li><b>Derecha:</b> arrastra para mirar · DISPARO también apunta al arrastrar.</li>
-      <li><b>Botones:</b> ESPADA, BOOST, SALTO, CAÑÓN, ESPECIAL, FIJAR. Toca una carta para elegir mecha o mejora.</li>
+      <li><b>Pulgar izquierdo:</b> joystick (aparece donde toques) y TRANSFORMAR (mantener = elegir forma).</li>
+      <li><b>ATAQUE:</b> mantener = ráfaga · cerca: toque = espada, mantener = golpe pesado.</li>
+      <li><b>BOOST:</b> mantener = correr · dos toques = dash. Arrastra CAÑÓN o SALVA para apuntar; a la X para cancelar.</li>
     </ul>
     <div class="bar"><i id="fill"></i></div>
     <div class="row">
@@ -98,13 +102,125 @@ body.touch .keys,body.touch .desk-only{display:none}
     </div>
     <p class="note desk-only">En computador: teclado y mouse. Si el mouse no gira la cámara, haz clic sobre el juego o usa las flechas.</p>
     <p class="note touch-only">Gira el teléfono en horizontal. Al tocar Jugar se abre en pantalla completa.</p>
+    <div id="prev"><span></span><button class="alt" type="button">Copiar informe</button></div>
     <div id="err"></div>
+  </div>
+</div>
+<div id="crash" role="alertdialog" aria-labelledby="crashTitle">
+  <div class="card">
+    <h1 id="crashTitle">Se perdió la conexión con la GPU</h1>
+    <p class="sub">El navegador detuvo el juego. Tu partida está guardada desde la última oleada superada: recarga y pulsa <b>CONTINUAR</b> en el hangar. Arrancará con gráficos más livianos.</p>
+    <div class="row"><button id="crashReload">Recargar</button><button id="crashCopy" class="alt">Copiar informe</button></div>
   </div>
 </div>
 <div id="hint">Clic en el juego para capturar el mouse · Esc para liberarlo</div>
 <button id="fs" aria-label="Pantalla completa">⛶ Pantalla completa</button>
 <div id="fsmsg">Este visor no permite pantalla completa en el teléfono. Para jugar a pantalla completa usa la versión instalable del juego (GitHub Pages → «Añadir a pantalla de inicio»).</div>
 <div id="rotate"><div><div class="ph"></div><p>Gira el teléfono para jugar</p></div></div>
+<script>
+// Rendimiento en PC. Con escala 3D < 1 Godot (Compatibility) copia la PROFUNDIDAD del
+// búfer 3D al del lienzo con otro tamaño. En Windows, WebGL va sobre D3D11, que no sabe
+// escalar profundidad en la GPU: la baja a la CPU en cada cuadro (medido en una Radeon
+// 740M: 59 ms por cuadro con la copia, 19 ms sin ella). Después solo se dibuja el HUD 2D,
+// que no usa profundidad, así que esa copia se omite. El color y las copias 1:1 no cambian.
+{
+  const proto = window.WebGL2RenderingContext && WebGL2RenderingContext.prototype;
+  if (proto) {
+    const blit = proto.blitFramebuffer;
+    const DEPTH_STENCIL = 0x100 | 0x400;
+    proto.blitFramebuffer = function (sx0, sy0, sx1, sy1, dx0, dy0, dx1, dy1, mask, filter) {
+      if ((mask & DEPTH_STENCIL) && (Math.abs(sx1 - sx0) !== Math.abs(dx1 - dx0) || Math.abs(sy1 - sy0) !== Math.abs(dy1 - dy0))) {
+        mask &= ~DEPTH_STENCIL;
+        if (!mask) return undefined;
+      }
+      return blit.call(this, sx0, sy0, sx1, sy1, dx0, dy0, dx1, dy1, mask, filter);
+    };
+  }
+}
+</script>
+<script>
+// Estabilidad: registra errores en este navegador (no se envían a ningún sitio), detecta si la
+// partida anterior se cerró de golpe y muestra cómo seguir si se pierde la GPU. El juego guarda
+// al superar cada oleada, así que recargar retoma la partida (hangar → CONTINUAR).
+window.GavGuard = (() => {
+  const KEY = 'gaviota.guard';
+  const MAX_LINES = 40;
+  const STABLE_MS = 5 * 60 * 1000;
+  let st = { crashes: 0, alive: 0, lines: [], last: '' };
+  try { st = Object.assign(st, JSON.parse(localStorage.getItem(KEY) || '{}')); } catch (e) { /* sin almacenamiento */ }
+  const save = () => { try { localStorage.setItem(KEY, JSON.stringify(st)); } catch (e) { /* lleno o bloqueado */ } };
+  const log = (text) => {
+    const line = new Date().toISOString().slice(0, 19) + ' ' + String(text).slice(0, 300);
+    if (st.lines.length && st.lines[st.lines.length - 1].slice(20) === line.slice(20)) return;
+    st.lines.push(line);
+    st.lines = st.lines.slice(-MAX_LINES);
+  };
+  // "alive" queda puesto si la pestaña muere sin avisar (falta de memoria, GPU…).
+  const died = st.alive > 0;
+  if (died) {
+    st.crashes += 1;
+    st.last = new Date(st.alive).toLocaleString();
+    log('CIERRE INESPERADO de la partida anterior');
+    st.alive = 0;
+    save();
+  }
+  window.__gavCrashes = st.crashes;
+  let playing = false;
+  let shown = false;
+  let t0 = 0;
+  const beat = () => {
+    if (!playing || document.hidden) return;
+    st.alive = Date.now();
+    if (st.crashes && Date.now() - t0 > STABLE_MS) st.crashes = 0;   // partida estable: calidad normal la próxima vez
+    save();
+  };
+  const rest = () => { st.alive = 0; save(); };
+  addEventListener('pagehide', rest);
+  // En segundo plano el sistema puede cerrar la pestaña: eso no es un fallo del juego.
+  document.addEventListener('visibilitychange', () => (document.hidden ? rest() : beat()));
+  const report = () => {
+    let gpu = '';
+    try {
+      const gl = document.createElement('canvas').getContext('webgl2');
+      const ext = gl.getExtension('WEBGL_debug_renderer_info');
+      gpu = gl.getParameter(ext ? ext.UNMASKED_RENDERER_WEBGL : gl.RENDERER);
+    } catch (e) { gpu = 'sin WebGL'; }
+    return ['Escuadrón Gaviota · build 2026-12-23 10:38', navigator.userAgent, 'GPU: ' + gpu,
+      `Pantalla: ${innerWidth}×${innerHeight} @${devicePixelRatio} · memoria: ${navigator.deviceMemory || '?'} GB`,
+      'Cierres seguidos: ' + st.crashes, ...st.lines].join('\n');
+  };
+  const copy = async (btn) => {
+    try { await navigator.clipboard.writeText(report()); btn.textContent = 'Copiado'; } catch (e) { prompt('Copia este informe:', report()); }
+  };
+  const crash = (why) => {
+    log(why);
+    if (playing) { st.crashes += 1; playing = false; }
+    st.alive = 0;
+    save();
+    if (shown) return;
+    shown = true;
+    if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
+    if (document.pointerLockElement) document.exitPointerLock();
+    document.getElementById('crash').style.display = 'grid';
+    document.getElementById('crashReload').focus();
+  };
+  const fatal = (m) => /RuntimeError|memory access|unreachable|out of memory|table index|null function|Aborted/i.test(m);
+  addEventListener('error', (e) => { const m = e.message || ''; log('ERROR ' + m); if (playing && fatal(m)) crash('MOTOR DETENIDO ' + m); });
+  addEventListener('unhandledrejection', (e) => { const m = String((e.reason && e.reason.message) || e.reason); log('ERROR ' + m); if (playing && fatal(m)) crash('MOTOR DETENIDO ' + m); });
+  return {
+    start() { playing = true; t0 = Date.now(); beat(); setInterval(beat, 5000); },
+    log, copy, crash,
+    engineError(text) { if (/ERROR/.test(text)) { log(text); } },
+    note: () => (died ? `La partida anterior se cerró de golpe (${st.last}). Se inicia en modo liviano; en el hangar pulsa CONTINUAR.` : ''),
+  };
+})();
+// Antes que el oyente de Godot, que solo muestra una alerta y deja la pantalla muerta.
+document.getElementById('canvas').addEventListener('webglcontextlost', (e) => {
+  e.preventDefault();
+  e.stopImmediatePropagation();
+  window.GavGuard.crash('GPU PERDIDA (webglcontextlost)');
+});
+</script>
 <script src="index.pck.js"></script>
 <script src="index.js"></script>
 <script>
@@ -119,13 +235,18 @@ body.touch .keys,body.touch .desk-only{display:none}
   const err = document.getElementById('err');
   const boot = document.getElementById('boot');
   const hint = document.getElementById('hint');
+  const isTouch = matchMedia('(pointer: coarse)').matches || 'ontouchstart' in window;
   const loaded = new Array(PARTS.length).fill(0);
   const nativeFetch = window.fetch.bind(window);
+
+  let ready = false;
+  let warm = '';
 
   const showProgress = () => {
     const done = loaded.reduce((a, b) => a + b, 0);
     fill.style.width = Math.min(100, done / TOTAL * 100).toFixed(1) + '%';
-    state.textContent = done < TOTAL ? `Descargando motor… ${(done / 1048576).toFixed(1)} / ${(TOTAL / 1048576).toFixed(1)} MB` : 'Listo para despegar';
+    state.textContent = done < TOTAL ? `Descargando motor… ${(done / 1048576).toFixed(1)} / ${(TOTAL / 1048576).toFixed(1)} MB`
+      : ready ? 'Listo para despegar' : `Preparando gráficos (solo la primera vez)… ${warm}`;
   };
 
   const fetchPart = async (part, i) => {
@@ -143,7 +264,7 @@ body.touch .keys,body.touch .desk-only{display:none}
     return new Blob(chunks);
   };
 
-  const wasmPromise = Promise.all(PARTS.map(fetchPart)).then((blobs) => new Blob(blobs, { type: 'application/wasm' }));
+  let wasmPromise = Promise.all(PARTS.map(fetchPart)).then((blobs) => new Blob(blobs, { type: 'application/wasm' }));
 
   const pckBlob = () => {
     const bin = atob(window.GV3_PCK_B64);
@@ -167,23 +288,89 @@ body.touch .keys,body.touch .desk-only{display:none}
     return nativeFetch(input, init);
   };
 
+  // Primera visita en PC: Godot compila ~130 programas de shader uno por uno y bloquea la
+  // página (30–50 s en Windows). Aquí se compilan antes, en paralelo y sin bloquear, en un
+  // contexto aparte: quedan en la caché del navegador y el juego los encuentra listos.
+  // index.shaders.json lo genera tools/web/capture_shaders.py. Si falta, no coincide o el
+  // navegador no puede, el juego arranca igual (compila como antes).
+  const SHADERS = "index.shaders.json?v=110279bddc";
+  const EXTENSIONS = ["ANGLE_instanced_arrays", "EXT_blend_minmax", "EXT_disjoint_timer_query", "EXT_frag_depth", "EXT_shader_texture_lod", "EXT_sRGB", "OES_element_index_uint", "OES_fbo_render_mipmap", "OES_standard_derivatives", "OES_texture_float", "OES_texture_half_float", "OES_texture_half_float_linear", "OES_vertex_array_object", "WEBGL_color_buffer_float", "WEBGL_depth_texture", "WEBGL_draw_buffers", "EXT_color_buffer_float", "EXT_conservative_depth", "EXT_disjoint_timer_query_webgl2", "EXT_texture_norm16", "NV_shader_noperspective_interpolation", "WEBGL_clip_cull_distance", "EXT_clip_control", "EXT_color_buffer_half_float", "EXT_depth_clamp", "EXT_float_blend", "EXT_polygon_offset_clamp", "EXT_texture_compression_bptc", "EXT_texture_compression_rgtc", "EXT_texture_filter_anisotropic", "KHR_parallel_shader_compile", "OES_texture_float_linear", "WEBGL_blend_func_extended", "WEBGL_compressed_texture_astc", "WEBGL_compressed_texture_etc", "WEBGL_compressed_texture_etc1", "WEBGL_compressed_texture_s3tc", "WEBGL_compressed_texture_s3tc_srgb", "WEBGL_multi_draw", "WEBGL_polygon_mode", "WEBGL_draw_instanced_base_vertex_base_instance", "WEBGL_multi_draw_instanced_base_vertex_base_instance", "OCULUS_multiview", "OVR_multiview2"];
+  const WARM_LIMIT_MS = 45000;
+  const warmShaders = async () => {
+    if (!SHADERS || isTouch) return;
+    const gl = document.createElement('canvas').getContext('webgl2', { alpha: false, antialias: false, preserveDrawingBuffer: true });
+    const par = gl && gl.getExtension('KHR_parallel_shader_compile');
+    if (!par) return;
+    // Las mismas extensiones que activa el motor: forman parte de la clave de la caché de
+    // programas (sin esto el juego no reutiliza nada y vuelve a compilar todo).
+    for (const name of EXTENSIONS) gl.getExtension(name);
+    const nextTick = (ms) => new Promise((r) => { setTimeout(r, ms); });
+    try {
+      const res = await nativeFetch(SHADERS);
+      if (!res.ok) return;
+      const data = await res.json();
+      // Cada fuente = tramos [inicio, cantidad] de una tabla de líneas compartida.
+      const sources = data.sources.map((runs) => {
+        const out = [];
+        for (let i = 0; i < runs.length; i += 2) out.push(...data.lines.slice(runs[i], runs[i] + runs[i + 1]));
+        return out.join('\n');
+      });
+      const t0 = performance.now();
+      let pending = [];
+      for (const prog of data.programs) {
+        const p = gl.createProgram();
+        for (const [type, src] of prog.s) {
+          const sh = gl.createShader(type);
+          gl.shaderSource(sh, sources[src]);
+          gl.compileShader(sh);
+          gl.attachShader(p, sh);
+        }
+        for (const [i, name] of prog.a || []) gl.bindAttribLocation(p, i, name);
+        if (prog.tf) gl.transformFeedbackVaryings(p, prog.tf[0], prog.tf[1]);
+        gl.linkProgram(p);
+        pending.push(p);
+        if (pending.length % 8 === 0) await nextTick(0);
+      }
+      const total = pending.length;
+      while (pending.length && performance.now() - t0 < WARM_LIMIT_MS && !gl.isContextLost()) {
+        pending = pending.filter((p) => !gl.getProgramParameter(p, par.COMPLETION_STATUS_KHR));
+        warm = `${total - pending.length} / ${total}`;
+        showProgress();
+        if (pending.length) await nextTick(60);
+      }
+    } finally {
+      const lose = gl.getExtension('WEBGL_lose_context');
+      if (lose) lose.loseContext();
+    }
+  };
+
   const fail = (e) => {
     console.error(e);
+    window.GavGuard.log('INICIO ' + (e && e.message ? e.message : e));
     err.style.display = 'block';
     err.textContent = 'No se pudo iniciar el juego:\n' + (e && e.message ? e.message : String(e));
     state.textContent = 'Error';
   };
 
-  const config = {"args": [], "canvasResizePolicy": 2, "emscriptenPoolSize": 8, "ensureCrossOriginIsolationHeaders": false, "executable": "index", "experimentalVK": false, "fileSizes": {"index.pck": 1626792, "index.wasm": 39514754}, "focusCanvas": true, "gdextensionLibs": [], "godotPoolSize": 4, "serviceWorker": "index.service.worker.js"};
+  const config = {"args": [], "canvasResizePolicy": 2, "emscriptenPoolSize": 8, "ensureCrossOriginIsolationHeaders": false, "executable": "index", "experimentalVK": false, "fileSizes": {"index.pck": 3812924, "index.wasm": 39514754}, "focusCanvas": true, "gdextensionLibs": [], "godotPoolSize": 4, "serviceWorker": "index.service.worker.js"};
+  config.onPrintError = (...a) => { console.error(...a); window.GavGuard.engineError(a.join(' ')); };
   const engine = new Engine(config);
+  document.getElementById('crashReload').addEventListener('click', () => location.reload());
+  document.getElementById('crashCopy').addEventListener('click', (e) => window.GavGuard.copy(e.target));
+  const prev = document.getElementById('prev');
+  if (window.GavGuard.note()) {
+    prev.style.display = 'block';
+    prev.querySelector('span').textContent = window.GavGuard.note();
+    prev.querySelector('button').addEventListener('click', (e) => window.GavGuard.copy(e.target));
+  }
   const missing = Engine.getMissingFeatures({ threads: false });
   if (missing.length) {
     fail(new Error('Al navegador le faltan funciones: ' + missing.join(', ') + '. Prueba con Chrome, Edge o Firefox actualizados.'));
   } else {
-    wasmPromise.then(() => { play.disabled = false; play.focus(); }, fail);
+    const warmed = warmShaders().catch((e) => { console.warn('Precompilación omitida:', e); });
+    Promise.all([wasmPromise, warmed]).then(() => { ready = true; showProgress(); play.disabled = false; play.focus(); }, fail);
   }
 
-  const isTouch = matchMedia('(pointer: coarse)').matches || 'ontouchstart' in window;
   if (isTouch) document.body.classList.add('touch');
   const fsBtn = document.getElementById('fs');
   const fsElement = () => document.fullscreenElement || document.webkitFullscreenElement;
@@ -215,6 +402,18 @@ body.touch .keys,body.touch .desk-only{display:none}
   ['gesturestart', 'gesturechange', 'dblclick'].forEach((ev) => document.addEventListener(ev, (e) => e.preventDefault(), { passive: false }));
 
   let started = false;
+  // App instalable: el service worker se registra al cargar y busca versión nueva en
+  // cada visita. Si un SW nuevo toma el control antes de tocar Jugar, se recarga
+  // una vez para usar el build recién publicado (ya en partida, no interrumpe).
+  if (config.serviceWorker && 'serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost')) {
+    const hadController = !!navigator.serviceWorker.controller;
+    let reloaded = false;
+    navigator.serviceWorker.addEventListener('controllerchange', () => {
+      if (hadController && !started && !reloaded) { reloaded = true; location.reload(); }
+    });
+    navigator.serviceWorker.register(config.serviceWorker, { updateViaCache: 'none' })
+      .then((reg) => reg.update()).catch(() => { /* sin service worker: sigue igual */ });
+  }
   play.addEventListener('click', () => {
     if (started) return;
     started = true;
@@ -226,6 +425,10 @@ body.touch .keys,body.touch .desk-only{display:none}
       if (config.serviceWorker && 'serviceWorker' in navigator) {
         try { engine.installServiceWorker(); } catch (e) { /* no disponible aquí */ }
       }
+      window.GavGuard.start();
+      // El motor ya copió ambos: soltar ~43 MB (en el celular la memoria es lo que cierra la pestaña).
+      window.GV3_PCK_B64 = null;
+      wasmPromise = null;
       boot.classList.add('gone');
       document.body.classList.add('started');
       updateFsButton();
