@@ -124,6 +124,7 @@ static func create(visual: Node3D, height: float, axis_y: float, vehicle: int = 
 	f._nose = f._piv.get(&"FoldNose") as Node3D
 	f._feathers = r.find_child("FoldFeathers", true, false) as Node3D
 	f._bind_unified(r)
+	f.morph = VehicleMorph.create(visual)
 	# Centro del cuerpo tumbado alineado con el eje del caza: (0, axis_y, ~centro del fuselaje).
 	var s: float = r.scale.y
 	var design_h: float = height / maxf(s, 0.001)
@@ -304,15 +305,15 @@ func _apply_heli(g: float) -> void:
 	var wr: float = snap(g, PH_ROTOR)
 	if _heli_rotor != null:
 		_heli_rotor.scale = Vector3(maxf(wr, 0.05), 1.0, maxf(wr, 0.05))
-	var hull_on: bool = g >= SWAP_JET_ON
-	var wh: float = snap(g, Vector2(SWAP_JET_ON - 0.06, 0.97))
+	var hull_on: bool = g >= (VehicleMorph.SWAP if morph != null else SWAP_JET_ON)
+	var wh: float = 1.0 if morph != null else snap(g, Vector2(SWAP_JET_ON - 0.06, 0.97))
 	for n: Node3D in _heli_hull:
 		n.visible = hull_on
 		n.scale = Vector3(lerpf(0.6, 1.0, wh), lerpf(0.55, 1.0, wh), lerpf(0.7, 1.0, wh))
 	if _heli_tail != null:
 		_heli_tail.visible = hull_on
 		_heli_tail.scale = Vector3.ONE * maxf(wh, 0.05)
-	var wg: float = snap(g, PH_HELI_GUNS)
+	var wg: float = 1.0 if morph != null else snap(g, PH_HELI_GUNS)
 	for i: int in _heli_parts.size():
 		var part: Node3D = _heli_parts[i]
 		var r: Vector3 = _heli_part_rest[i]
@@ -328,6 +329,9 @@ func apply(p: float, g: float = 0.0, free_arms: bool = false) -> void:
 	if unified:
 		_apply_unified(p, g, free_arms)
 		_show_forms(p)
+		return
+	if morph != null:
+		_apply_morph(p, g, free_arms)
 		return
 	var whole: float = p
 	if kit:
@@ -416,8 +420,23 @@ func _show_forms(p: float, heli_ready: bool = false) -> void:
 	var wj: float = snap(p, Vector2(SWAP_JET_ON - 0.06, 0.97))
 	jet_form.scale = Vector3(lerpf(0.45, 1.0, wj), lerpf(0.6, 1.0, wj), lerpf(0.72, 1.0, wj))
 
+## E8: robot plegado → misma figura horneada. En el M-9 el rotor asoma antes que el fuselaje.
+func _apply_morph(p: float, g: float, free_arms: bool) -> void:
+	morph.apply(p, g, free_arms)
+	robot_form.visible = p < SWAP_ROBOT_OFF and g < SWAP_ROBOT_OFF
+	jet_form.visible = p >= VehicleMorph.SWAP
+	jet_form.scale = Vector3.ONE
+	if _yoke != null:
+		_yoke.rotation = Vector3(-rig.rotation.x, 0.0, 0.0)
+	if heli_form != null:
+		if _rotor_folded != null:
+			_rotor_folded.visible = g < PH_ROTOR.x
+		_apply_heli(g)
+
 ## Vuelve el rig a la pose de robot (al terminar o al cambiar de chasis).
 func reset() -> void:
+	if morph != null:
+		morph.reset()
 	rig.transform = _rest[&"Rig"]
 	for n: StringName in _piv:
 		(_piv[n] as Node3D).transform = _rest[n]
@@ -495,6 +514,8 @@ const U_TIP := Vector2(0.38, 0.84)
 
 ## true si el chasis trae alas en dos tramos, proa y caza del mismo modelo.
 var unified: bool = false
+## E8: el vehículo es el robot plegado (SR-5, TITÁN-V, TITÁN-01, IGNIS-01, M-9). null en el resto.
+var morph: VehicleMorph
 ## Guardián vivo (lo alimenta MechaController cada cuadro; 0 = pose base).
 var aim: Vector2 = Vector2.ZERO        # x = cabeceo (+ arriba), y = guiñada (+ izquierda), rad
 var leg_sway: Vector2 = Vector2.ZERO   # x = atrás al avanzar, y = a los lados, rad

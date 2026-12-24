@@ -135,3 +135,13 @@ Nombre visible: **Firelord** (antes Kage-Pyro Shinobi-07). Avión: **Jet ígneo*
 - **Regla:** las poses de caza y de reposo están en `TransformFold.gd` y en `gv3_build.py` (`JET`, `REST`, `vehicle()`). Si cambia una, cambia la otra y se vuelve a exportar. Lo vigila la prueba «E7: … misma figura».
 - **Guardián vivo:** `MechaController._animate_guardian` alimenta `aim`, `leg_sway` y `wing_flex`.
 - Retratos: `tools/snap_gv3.tscn -- <prefijo> gv3 0 <robot|caza|guardian>`.
+
+## 10. El vehículo es el robot plegado (E8): SR-5, TITÁN-V, TITÁN-01, IGNIS-01 y M-9
+
+- `scripts/mecha/VehicleMorph.gd` tiene, por chasis, la pose de vehículo (`SPECS`): cuerpo, pivotes, hombreras, armas, piezas y ruedas. El M-9 tiene dos: `vehicle` (jeep) y `heli`.
+- Piezas que completan el vehículo (`kit_*.glb`: ruedas, orugas, caja, popa, carenados, caparazón): `tools/blender/vehicles_build.py`. Desde `godot/`: `python3 tools/blender/vehicles_build.py art/models [id…]` y luego `godot --headless --import`.
+- Las piezas esperan ocultas en `Visual/VehicleKit` y salen del cuerpo al transformarse. Nada encoge.
+- `vehicle.res` / `heli.res` = el robot plegado y sus piezas en una malla (2–4 superficies, con LOD). **Tras cambiar una pose, una pieza o un modelo de estos chasis:** `godot --headless --path . res://tools/bake_vehicles.tscn [-- id…]`. Lo vigila la prueba «E8: … misma figura» (filtro `cuerpo`).
+- Las ruedas y las armas de mano siguen sueltas (giran, doblan, retroceden).
+- Sin modelos (`merge_enabled = false` o archivos ausentes) quedan los vehículos por código como respaldo.
+- Ver poses y etapas: `tools/pose_lab.tscn -- <carpeta> <id,id[:heli]> [form|fold]`. En partida: `tools/snap_vehicles.tscn -- <prefijo>`.

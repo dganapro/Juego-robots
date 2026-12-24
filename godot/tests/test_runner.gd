@@ -192,6 +192,7 @@ func _run() -> void:
 	await _run_only("zonas")
 	await _run_only("deslizar")
 	await _run_only("sonido")
+	await _run_only("cuerpo")
 
 	_finish()
 
@@ -204,6 +205,10 @@ func _finish() -> void:
 
 func _run_only(group: String) -> void:
 	match group:
+		"cuerpo":
+			_test_e8_same_figure()
+			_test_e8_no_shrink()
+			await _test_e8_ingame()
 		"sonido":
 			_test_e7_sound_bank()
 			await _test_e7_voice_limit()
@@ -6657,3 +6662,91 @@ func _test_e7_loops() -> void:
 	_check("E7: el motor del vehículo arranca, sube de tono con la velocidad y se apaga al volver a robot",
 		idle_off and on and revs and off, "robot %s · en marcha %s · sube %.2f → %s · se apaga %s" % [idle_off, on, p0, revs, off])
 	await _reset_gv3()
+
+# =====================================================================
+# E8 · El vehículo es el robot plegado (VehicleMorph)
+# =====================================================================
+func _test_e8_same_figure() -> void:
+	var ok: bool = true
+	var detail: PackedStringArray = []
+	for id: StringName in VehicleMorph.SPECS:
+		var d := _chassis(String(id))
+		for fname: String in VehicleMorph.SPECS[id]:
+			var v := ChassisBuilder.build_visual(d)
+			var hull := v.get_node("%s/Model_%s/HullMerged" % ["HeliForm/HeliBody" if fname == "heli" else "JetForm/Airframe", fname]) as MeshInstance3D
+			var inv: Transform3D = (v.get_node("VehicleKit") as Node3D).transform.affine_inverse()
+			var box := AABB()
+			var verts: int = 0
+			for mi: MeshInstance3D in VehicleBaker.pieces(v, d, fname):
+				var t: Transform3D = inv * ModelLibrary.xform_to(mi, v)
+				for i: int in mi.mesh.get_surface_count():
+					var pts: PackedVector3Array = mi.mesh.surface_get_arrays(i)[Mesh.ARRAY_VERTEX]
+					for q: Vector3 in pts:
+						box = AABB(t * q, Vector3.ZERO) if verts == 0 else box.expand(t * q)
+						verts += 1
+			var baked: int = 0
+			for i: int in hull.mesh.get_surface_count():
+				baked += hull.mesh.surface_get_array_len(i)
+			var b: AABB = hull.mesh.get_aabb()
+			var gap: float = maxf((box.position - b.position).length(), (box.end - b.end).length())
+			# Ruedas: la suelta del vehículo cae donde quedó la que salió del robot.
+			var wheel_gap: float = 0.0
+			for w: Node in v.get_node("JetForm").find_children("Wheel_*", "Node3D", true, false):
+				if fname == "vehicle":
+					var src := v.get_node("VehicleKit/vehicle_W" + String(w.name).trim_prefix("Wheel_")) as Node3D
+					wheel_gap = maxf(wheel_gap, ModelLibrary.xform_to(w as Node3D, v).origin.distance_to(ModelLibrary.xform_to(src, v).origin))
+			ok = ok and gap < 0.05 and verts == baked and wheel_gap < 0.02 and hull.mesh.get_surface_count() <= 4
+			detail.append("%s/%s %.3f m, %d/%d, rueda %.3f" % [id, fname, gap, verts, baked, wheel_gap])
+			v.free()
+	_check("E8: robot plegado y vehículo horneado son la misma figura (si falla: volver a hornear con tools/bake_vehicles.tscn)", ok, " · ".join(detail))
+
+func _test_e8_no_shrink() -> void:
+	var ok: bool = true
+	var detail: PackedStringArray = []
+	for id: StringName in VehicleMorph.SPECS:
+		var d := _chassis(String(id))
+		var v := ChassisBuilder.build_visual(d)
+		var f := TransformFold.create(v, d.height, 3.0, d.vehicle)
+		var rest: Dictionary = {}
+		for n: Node in v.get_node("RobotForm/Rig").find_children("*", "Node3D", true, false):
+			rest[n] = (n as Node3D).transform
+		var worst: float = 0.0
+		for form: int in (2 if VehicleMorph.SPECS[id].has("heli") else 1):
+			for i: int in 21:
+				f.apply(0.0 if form == 1 else i / 20.0, i / 20.0 if form == 1 else 0.0)
+				for n: Node3D in rest:
+					worst = maxf(worst, ((rest[n] as Transform3D).basis.get_scale() - n.transform.basis.get_scale()).abs().length())
+		f.reset()
+		var back: bool = true
+		for n: Node3D in rest:
+			back = back and n.transform.is_equal_approx(rest[n])
+		var hidden: bool = true
+		for n: Node in v.get_node("VehicleKit").get_children():
+			hidden = hidden and not (n as Node3D).visible
+		ok = ok and worst < 0.01 and back and hidden
+		detail.append("%s escala %.3f vuelve %s oculto %s" % [id, worst, back, hidden])
+		v.free()
+	_check("E8: ninguna pieza del robot encoge al transformarse y todo vuelve a su sitio", ok, " · ".join(detail))
+
+func _test_e8_ingame() -> void:
+	var ok: bool = true
+	var detail: PackedStringArray = []
+	for id: StringName in VehicleMorph.SPECS:
+		await _reset_gv3(Vector3(20.0, 0.0, 100.0))
+		gv3.apply_chassis(_chassis(String(id)))
+		await _frames(5)
+		await _tap(IN.TRANSFORM)
+		await _seconds(gv3.fold_duration + 0.3)
+		var w := gv3.get_node("WeaponSystem") as WeaponSystem
+		var ml := w._muzzles.get(&"JetMuzzle_L") as Node3D
+		var mr := w._muzzles.get(&"JetMuzzle_R") as Node3D
+		var front: bool = ml != null and mr != null and gv3.visual.to_local(ml.global_position).x < 0.0 and gv3.visual.to_local(mr.global_position).x > 0.0
+		var one: bool = gv3.jet_form.visible and not gv3.robot_form.visible and not gv3.is_folding()
+		await _tap(IN.TRANSFORM)
+		await _seconds(gv3.fold_duration + 0.3)
+		var back: bool = gv3.robot_form.visible and not gv3.jet_form.visible and gv3.mode == MechaController.Mode.ROBOT
+		ok = ok and front and one and back
+		detail.append("%s bocas %s forma %s vuelve %s" % [id, front, one, back])
+	gv3.apply_chassis(_chassis("gv3"))
+	await _reset_gv3()
+	_check("E8: en partida los 5 pasan a vehículo y vuelven, con una boca de fuego a cada lado", ok, " · ".join(detail))
