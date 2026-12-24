@@ -1,0 +1,59 @@
+name: Probar sala entre dos equipos
+
+# Un equipo Linux crea una sala en el servidor real y otro equipo, con Windows y el .exe
+# del último "Build Windows", entra con el código. Son dos máquinas en Internet.
+on:
+  workflow_dispatch:
+    inputs:
+      codigo:
+        description: "Lo rellena solo el anfitrión (vacío para empezar)"
+        required: false
+
+permissions:
+  contents: read
+  actions: write
+
+jobs:
+  anfitrion:
+    if: inputs.codigo == ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: godot
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          curl -fsSL -o /tmp/godot.zip https://github.com/godotengine/godot/releases/download/4.7.2-stable/Godot_v4.7.2-stable_linux.x86_64.zip
+          unzip -q /tmp/godot.zip -d /tmp/godot
+          G=/tmp/godot/Godot_v4.7.2-stable_linux.x86_64
+          timeout 300 $G --headless --path . --import || true
+          $G --headless --path . -s res://tools/online/build_id_cli.gd -- "$PWD/build_id.json"; cat build_id.json; echo
+          echo "IP pública: $(curl -s https://api.ipify.org)"
+          timeout 330 $G --headless --path . -- --sala-crear --net-log --net-autostart > /tmp/host.log 2>&1 &
+          for i in $(seq 60); do C=$(grep -ao "Sala [0-9]* [0-9]*" /tmp/host.log | head -1 | tr -dc 0-9); [ -n "$C" ] && break; sleep 1; done
+          echo "código $C"
+          gh workflow run probar-sala-windows.yml -R "$GITHUB_REPOSITORY" --ref "$GITHUB_REF_NAME" -f codigo="$C"
+          wait || true
+          grep -a "\[Red\]" /tmp/host.log | awk 'NR%8==1' | tail -30
+          grep -aq "mechas 2" /tmp/host.log
+
+  invitado:
+    if: inputs.codigo != ''
+    runs-on: windows-latest
+    timeout-minutes: 10
+    env:
+      GH_TOKEN: ${{ github.token }}
+      CODIGO: ${{ inputs.codigo }}
+    steps:
+      - shell: bash
+        run: |
+          echo "IP pública: $(curl -s https://api.ipify.org)"
+          ID=$(gh run list -R "$GITHUB_REPOSITORY" -w "Build Windows" -b main -s success -L 1 --json databaseId -q '.[0].databaseId')
+          gh run download "$ID" -R "$GITHUB_REPOSITORY" -n EscuadronGaviota-windows -D juego
+          cd juego; ls -la
+          timeout 70 ./EscuadronGaviota.exe --headless --log-file "$PWD/invitado.log" -- "--sala=$CODIGO" --net-log --net-bot > salida.txt 2>&1 || true
+          cat salida.txt invitado.log 2>/dev/null | grep -a "Red\]" | sort -u | head -40
+          cat salida.txt invitado.log 2>/dev/null | grep -aq "eres el jugador"
