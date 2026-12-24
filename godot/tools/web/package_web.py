@@ -23,6 +23,10 @@ ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
 PAGES = "--pages" in sys.argv
 # --beta: nombre de app y caché propios para horda-beta/ (no choca con horda/).
 BETA = "--beta" in sys.argv
+# --shell-only CARPETA: rehace SOLO la página (shell.html), la pantalla de carga y la versión del
+# service worker de una carpeta ya publicada (../horda-beta). El juego queda igual, sin exportar.
+SHELL_ONLY = sys.argv[sys.argv.index("--shell-only") + 1] if "--shell-only" in sys.argv else ""
+LOADING = os.path.join(os.path.dirname(os.path.abspath(__file__)), "loading")
 SRC = os.path.join(ROOT, "build", "pwa" if PAGES else "web")
 OUT = os.path.join(ROOT, "build", "pages" if PAGES else "artifact")
 SHELL = os.path.join(os.path.dirname(__file__), "shell.html")
@@ -79,25 +83,78 @@ def main() -> None:
             man["name"] = "Gaviota BETA"
             with open(mp, "w", encoding="utf-8") as f:
                 f.write(json.dumps(man, ensure_ascii=False, separators=(",", ":")))
+    write_shell(OUT, os.path.join(SRC, "index.js"), config, parts, build, PAGES)
+    print("OK", build, "·", ", ".join(f"{p['file']} {p['size'] / 1048576:.1f} MB" for p in parts))
+    for name in sorted(os.listdir(OUT)):
+        print("  ", name, os.path.getsize(os.path.join(OUT, name)))
+
+
+def write_shell(out: str, engine_js: str, config: dict, parts: list, build: str, pages: bool) -> None:
     shell = open(SHELL, encoding="utf-8").read()
     head_extra = ""
-    if PAGES:
+    if pages:
         head_extra = ('<link rel="manifest" href="index.manifest.json">\n'
                       '<link rel="apple-touch-icon" href="index.apple-touch-icon.png">\n'
-                      '<link rel="icon" href="index.icon.png">\n<meta name="theme-color" content="#071219">')
+                      '<link rel="icon" href="index.icon.png">\n<meta name="theme-color" content="#11161b">')
     shell = shell.replace("<!--HEAD_EXTRA-->", head_extra)
     # Shaders para precompilar en PC (los captura capture_shaders.py del juego empaquetado).
     shaders = "null"
     if os.path.isfile(SHADERS):
-        shutil.copy2(SHADERS, os.path.join(OUT, "index.shaders.json"))
+        shutil.copy2(SHADERS, os.path.join(out, "index.shaders.json"))
         shaders = json.dumps("index.shaders.json?v=" + hashlib.sha1(open(SHADERS, "rb").read()).hexdigest()[:10])
-    shell = shell.replace("__EXTENSIONS__", json.dumps(engine_extensions(os.path.join(SRC, "index.js"))))
+    shell = loading_screen(shell, out)
+    shell = shell.replace("__PCK_SIZE__", str(os.path.getsize(os.path.join(out, "index.pck.js"))))
+    shell = shell.replace("__EXTENSIONS__", json.dumps(engine_extensions(engine_js)))
     shell = shell.replace("__SHADERS__", shaders).replace("__PARTS__", json.dumps(parts)).replace("__CONFIG__", json.dumps(config)).replace("__BUILD__", build)
-    with open(os.path.join(OUT, "index.html"), "w", encoding="utf-8") as f:
+    with open(os.path.join(out, "index.html"), "w", encoding="utf-8") as f:
         f.write(shell)
-    print("OK", build, "·", ", ".join(f"{p['file']} {p['size'] / 1048576:.1f} MB" for p in parts))
-    for name in sorted(os.listdir(OUT)):
-        print("  ", name, os.path.getsize(os.path.join(OUT, name)))
+
+
+def loading_screen(shell: str, out: str) -> str:
+    """Copia tools/web/loading (imágenes, video y shots.json) a loading/ y lo enlaza en la página.
+    Cada archivo lleva su huella en la dirección: si cambia, el navegador lo vuelve a pedir."""
+    dst = os.path.join(out, "loading")
+    if os.path.isdir(dst):
+        shutil.rmtree(dst)
+    os.makedirs(dst)
+
+    def link(name: str) -> str:
+        src = os.path.join(LOADING, name)
+        shutil.copy2(src, os.path.join(dst, name))
+        return "loading/%s?v=%s" % (name, hashlib.sha1(open(src, "rb").read()).hexdigest()[:10])
+
+    shots = json.load(open(os.path.join(LOADING, "shots.json"), encoding="utf-8"))
+    for s in shots:
+        s["img"] = link(s["img"])
+    video = {size: {ext: link(f"video-{size}.{ext}") for ext in ("webm", "mp4")} for size in ("big", "small")}
+    for name in os.listdir(LOADING):
+        if name.startswith("LICENCIA"):   # la licencia OFL viaja con las letras
+            shutil.copy2(os.path.join(LOADING, name), os.path.join(dst, name))
+    first = shots[0]
+    faces = [("Dela Gothic One", 400, "titulo"), ("Barlow", 500, "texto-500"), ("Barlow", 700, "texto-700")]
+    shell = shell.replace("__FONTS__", "\n".join('@font-face{font-family:"%s";font-weight:%d;font-display:swap;src:url("%s") format("woff2")}'
+                                                 % (f, w, link(n + ".woff2")) for f, w, n in faces))
+    shell = shell.replace("__PRELOAD__", '<link rel="preload" as="image" href="%s" fetchpriority="high">' % first["img"])
+    shell = shell.replace("__FIRST_IMG__", '<img class="on" src="%s" alt="" fetchpriority="high" style="object-position:%s%% 50%%">' % (first["img"], first["x"]))
+    return shell.replace("__SHOTS__", json.dumps(shots, ensure_ascii=False)).replace("__VIDEO__", json.dumps(video))
+
+
+def shell_only(folder: str) -> None:
+    page = os.path.join(folder, "index.html")
+    html = open(page, encoding="utf-8").read()
+    config = json.loads(re.search(r"const config = (\{.*\});", html).group(1))
+    parts = json.loads(re.search(r"const PARTS = (\[.*\]);", html).group(1))
+    build = datetime.now().strftime("build %Y-%m-%d %H:%M")
+    sw = os.path.join(folder, "index.service.worker.js")
+    pages = os.path.isfile(sw)
+    if pages:
+        js = open(sw, encoding="utf-8").read()
+        js, n = re.subn(r"(const CACHE_VERSION = '[^']*\|)[^'|]*';", lambda m: m.group(1) + build.replace("build ", "") + "';", js)
+        assert n == 1, "CACHE_VERSION no encontrado"
+        with open(sw, "w", encoding="utf-8") as f:
+            f.write(js)
+    write_shell(folder, os.path.join(folder, "index.js"), config, parts, build, pages)
+    print("OK solo página", build, "→", folder)
 
 
 def engine_extensions(path: str) -> list:
@@ -164,4 +221,7 @@ def patch_service_worker(path: str, build: str) -> None:
 
 
 if __name__ == "__main__":
-    main()
+    if SHELL_ONLY:
+        shell_only(SHELL_ONLY)
+    else:
+        main()
