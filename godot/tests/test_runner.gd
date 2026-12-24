@@ -157,6 +157,8 @@ func _run() -> void:
 	await _test_calidad_hot_switch()
 	await _test_calidad_fx_caps()
 	await _test_calidad_restart_scene()
+	await _test_calidad_web_resolution()
+	await _test_calidad_menu_live()
 	# --- Etapa Modelos M1+M2: HullMesh, fusión por pivote, GV-3 y runner nuevos ---
 	await _test_modelos_hullmesh()
 	await _test_modelos_merge_chassis()
@@ -364,6 +366,8 @@ func _run_only(group: String) -> void:
 			await _test_calidad_hot_switch()
 			await _test_calidad_fx_caps()
 			await _test_calidad_restart_scene()
+			await _test_calidad_web_resolution()
+			await _test_calidad_menu_live()
 		"perfiles":
 			await _test_quality_profiles()
 			await _test_quality_detect_and_persist()
@@ -4722,18 +4726,26 @@ func _test_calidad_web_on_ultra() -> void:
 	var u: Dictionary = Settings.PROFILES[Settings.Quality.ULTRA]
 	var prof: Dictionary = Settings.profile()
 	var root: Window = get_tree().root
-	var ok: bool = root.msaa_3d == Viewport.MSAA_DISABLED and not FX.lights_enabled and not env.ssr_enabled \
+	# 12-24 (pedido del usuario: que la calidad se note): en PC web Ultra va a escala completa y con
+	# bordes suavizados; en celular, sin MSAA.
+	var pc_msaa: bool = root.msaa_3d == Viewport.MSAA_4X
+	Settings.force_phone_profile = true
+	Settings.apply()
+	var phone_msaa: bool = root.msaa_3d == Viewport.MSAA_DISABLED
+	Settings.force_phone_profile = false
+	Settings.apply()
+	var ok: bool = pc_msaa and phone_msaa and not FX.lights_enabled and not env.ssr_enabled \
 		and root.scaling_3d_mode == Viewport.SCALING_3D_MODE_BILINEAR and int(prof.shadow) <= 4096 \
 		and sun.directional_shadow_mode != DirectionalLight3D.SHADOW_PARALLEL_4_SPLITS \
 		and barrels.visible_instance_count == int(barrels.instance_count * 0.8) \
 		and is_equal_approx(FX.particle_scale, float(u.particles) * 0.8) \
-		and Projectile.max_live_player == int(int(u.proj[0]) * 0.75) and Settings.render_scale <= 0.8 \
+		and Projectile.max_live_player == int(int(u.proj[0]) * 0.75) and is_equal_approx(Settings.render_scale, 1.0) \
 		and String(prof.name) == "Ultra · Web"
 	var detail: String = "msaa %d luces %s ssr %s modo %d atlas %d cortes %d bidones %d/%d part %.2f proj %d escala %.2f" % [
 		root.msaa_3d, FX.lights_enabled, env.ssr_enabled, root.scaling_3d_mode, int(prof.shadow), sun.directional_shadow_mode,
 		barrels.visible_instance_count, barrels.instance_count, FX.particle_scale, Projectile.max_live_player, Settings.render_scale]
 	_restore_quality(prev[0], prev[1], prev[2])
-	_check("Calidad: modificador Web/móvil sobre Ultra (sin MSAA, destellos ni SSR; menos densidad)", ok, detail)
+	_check("Calidad: modificador Web/móvil sobre Ultra (sin destellos ni SSR, MSAA solo en PC; menos densidad)", ok, detail)
 
 ## Cambiar de perfil en caliente: no crea luces, no cambia pools ni colisiones, y solo
 ## la distancia de dibujo de enemigos queda marcada como pendiente de reinicio (también en la pausa).
@@ -4745,21 +4757,19 @@ func _test_calidad_hot_switch() -> void:
 	var rib := FXRibbons.instance()
 	var rib0: int = rib.get_child_count()
 	var fp0: String = _arena_fingerprint(_arena())
-	var start_view: float = float(Settings._scene_profile.get("enemy_view", Settings.enemy_view_distance()))
 	var marks: Array = []
 	for q: int in [3, 0, 2, 1, 3]:
 		Settings.set_quality(q)
 		var pend: PackedStringArray = Settings.pending_restart()
-		var differs: bool = not is_equal_approx(float(Settings.PROFILES[q].enemy_view), start_view)
-		marks.append(pend == (PackedStringArray(["enemy_view"]) if differs else PackedStringArray()) \
-			and pm.restart_hint.visible == differs and (not differs or pm.restart_hint.text.contains("enemigos")))
+		# Todo se aplica en vivo: nada queda pendiente de reiniciar la escena.
+		marks.append(pend.is_empty() and not pm.restart_hint.visible and not pm.restart_scene_btn.visible)
 	var lights1: int = get_tree().current_scene.find_children("*", "Light3D", true, false).size()
 	var fp1: String = _arena_fingerprint(_arena())
 	var ui_ok: bool = pm.quality_option.item_count == 5 and pm.quality_option.get_item_text(4).begins_with("Ultra") \
 		and pm.restart_scene_btn != null and pm.restart_scene_btn.pressed.is_connected(pm.restart_scene) \
 		and is_equal_approx(pm.render_scale_slider.value, Settings.render_scale)
 	_restore_quality(prev[0], prev[1], prev[2])
-	_check("Calidad: cambio en caliente sin luces nuevas, pools ni colisiones distintas; marca lo que requiere reinicio",
+	_check("Calidad: cambio en caliente sin luces nuevas, pools ni colisiones distintas; nada requiere reinicio",
 		lights1 == lights0 and FX._emitters.size() == fx0 and rib.get_child_count() == rib0 and rib0 == FXRibbons.MAX_RIBBONS \
 			and fp0 == fp1 and not marks.has(false) and ui_ok,
 		"luces %d→%d · emisores %d→%d · cintas %d→%d · colisiones iguales %s · marcas %s · UI %s" % [
@@ -4811,7 +4821,7 @@ func _test_calidad_restart_scene() -> void:
 	Settings._scene_id = 0
 	Settings.apply_to_scene(get_tree().current_scene)
 	Settings.set_quality(Settings.Quality.ULTRA)
-	var pending_before: bool = Settings.needs_restart("enemy_view")
+	var nothing_pending: bool = not Settings.needs_restart("enemy_view")
 	var fresh := (load("res://scenes/arena/Arena.tscn") as PackedScene).instantiate()
 	Settings.apply_to_scene(fresh)  # lo que hace la escena reconstruida al cargar
 	var sun := fresh.find_child("Sun", true, false) as DirectionalLight3D
@@ -4822,18 +4832,112 @@ func _test_calidad_restart_scene() -> void:
 	var pending_after: bool = Settings.needs_restart("enemy_view")
 	var z := Zombie.create(load("res://data/zombies/runner.tres") as ZombieData)
 	var z_view: float = -1.0
+	var live_view: float = 130.0
 	if z != null:
 		add_child(z)
 		await _frames(1)
 		var mi := z.find_children("*", "MeshInstance3D", true, false)
 		z_view = (mi[0] as MeshInstance3D).visibility_range_end if not mi.is_empty() else -1.0
+		Settings.set_quality(Settings.Quality.LOW)   # en vivo, sobre un zombi ya creado
+		live_view = z._meshes[0].visibility_range_end
 		z.queue_free()
 	fresh.free()
 	Settings._scene_id = 0
 	_restore_quality(prev[0], prev[1], prev[2])
 	_check("Calidad: Reiniciar escena reaplica el perfil y limpia lo pendiente",
-		pending_before and reapplied and not pending_after and (z == null or is_equal_approx(z_view, 240.0)),
-		"pendiente antes %s · reaplicado %s · pendiente después %s · zombi nuevo vista %.0f" % [pending_before, reapplied, pending_after, z_view])
+		nothing_pending and reapplied and not pending_after and (z == null or is_equal_approx(z_view, 240.0)) and is_equal_approx(live_view, 130.0),
+		"sin pendientes %s · reaplicado %s · pendiente después %s · zombi nuevo vista %.0f · en vivo %.0f" % [nothing_pending, reapplied, pending_after, z_view, live_view])
+
+## Web y celular: resolución fija exacta, calidad manual intacta con el ajuste automático y
+## escalas crecientes por perfil. Tras un cierre inesperado manda el modo seguro.
+func _test_calidad_web_resolution() -> void:
+	var prev: Array = [Settings.quality, Settings.quality_auto, Settings.render_scale]
+	var g_step: int = Settings.governor.step
+	var root: Window = get_tree().root
+	var size0: Vector2i = root.size
+	root.size = Vector2i(2340, 1080)
+	Settings.force_web_profile = true
+	var scales: Array = []
+	for phone: bool in [false, true]:
+		Settings.force_phone_profile = phone
+		var row: PackedFloat32Array = []
+		for q: int in 4:
+			Settings.set_quality(q)
+			row.append(root.scaling_3d_scale)
+		scales.append(row)
+	var grows: bool = true
+	for row: PackedFloat32Array in scales:
+		grows = grows and row[0] < row[1] - 0.05 and row[1] < row[2] - 0.05 and row[2] <= row[3]
+	# Cuadros lentos: en automático baja la escala, con resolución fija no.
+	Settings.set_quality(Settings.Quality.ULTRA)
+	Settings.governor.step = 6
+	Settings.apply()
+	var dynamic: float = root.scaling_3d_scale
+	var fx_kept: bool = is_equal_approx(FX.particle_scale, 1.25 * 0.8)
+	Settings.set_res_height(720)
+	Settings.governor.step = 6
+	Settings.apply()
+	var fixed: Vector2i = Settings.render_size()
+	root.size = Vector2i(1600, 900)   # pantalla completa / giro: se recalcula sola
+	await _pframes(2)
+	var after_resize: Vector2i = Settings.render_size()
+	Settings._safe_mode = true
+	Settings.apply()
+	var safe: bool = Settings.render_size().y < 720 and FX.particle_scale < 1.0
+	Settings.set_quality_auto()
+	Settings.governor.step = 6
+	Settings.apply()
+	var auto_trims: bool = Settings.governs_effects() and FX.particle_scale < float(Settings.PROFILES[Settings.quality].particles) * 0.8
+	var opts: PackedInt32Array = Settings.available_heights(Vector2i(2340, 1080))
+	Settings.res_height = Settings.RES_AUTO
+	Settings.force_phone_profile = false
+	Settings.governor.reset(g_step)
+	root.size = size0
+	_restore_quality(prev[0], prev[1], prev[2])
+	await _pframes(1)
+	_check("Calidad: en web y celular la resolución fija es exacta, lo manual se respeta y cada perfil sube la nitidez",
+		grows and is_equal_approx(dynamic, 0.56) and fx_kept and fixed == Vector2i(1560, 720) and after_resize == Vector2i(1280, 720)
+			and safe and auto_trims and opts == PackedInt32Array([0, -1, 900, 720, 540]),
+		"escalas %s · dinámica %.2f · efectos %s · fija %s → %s · seguro %s · auto %s · opciones %s" % [scales, dynamic, fx_kept, fixed, after_resize, safe, auto_trims, opts])
+
+## Menú: Pantalla y Gráficos dejan ver el juego, informan lo que se dibuja y no usan signos que la web no trae.
+func _test_calidad_menu_live() -> void:
+	var pm := main.get_node("PauseMenu") as PauseMenu
+	pm.open()
+	pm._show_page("settings")
+	pm._tabs.current_tab = 1
+	await _pframes(2)
+	var clear: bool = pm._dim.color.a < 0.2 and pm._panel.get_global_rect().position.x < 60.0
+	var info: bool = pm._live_labels[1].text.contains("sombras") and pm._live_labels[0].text.contains("Imagen 3D")
+	pm._tabs.current_tab = 2
+	await _pframes(2)
+	var dark: bool = pm._dim.color.a > 0.5
+	pm._touch_menu = true
+	pm._on_tab_changed(0)
+	var bigger: bool = pm._panel.scale.x > 1.3 and pm._panel.size.y * pm._panel.scale.y <= pm.get_viewport().get_visible_rect().size.y
+	# Celular: la lista se elige con botones dentro del panel, no en una ventana aparte.
+	var prev: Array = [Settings.quality, Settings.quality_auto, Settings.render_scale]
+	pm._touch_lists()
+	var cover := pm.quality_option.get_node("TouchList") as Button
+	var covered: bool = cover.visible
+	cover.pressed.emit()
+	var picks: Array[Node] = pm._picker.find_children("*", "Button", true, false)
+	(picks[4] as Button).pressed.emit()
+	var picked: bool = picks.size() == 6 and Settings.quality == Settings.Quality.ULTRA and not Settings.quality_auto \
+		and pm.quality_option.selected == 4 and pm._picker == null
+	pm._touch_menu = false
+	pm._touch_lists()
+	covered = covered and not cover.visible
+	pm._show_page("main")
+	pm.close()
+	_restore_quality(prev[0], prev[1], prev[2])
+	var bad: PackedStringArray = []
+	for n: Node in pm.find_children("*", "Button", true, false) + pm.find_children("*", "Label", true, false):
+		for ch: String in "↻→▼▲◀▶⛶":
+			if String(n.get("text")).contains(ch):
+				bad.append(String(n.get("text")))
+	_check("Calidad: Ajustes deja ver el juego, informa la imagen real, crece en celular, se elige con el dedo y sin signos rotos",
+		clear and info and dark and bigger and covered and picked and bad.is_empty(), "elige %s · " % picked + "despejado %s · informa %s · oscuro %s · grande %s · signos %s" % [clear, info, dark, bigger, bad])
 
 # =====================================================================
 # Etapa Modelos M1+M2

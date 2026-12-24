@@ -68,11 +68,20 @@ const PROFILES: Array[Dictionary] = [
 		"lod": 0.5, "enemy_view": 240.0, "proj": [160, 100]},
 ]
 ## Ajustes que no se pueden cambiar en caliente (se fijan al construir la escena).
-const RESTART_KEYS: PackedStringArray = ["enemy_view"]
+## Hoy ninguno: la distancia de dibujo de enemigos también cambia en vivo (Zombie._sync_view).
+const RESTART_KEYS: PackedStringArray = []
 const RESTART_LABELS: Dictionary = {"enemy_view": "distancia de dibujo de enemigos"}
 ## Niveles de glow por cantidad (índices 0..6 de Environment.set_glow_level).
 const GLOW_LEVELS: Array = [[], [2], [2, 4], [1, 2, 4, 5]]
 const WEB_MOD: Dictionary = {"particles": 0.8, "decor": 0.8, "proj": 0.75, "shadow_max": 4096, "splits_max": 2}
+## Escala 3D base por perfil en web (PC) y en celular. Antes las dos tenían tope en 0,8 y
+## Media, Alta y Ultra salían a la misma resolución: elegir calidad casi no se notaba.
+const WEB_SCALE: PackedFloat32Array = [0.6, 0.8, 1.0, 1.0]
+const PHONE_SCALE: PackedFloat32Array = [0.55, 0.8, 0.9, 1.0]
+## Resolución 3D en web y celular (alto en píxeles). El HUD sigue a la resolución de la pantalla.
+const RES_AUTO: int = 0
+const RES_NATIVE: int = -1
+const RES_HEIGHTS: PackedInt32Array = [1440, 1080, 900, 720, 540]
 ## Familias de props menores que se aclaran según el perfil (las grandes no cambian).
 const DENSITY_FAMILIES: PackedStringArray = ["Barrels", "Bollards", "MiniJersey", "IBeams", "Rubble"]
 
@@ -87,6 +96,11 @@ var file_path: String = DEFAULT_PATH
 var fullscreen: bool = false            # compatibilidad: = window_mode != WINDOWED
 var window_mode: WindowMode = WindowMode.WINDOWED
 var resolution_index: int = 0
+## Web y celular: RES_AUTO (dinámica), RES_NATIVE o un alto de RES_HEIGHTS.
+var res_height: int = RES_AUTO
+## Tras un cierre inesperado el ajuste automático manda sobre todo, aunque la calidad sea
+## manual, hasta que el jugador vuelva a elegir calidad o resolución.
+var _safe_mode: bool = false
 ## Clave de la última geometría aplicada: la ventana solo se toca si cambia el modo o
 ## la resolución (no al mover un deslizador de volumen ni al redimensionar a mano).
 var _applied_window_key: String = ""
@@ -147,9 +161,12 @@ func _ready() -> void:
 	load_settings()
 	if quality_auto:
 		quality = detected_quality
+	elif not _safe_mode:
+		governor.reset()
 	touch_layout.load_from(touch_file_path)
 	apply()
 	_update_fps_overlay(true)
+	get_tree().root.size_changed.connect(_on_root_resized)
 	_maybe_start_bench.call_deferred()
 
 ## Paso inicial del gobernador: los celulares empiezan recortados y suben si hay margen;
@@ -158,6 +175,7 @@ func _first_step() -> int:
 	var crashes: int = 0
 	if OS.has_feature("web"):
 		crashes = int(JavaScriptBridge.eval("window.__gavCrashes|0", true))
+	_safe_mode = crashes > 0
 	if crashes > 0:
 		return 5 if crashes == 1 else 7
 	return 2 if is_web_or_mobile() and DisplayServer.is_touchscreen_available() else 0
@@ -165,6 +183,10 @@ func _first_step() -> int:
 ## Web: ?bench=1 abre StressBench en lugar del juego (medir en el celular sin editor).
 ## Escritorio: argumento -- --bench.
 func _maybe_start_bench() -> void:
+	# La partida difiere sus conexiones al primer cuadro: cambiar de escena antes las dejaba
+	# corriendo fuera del árbol ("data.tree is null", "No se encontró el mecha").
+	for i: int in 4:
+		await get_tree().process_frame
 	var want: bool = "--bench" in OS.get_cmdline_user_args()
 	if OS.has_feature("web"):
 		want = want or bool(JavaScriptBridge.eval("new URLSearchParams(location.search).has('bench')", true))
@@ -182,6 +204,7 @@ func save_settings() -> Error:
 	cf.set_value("display", "fullscreen", window_mode != WindowMode.WINDOWED)
 	cf.set_value("display", "window_mode", int(window_mode))
 	cf.set_value("display", "resolution", resolution_index)
+	cf.set_value("display", "res_height", res_height)
 	cf.set_value("display", "vsync", vsync)
 	cf.set_value("display", "render_scale", render_scale)
 	cf.set_value("display", "max_fps", max_fps)
@@ -219,12 +242,18 @@ func load_settings() -> bool:
 	resolution_index = clampi(int(cf.get_value("display", "resolution", resolution_index)), 0, RESOLUTIONS.size() - 1)
 	vsync = cf.get_value("display", "vsync", vsync)
 	render_scale = clampf(float(cf.get_value("display", "render_scale", render_scale)), 0.5, 1.0)
+	res_height = int(cf.get_value("display", "res_height", res_height))
+	if res_height != RES_NATIVE and not RES_HEIGHTS.has(res_height):
+		res_height = RES_AUTO
 	max_fps = int(cf.get_value("display", "max_fps", max_fps))
 	squad_size = clampi(int(cf.get_value("game", "squad_size", squad_size)), 0, SquadController.MAX_ALLIES)
 	adaptive = bool(cf.get_value("display", "adaptive", adaptive))
 	quality = clampi(int(cf.get_value("graphics", "quality", int(quality))), 0, PROFILES.size() - 1) as Quality
 	# Archivos anteriores sin la clave: si ya tenían una calidad guardada, respetarla.
 	quality_auto = bool(cf.get_value("graphics", "quality_auto", not cf.has_section_key("graphics", "quality")))
+	# Archivos web anteriores al selector de resolución guardaban la escala con el tope viejo.
+	if is_web_or_mobile() and not quality_auto and not cf.has_section_key("display", "res_height"):
+		_set_base_scale()
 	show_fps = bool(cf.get_value("graphics", "show_fps", show_fps))
 	glb_models = cf.get_value("graphics", "glb_models", glb_models)
 	comic_style = bool(cf.get_value("graphics", "comic_style", comic_style))
@@ -262,13 +291,74 @@ func _apply_display() -> void:
 
 func _apply_3d_scale() -> void:
 	var vp: Window = get_tree().root
-	var s: float = effective_3d_scale(render_scale, resolution_size(), vp.size, window_mode != WindowMode.WINDOWED)
-	if adaptive:
+	var s: float = chosen_3d_scale(vp.size)
+	if governs_scale():
 		s = clampf(s * governor.scale_mult(), minf(s, 0.4), 1.0)
 	vp.scaling_3d_scale = s
 
+## Escala 3D que pidió el jugador para una ventana de ese tamaño, sin el ajuste automático.
+func chosen_3d_scale(window: Vector2i) -> float:
+	if is_web_or_mobile():
+		return scale_for_height(render_scale, res_height, window)
+	return effective_3d_scale(render_scale, resolution_size(), window, window_mode != WindowMode.WINDOWED)
+
+## Escala para que el lado corto de la imagen 3D mida `height` píxeles (≤ 0 = sin límite).
+static func scale_for_height(user_scale: float, height: int, window: Vector2i) -> float:
+	var short: int = mini(window.x, window.y)
+	var k: float = minf(1.0, float(height) / short) if height > 0 and short > 0 else 1.0
+	return clampf(user_scale * k, 0.25, 1.0)
+
+## El ajuste automático solo toca lo que está en automático: una resolución fija es exacta y
+## una calidad elegida a mano conserva sus efectos.
+func governs_scale() -> bool:
+	if not adaptive:
+		return false
+	if _safe_mode:
+		return true
+	if is_web_or_mobile():
+		return res_height == RES_AUTO
+	return window_mode == WindowMode.WINDOWED or resolution_size() == Vector2i.ZERO
+
+func is_safe_mode() -> bool:
+	return adaptive and _safe_mode
+
+func governs_effects() -> bool:
+	return adaptive and (quality_auto or _safe_mode)
+
+## Tamaño real de la imagen 3D ahora mismo.
+func render_size() -> Vector2i:
+	var vp: Window = get_tree().root
+	return Vector2i((Vector2(vp.size) * vp.scaling_3d_scale).round())
+
+## Opciones de resolución de web/celular que tienen sentido en esta pantalla.
+static func available_heights(window: Vector2i) -> PackedInt32Array:
+	var out: PackedInt32Array = [RES_AUTO, RES_NATIVE]
+	for h: int in RES_HEIGHTS:
+		if h < mini(window.x, window.y):
+			out.append(h)
+	return out
+
+func set_res_height(h: int) -> void:
+	res_height = h
+	_safe_mode = false
+	_set_base_scale()
+	governor.reset()
+	apply()
+
+func set_render_scale(v: float) -> void:
+	render_scale = clampf(v, 0.5, 1.0)
+	_safe_mode = false
+	governor.reset()
+	apply()
+
+## Girar el celular, entrar a pantalla completa o cambiar la ventana: recalcular la escala.
+func _on_root_resized() -> void:
+	_apply_3d_scale()
+	changed.emit()
+
 func set_adaptive(on: bool) -> void:
 	adaptive = on
+	_safe_mode = false
 	governor.reset()
 	apply()
 
@@ -370,7 +460,7 @@ func _apply_graphics() -> void:
 	Projectile.max_live_player = int(proj[0])
 	Projectile.max_live_enemy = int(proj[1])
 	var vp: Viewport = get_tree().root
-	vp.msaa_3d = Viewport.MSAA_2X if prof.msaa else Viewport.MSAA_DISABLED
+	vp.msaa_3d = (Viewport.MSAA_4X if prof.get("msaa_4x", false) else Viewport.MSAA_2X) if prof.msaa else Viewport.MSAA_DISABLED
 	vp.mesh_lod_threshold = float(prof.lod)
 	_apply_to_scene()
 
@@ -385,7 +475,9 @@ func _sync_style() -> void:
 func profile() -> Dictionary:
 	var prof: Dictionary = PROFILES[int(quality)].duplicate(true)
 	if is_web_or_mobile():
-		prof.msaa = false
+		# Ultra en el navegador de un PC: bordes suavizados. En celular nunca (memoria de vídeo).
+		prof.msaa = quality == Quality.ULTRA and not is_phone()
+		prof.msaa_4x = prof.msaa
 		prof.lights = false
 		prof.ssr = false
 		prof.scaling = "bilinear"
@@ -395,10 +487,16 @@ func profile() -> Dictionary:
 		prof.decor = minf(float(prof.decor), 1.0) * float(WEB_MOD.decor)
 		prof.proj = [int(prof.proj[0] * float(WEB_MOD.proj)), int(prof.proj[1] * float(WEB_MOD.proj))]
 		prof.name = String(prof.name) + " · Web"
-	return PerfGovernor.trim(prof, governor.level()) if adaptive else prof
+	return PerfGovernor.trim(prof, governor.level()) if governs_effects() else prof
 
 func is_web_or_mobile() -> bool:
 	return OS.has_feature("web") or OS.has_feature("mobile") or force_web_profile
+
+func is_phone() -> bool:
+	return OS.has_feature("mobile") or OS.has_feature("web_android") or OS.has_feature("web_ios") or force_phone_profile \
+		or (OS.has_feature("web_macos") and DisplayServer.is_touchscreen_available())   # iPad se presenta como Mac
+
+var force_phone_profile: bool = false
 
 ## Solo pruebas: simula web/móvil en escritorio.
 var force_web_profile: bool = false
@@ -566,18 +664,25 @@ func bus_volume(bus: StringName) -> float:
 func set_quality(q: int) -> void:
 	quality = clampi(q, 0, PROFILES.size() - 1) as Quality
 	quality_auto = false
+	_safe_mode = false
 	_set_base_scale()
+	governor.reset()   # lo elegido se ve entero desde el primer cuadro
 	apply()
 
 func _set_base_scale() -> void:
-	var base: float = float(PROFILES[int(quality)].scale)
-	render_scale = minf(base, 0.8) if is_web_or_mobile() or DisplayServer.is_touchscreen_available() else base
+	if not is_web_or_mobile():
+		render_scale = float(PROFILES[int(quality)].scale)
+	elif res_height != RES_AUTO:
+		render_scale = 1.0   # resolución fija: los píxeles pedidos, ni uno menos
+	else:
+		render_scale = (PHONE_SCALE if is_phone() else WEB_SCALE)[int(quality)]
 
 ## Vuelve al perfil detectado automáticamente.
 func set_quality_auto() -> void:
 	quality_auto = true
 	quality = detected_quality
 	_set_base_scale()
+	governor.reset(_first_step())
 	apply()
 
 func set_show_fps(on: bool) -> void:

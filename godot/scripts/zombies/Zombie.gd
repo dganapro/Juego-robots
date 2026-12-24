@@ -745,9 +745,11 @@ func _build() -> void:
 		MeshMerge.merge_tree(_visual, _role_of, _skin_merged_material(), _keep_piece, "z_" + String(data.id))
 	for n: Node in _visual.find_children("*", "MeshInstance3D", true, false):
 		var mi := n as MeshInstance3D
-		mi.visibility_range_end = Settings.enemy_view_distance()  # fijo al construir: requiere reiniciar escena
+		mi.visibility_range_end = Settings.enemy_view_distance()
 		mi.visibility_range_end_margin = 10.0
 		_meshes.append(mi)
+	if not Settings.changed.is_connected(_sync_view):
+		Settings.changed.connect(_sync_view)
 	_build_halo()
 	_voice = AudioStreamPlayer3D.new()
 	_voice.bus = &"SFX"
@@ -755,6 +757,13 @@ func _build() -> void:
 	_voice.max_distance = 200.0
 	_voice.max_polyphony = 2
 	add_child(_voice)
+
+## La distancia de dibujo sigue a la calidad elegida, sin reiniciar la escena.
+func _sync_view() -> void:
+	var d: float = Settings.enemy_view_distance()
+	for mi: MeshInstance3D in _meshes:
+		if is_instance_valid(mi) and mi.visibility_range_end != d:
+			mi.visibility_range_end = d
 
 ## Anillo sobre la cabeza: blanco = aturdido, naranja = ROTO (BREAK). Un nodo por
 ## zombi del pool, malla y 2 materiales compartidos por todos.

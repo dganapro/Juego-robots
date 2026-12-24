@@ -716,6 +716,9 @@ func continue_run() -> void:
 	confirm()
 
 func _process(delta: float) -> void:
+	# Web: el navegador concede la captura del ratón con retraso, a veces ya con el menú abierto.
+	if is_open() and DisplayServer.get_name() != "headless" and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED:
+		Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 	if not _open:
 		return
 	var dt: float = minf(delta / maxf(Engine.time_scale, 0.001), 0.1)

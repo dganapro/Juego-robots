@@ -90,12 +90,12 @@ func _spawn(i: int) -> MechaController:
 func _tag(m: MechaController) -> void:
 	var l := Label3D.new()
 	l.name = "AllyTag"
-	l.text = "▼"
+	l.text = "ALIADO"   # la letra de la web no trae ▼
 	l.billboard = BaseMaterial3D.BILLBOARD_ENABLED
 	l.no_depth_test = true
 	l.fixed_size = true
 	l.pixel_size = 0.0016
-	l.font_size = 26
+	l.font_size = 20
 	l.outline_size = 8
 	l.modulate = Color(0.45, 1.0, 0.6)
 	l.position = Vector3(0.0, 11.5, 0.0)

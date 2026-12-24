@@ -23,6 +23,15 @@ const C_OK := Color(0.45, 1.0, 0.6)
 ## Ajustes táctiles del esquema MOBA (pruebas).
 var touch_scale_slider: HSlider
 var resolution_option: OptionButton
+## Web y celular: alto de la imagen 3D (Settings.RES_HEIGHTS). En PC se usa resolution_option.
+var height_option: OptionButton
+var _heights: PackedInt32Array = []
+var _fullscreen_check: CheckButton
+## Lo que se está dibujando de verdad (resolución y efectos), en las dos pestañas.
+var _live_labels: Array[Label] = []
+var _live_t: float = 0.0
+var _touch_menu: bool = false
+var _picker: Panel
 ## UI Fase B: selector de calidad, escala 3D, aviso de reinicio y botón Reiniciar escena.
 var quality_option: OptionButton
 var render_scale_slider: HSlider
@@ -85,6 +94,14 @@ func _bind() -> void:
 # Abrir / cerrar
 # =====================================================================
 func _process(_delta: float) -> void:
+	# Web: el navegador concede la captura del ratón con retraso, a veces ya con el menú abierto.
+	if visible and DisplayServer.get_name() != "headless" and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED:
+		Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+	if visible and (_pages["settings"] as Control).visible:
+		_live_t -= _delta
+		if _live_t <= 0.0:
+			_live_t = 0.25
+			_refresh_live()
 	if _editing_touch or Engine.get_process_frames() == _edit_end_frame:
 		return
 	var tc := _touch_controls()
@@ -114,18 +131,32 @@ func open_moves() -> void:
 	_tabs.current_tab = _tabs.get_tab_count() - 1
 	moves_view.focus_first()
 
-## La pestaña COMBOS usa casi toda la pantalla; el resto del menú, el tamaño de siempre.
+const TAB_LIVE: int = 2   # Pantalla y Gráficos: el juego se ve detrás mientras se ajusta
+
+## La pestaña COMBOS usa casi toda la pantalla. Pantalla y Gráficos despejan el fondo y corren
+## el panel a la izquierda, para ver el cambio al instante. En celular el menú va más grande.
 func _on_tab_changed(_i: int) -> void:
-	var combos: bool = moves_view != null and (_pages["settings"] as Control).visible and _tabs.current_tab == _tabs.get_tab_count() - 1
+	var in_settings: bool = (_pages["settings"] as Control).visible
+	var combos: bool = moves_view != null and in_settings and _tabs.current_tab == _tabs.get_tab_count() - 1
+	var live: bool = in_settings and _tabs.current_tab < TAB_LIVE
 	var half := Vector2(620, 470) if combos else Vector2(470, 340)
-	_panel.offset_left = -half.x
-	_panel.offset_right = half.x
+	var view: Vector2 = get_viewport().get_visible_rect().size
+	var k: float = 1.0
+	if _touch_menu:
+		k = clampf(minf((view.y - 24.0) / (half.y * 2.0), (view.x - 24.0) / (half.x * 2.0)), 1.0, 1.5)
+	_panel.pivot_offset = half
+	_panel.scale = Vector2(k, k)
+	var shift: float = maxf(0.0, view.x * 0.5 - half.x * k - 24.0) if live else 0.0
+	_panel.offset_left = -half.x - shift
+	_panel.offset_right = half.x - shift
 	_panel.offset_top = -half.y
 	_panel.offset_bottom = half.y
+	_dim.color.a = 0.08 if live else 0.62
 	_area.size = half * 2.0 - Vector2(64, 100)
 	_tabs.custom_minimum_size = _area.size - Vector2(0, 62)
-	if (_pages["settings"] as Control).visible:
+	if in_settings:
 		_title.text = "COMBOS Y COMANDOS" if combos else "AJUSTES"
+		_refresh_graphics_state()
 	if combos and hud != null and mecha != null:
 		moves_view.open_for(hud.chassis_options(), mecha.chassis, hud.input_device())
 
@@ -134,7 +165,9 @@ func is_open() -> bool:
 
 func toggle() -> void:
 	if visible:
-		if _pages.get("main") != null and not (_pages["main"] as Control).visible:
+		if _picker != null:
+			_close_picker()
+		elif _pages.get("main") != null and not (_pages["main"] as Control).visible:
 			_show_page("main")  # Esc dentro de Ajustes/Build vuelve atrás
 		else:
 			close()
@@ -150,6 +183,8 @@ func open() -> void:
 	if DisplayServer.get_name() != "headless":
 		Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 	_glb_was = Settings.glb_models
+	_touch_menu = hud != null and hud.input_device() == MoveList.Device.TOUCH
+	_touch_lists()
 	_refresh()
 	_show_page("main")
 	opened.emit()
@@ -168,21 +203,118 @@ func close() -> void:
 # =====================================================================
 # Acciones
 # =====================================================================
-## Reconstruye la escena con el perfil vigente (aplica lo marcado con ↻).
+## Reconstruye la escena con el perfil vigente (aplica lo pendiente).
 func restart_scene() -> void:
 	Settings.restart_scene()
 
 func _refresh_graphics_state() -> void:
 	if render_scale_slider != null and not is_equal_approx(render_scale_slider.value, Settings.render_scale):
 		render_scale_slider.value = Settings.render_scale
+	if quality_option != null:
+		quality_option.select(0 if Settings.quality_auto else int(Settings.quality) + 1)
+		_quality_info.text = (PHONE_ULTRA if Settings.is_phone() and Settings.quality == Settings.Quality.ULTRA else QUALITY_INFO[int(Settings.quality)]) + (WEB_INFO if Settings.is_web_or_mobile() else "")
+	if height_option != null:
+		_fill_heights()
+	_refresh_live()
 	if restart_hint == null:
 		return
 	var pending: PackedStringArray = Settings.pending_restart()
 	var names: PackedStringArray = []
 	for k: String in pending:
 		names.append(String(Settings.RESTART_LABELS.get(k, k)))
-	restart_hint.text = "↻ Requiere Reiniciar escena: " + ", ".join(names) if not pending.is_empty() else ""
+	restart_scene_btn.visible = not pending.is_empty()
+	restart_hint.text = "Requiere reiniciar la escena: " + ", ".join(names) if not pending.is_empty() else ""
 	restart_hint.visible = not pending.is_empty()
+
+const QUALITY_INFO: PackedStringArray = [
+	"Baja: la más rápida. Sin sombras ni contorno de tinta, imagen más suave y menos partículas.",
+	"Media: equilibrio. Sombras, contorno de tinta y brillo.",
+	"Alta: imagen más nítida, sombras detalladas y lejanas, y toda la decoración.",
+	"Ultra: el máximo detalle. Bordes suavizados, sombras a gran distancia y más partículas.",
+]
+const PHONE_ULTRA: String = "Ultra: resolución completa, sombras a gran distancia y más partículas. Calienta y gasta más batería."
+const WEB_INFO: String = " En el navegador se recortan algunos efectos para no agotar la memoria."
+var _quality_info: Label
+
+## Resolución y efectos que se dibujan ahora, no los que se pidieron.
+func _refresh_live() -> void:
+	if _live_labels.is_empty():
+		return
+	if _fullscreen_check != null:
+		_fullscreen_check.set_pressed_no_signal(bool(JavaScriptBridge.eval("!!(window.GavScreen && GavScreen.on())", true)))
+	var win: Vector2i = get_tree().root.size
+	var r: Vector2i = Settings.render_size()
+	var p: Dictionary = Settings.profile()
+	var auto_cut: bool = r.y + 2 < int(win.y * Settings.chosen_3d_scale(win))
+	_live_labels[0].text = "Imagen 3D: %d × %d de %d × %d (%d %%)%s" % [r.x, r.y, win.x, win.y,
+		roundi(100.0 * r.y / maxf(win.y, 1.0)), "\nReducida por «Mantener 60 FPS». Elige una resolución fija para impedirlo." if auto_cut else ""]
+	_live_labels[1].text = "Ahora: %d × %d · sombras %s · decoración %d %% · partículas %d %%" % [r.x, r.y,
+		str(int(p.shadow)) if p.shadows else "no", roundi(float(p.decor) * 100.0), roundi(float(p.particles) * 100.0)]
+	if Settings.is_safe_mode():
+		_live_labels[1].text += "\nModo liviano: la partida anterior se cerró de golpe. Vuelve a elegir la calidad para quitarlo."
+
+func _height_name(h: int) -> String:
+	if h == Settings.RES_AUTO:
+		return "Automática (dinámica)"
+	var win: Vector2i = get_tree().root.size
+	if h == Settings.RES_NATIVE:
+		return "Nativa (%d × %d)" % [win.x, win.y]
+	var k: float = float(h) / maxf(mini(win.x, win.y), 1.0)
+	return "%dp (%d × %d)" % [h, roundi(win.x * k), roundi(win.y * k)]
+
+## Las opciones dependen de la pantalla: cambian al girar o al entrar a pantalla completa.
+func _fill_heights() -> void:
+	var now: PackedInt32Array = Settings.available_heights(get_tree().root.size)
+	if Settings.res_height > 0 and not now.has(Settings.res_height):
+		now.append(Settings.res_height)
+	var names: Array = Array(now).map(_height_name)
+	if now != _heights or height_option.get_item_text(1) != names[1]:
+		_heights = now
+		height_option.clear()
+		for n: String in names:
+			height_option.add_item(n)
+	height_option.select(maxi(_heights.find(Settings.res_height), 0))
+
+## Celular: un PopupMenu es otra ventana y no recibe los toques (se abría y se cerraba sin
+## dejar elegir). Encima de cada lista va un botón que muestra las opciones dentro del panel.
+func _touch_lists() -> void:
+	_close_picker()
+	for n: Node in _panel.find_children("TouchList", "Button", true, false):
+		(n as Button).visible = _touch_menu
+
+func _close_picker() -> void:
+	if _picker != null:
+		_picker.queue_free()
+		_picker = null
+
+func _open_picker(title: String, o: OptionButton) -> void:
+	_close_picker()
+	_picker = Panel.new()
+	var sb := StyleBoxFlat.new()
+	sb.bg_color = Color(0.02, 0.06, 0.09, 1.0)
+	_picker.add_theme_stylebox_override(&"panel", sb)
+	_picker.position = _area.position
+	_picker.size = _area.size
+	_panel.add_child(_picker)
+	var col := VBoxContainer.new()
+	col.set_anchors_preset(Control.PRESET_FULL_RECT)
+	col.add_theme_constant_override(&"separation", 8)
+	_picker.add_child(col)
+	_label(col, title, 24, C_HUD)
+	for i: int in o.item_count:
+		var b := _button(col, o.get_item_text(i), func() -> void:
+			_close_picker()
+			o.select(i)
+			o.item_selected.emit(i))
+		if i == o.selected:
+			b.add_theme_color_override(&"font_color", C_OK)
+			b.text = "• " + b.text
+	_button(col, "Cancelar", _close_picker)
+
+## Web: la página pide la pantalla completa (dentro del toque reciente) y el modo horizontal.
+func _web_fullscreen(on: bool) -> void:
+	if OS.has_feature("web"):
+		JavaScriptBridge.eval("window.GavScreen && GavScreen.set(%s)" % ("true" if on else "false"), true)
 
 func restart_wave() -> void:
 	if director != null and director.is_running():
@@ -279,6 +411,7 @@ func _build() -> void:
 	NetSession.status_changed.connect(func(_t: String) -> void: _refresh_net())
 
 func _show_page(page: String) -> void:
+	_close_picker()
 	for k: String in _pages:
 		(_pages[k] as Control).visible = k == page
 	_title.text = {"main": "PAUSA", "settings": "AJUSTES", "build": "BUILD", "stats": "ESTADÍSTICAS DE LA PARTIDA",
@@ -339,9 +472,11 @@ func _refresh() -> void:
 		lines.append("Oleada %d · bajas %d · récord oleada %d" % [director.wave, director.kills, director.best_wave])
 	lines.append("Mejor cadena BREAK: ×%d" % GameFeelManager.best_break_chain)
 	lines.append("")
-	lines.append("Esc / Start: reanudar · flechas o stick: navegar")
-	_summary.text = "\n".join(lines)
 	var touch: bool = hud != null and hud.input_device() == MoveList.Device.TOUCH
+	if not touch:
+		lines.append("Esc / Start: reanudar · flechas o stick: navegar")
+	_summary.text = "\n".join(lines)
+	(_first_focus["main"] as Button).text = "Reanudar" if touch else "Reanudar  (Esc)"
 	_guide_btn.visible = touch
 	_moves_btn.text = "Combos y comandos" + ("  (F1)" if hud != null and hud.input_device() == MoveList.Device.PC else "")
 	_restart_btn.disabled = director == null or not director.is_running() or NetSession.is_client()
@@ -361,27 +496,37 @@ func _build_settings(area: Control) -> Control:
 	_tabs = tabs
 	# --- Pantalla ---
 	var disp := _tab(tabs, "Pantalla")
-	var desktop: bool = not OS.has_feature("web") and not OS.has_feature("mobile")
-	var wm := _option(disp, "Modo de ventana", Array(Settings.WINDOW_MODE_NAMES), int(Settings.window_mode), func(i: int) -> void:
-		Settings.set_window_mode(i))
-	wm.disabled = not desktop  # en web: botón ⛶ de la página; en móvil siempre completa
-	_first_focus["settings"] = wm
-	# Solo las resoluciones que caben en el monitor (Nativa siempre).
+	var desktop: bool = not Settings.is_web_or_mobile()
+	if desktop:
+		var wm := _option(disp, "Modo de ventana", Array(Settings.WINDOW_MODE_NAMES), int(Settings.window_mode), func(i: int) -> void:
+			Settings.set_window_mode(i))
+		_first_focus["settings"] = wm
+	elif OS.has_feature("web"):
+		_fullscreen_check = _check(disp, "Pantalla completa", false, _web_fullscreen)
+	# PC: solo las resoluciones que caben en el monitor (Nativa siempre).
 	var avail: PackedInt32Array = Settings.available_resolutions(DisplayServer.screen_get_size())
 	var res_names: Array = []
 	for i: int in avail:
 		res_names.append(String(Settings.RESOLUTIONS[i].name))
 	resolution_option = _option(disp, "Resolución", res_names, maxi(avail.find(Settings.resolution_index), 0), func(i: int) -> void:
 		Settings.set_resolution(avail[i]))
-	resolution_option.disabled = not desktop
-	_check(disp, "V-Sync (sin tearing; desactivar puede subir FPS y calor)", Settings.vsync, func(v: bool) -> void:
-		Settings.vsync = v
-		Settings.apply())
-	_check(disp, "Mantener 60 FPS (baja resolución y efectos si hace falta)", Settings.adaptive, func(v: bool) -> void:
-		Settings.set_adaptive(v))
+	(resolution_option.get_parent() as Control).visible = desktop
+	if not desktop:
+		height_option = _option(disp, "Resolución", ["", ""], 0, func(i: int) -> void:
+			Settings.set_res_height(_heights[i]))
+		_first_focus["settings"] = height_option
 	render_scale_slider = _slider(disp, "Escala de resolución 3D", Settings.render_scale, 0.5, 1.0, 0.05, func(v: float) -> void:
-		Settings.render_scale = v
-		Settings.apply(), true)
+		if not is_equal_approx(v, Settings.render_scale):
+			Settings.set_render_scale(v), true)
+	var live := _label(disp, "", 18, C_OK)
+	live.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_live_labels.append(live)
+	if not OS.has_feature("web"):   # en el navegador siempre está activo: el interruptor no hacía nada
+		_check(disp, "V-Sync (sin cortes en la imagen; desactivar puede subir FPS y calor)", Settings.vsync, func(v: bool) -> void:
+			Settings.vsync = v
+			Settings.apply())
+	_check(disp, "Mantener 60 FPS (ajusta solo lo que esté en automático)", Settings.adaptive, func(v: bool) -> void:
+		Settings.set_adaptive(v))
 	_option(disp, "Límite de FPS (bajar = menos ventilador)", ["Sin límite", "30", "60", "120"],
 		maxi(Settings.FPS_OPTIONS.find(Settings.max_fps), 0), func(i: int) -> void:
 			Settings.max_fps = Settings.FPS_OPTIONS[i]
@@ -392,15 +537,20 @@ func _build_settings(area: Control) -> Control:
 	# además el modificador Web (sin MSAA ni destellos, menos props y proyectiles).
 	var det_name: String = String(Settings.PROFILES[int(Settings.detected_quality)].name)
 	quality_option = _option(gfx, "Calidad", ["Auto (%s · %s)" % [det_name, Settings.detected_reason], "Baja (sin sombras)", "Media", "Alta",
-		"Ultra (GPU dedicada)"], 0 if Settings.quality_auto else int(Settings.quality) + 1, func(i: int) -> void:
+		"Ultra"], 0 if Settings.quality_auto else int(Settings.quality) + 1, func(i: int) -> void:
 			if i == 0:
 				Settings.set_quality_auto()
 			else:
 				Settings.set_quality(i - 1))
+	_quality_info = _label(gfx, "", 18, C_DIM)
+	_quality_info.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	var live2 := _label(gfx, "", 18, C_OK)
+	live2.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_live_labels.append(live2)
 	# Ajustes que solo cambian al reconstruir la escena (los demás se aplican al instante).
 	restart_hint = _label(gfx, "", 16, Color(1.0, 0.78, 0.35))
 	restart_hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	restart_scene_btn = _button(gfx, "↻ Reiniciar escena", restart_scene)
+	restart_scene_btn = _button(gfx, "Reiniciar escena", restart_scene)
 	Settings.changed.connect(_refresh_graphics_state)
 	_refresh_graphics_state()
 	_check(gfx, "Mostrar FPS, ms y llamadas de dibujo", Settings.show_fps, func(v: bool) -> void:
@@ -413,7 +563,6 @@ func _build_settings(area: Control) -> Control:
 		Settings.apply()
 		if mecha != null and mecha.chassis != null:
 			mecha.apply_chassis(mecha.chassis))  # reconstruye el mecha con/sin modelos
-	_label(gfx, "Baja: escala 3D 75 % (FSR), sin sombras ni glow, 45 % de props y partículas. Media: 85 % (FSR), sombras 2048 suaves, glow, niebla de altura, 75 %. Alta: 100 %, sombras 4096 en 2 cortes, SSAO, MSAA y destellos. Ultra: FSR2 nativo, sombras 8192 en 4 cortes, SSAO alto, glow amplio, reflejos SSR, más partículas y enemigos visibles más lejos. Web/móvil: sin MSAA, destellos ni SSR, bilinear y algo menos de props. Al elegir perfil la escala 3D vuelve a su base. ↻ = requiere Reiniciar escena (distancia de dibujo de enemigos).", 14, C_DIM).autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	# --- Audio ---
 	var aud := _tab(tabs, "Audio")
 	_slider(aud, "Volumen general", Settings.master_volume, 0.0, 1.0, 0.05, func(v: float) -> void:
@@ -482,7 +631,9 @@ func _build_settings(area: Control) -> Control:
 	moves_view.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	_tab(tabs, "Combos").add_child(moves_view)
 	tabs.tab_changed.connect(_on_tab_changed)
-	_button(page, "Volver", func() -> void: _show_page("main"))
+	_button(page, "Volver", func() -> void:
+		Settings.save_settings()
+		_show_page("main"))
 	return page
 
 # ---------------------------------------------------------------------
@@ -689,4 +840,12 @@ func _option(parent: Node, text: String, items: Array, selected: int, cb: Callab
 	o.add_theme_font_size_override(&"font_size", 18)
 	o.item_selected.connect(cb)
 	row.add_child(o)
+	var t := Button.new()
+	t.name = "TouchList"
+	t.flat = true
+	t.visible = false
+	t.focus_mode = Control.FOCUS_NONE
+	t.set_anchors_preset(Control.PRESET_FULL_RECT)
+	t.pressed.connect(func() -> void: _open_picker(text, o))
+	o.add_child(t)
 	return o
