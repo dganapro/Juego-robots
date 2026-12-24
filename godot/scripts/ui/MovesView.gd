@@ -147,7 +147,20 @@ func _row(m: Dictionary, c: ChassisData) -> void:
 	k.size_flags_horizontal = Control.SIZE_SHRINK_END
 	h.add_child(k)
 
+## Arrastrar con el dedo mueve la lista (ScrollContainer solo no lo hace con los
+## toques que reenvía TouchControls).
+var _drag_y: float = 0.0
+
+func _touch_scroll(event: InputEvent) -> void:
+	if event is InputEventScreenTouch:
+		_drag_y = float(_scroll.scroll_vertical)
+	elif event is InputEventScreenDrag and _scroll.get_global_rect().has_point((event as InputEventScreenDrag).position):
+		_drag_y = clampf(_drag_y - (event as InputEventScreenDrag).relative.y, 0.0, maxf(_list.size.y - _scroll.size.y, 0.0))
+		_scroll.scroll_vertical = int(_drag_y)
+
 func _input(event: InputEvent) -> void:
+	if is_visible_in_tree():
+		_touch_scroll(event)
 	if not is_visible_in_tree() or not (event is InputEventJoypadButton) or not event.is_pressed():
 		return
 	match (event as InputEventJoypadButton).button_index:

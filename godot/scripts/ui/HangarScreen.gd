@@ -373,7 +373,7 @@ func _select(i: int) -> void:
 	_refresh_forms(c)
 	_fill_info(c)
 	_show_model(c)
-	_hint.text = "Toca un mecha (o arriba/abajo) · arrastra el modelo para girarlo · izq./der. cambia la forma · ELEGIR para entrar" + (" · Esc volver" if can_cancel else "")
+	_hint.text = "Toca un mecha (o arriba/abajo) · arrastra el modelo para girarlo · izq./der. cambia la forma · ELEGIR (Enter o A) para entrar" + (" · Esc volver" if can_cancel else "")
 
 func selected_chassis() -> ChassisData:
 	return chassis_list[selected] if selected < chassis_list.size() else null

@@ -217,6 +217,7 @@ func _run_only(group: String) -> void:
 			await _test_cmd_touch_guide()
 			await _test_cmd_touch_brake()
 			await _test_cmd_titan_finisher()
+			await _test_pad_menus()
 		"cuerpo":
 			_test_e8_same_figure()
 			_test_e8_no_shrink()
@@ -7107,6 +7108,18 @@ func _test_cmd_moves_screen() -> void:
 	var n_special: int = v._list.get_child_count()
 	v.step_robot(1)
 	var next: bool = v.chassis_list[v.index].id != gv3.chassis.id
+	# Arrastrar el dedo hacia arriba baja la lista hasta el último movimiento.
+	v.set_cat(MoveList.Cat.BASIC)
+	await get_tree().process_frame
+	await get_tree().process_frame
+	var dg := InputEventScreenDrag.new()
+	dg.position = v._scroll.get_global_rect().get_center()
+	dg.relative = Vector2(0.0, -4000.0)
+	v._input(InputEventScreenTouch.new())
+	v._input(dg)
+	await get_tree().process_frame
+	var last := v._list.get_child(v._list.get_child_count() - 1) as Control
+	next = next and v._scroll.scroll_vertical > 0 and last.get_global_rect().end.y <= v._scroll.get_global_rect().end.y + 2.0
 	v.set_device(PAD)
 	await get_tree().process_frame
 	await get_tree().process_frame
@@ -7208,3 +7221,54 @@ func _test_cmd_titan_finisher() -> void:
 	await _reset_gv3()
 	_check("TITÁN-01: un ligero o dos + pesado = lanzador; tres + pesado = remate, como en los demás",
 		labels == PackedStringArray(["launcher", "launcher", "finisher"]), str(labels))
+
+func _pad(button: JoyButton) -> void:
+	for down: bool in [true, false]:
+		var ev := InputEventJoypadButton.new()
+		ev.button_index = button
+		ev.pressed = down
+		Input.parse_input_event(ev)
+		await _frames(3)
+		await get_tree().process_frame
+
+## Solo con el mando: elegir robot en el hangar, entrar en COMBOS desde la pausa y volver con B.
+func _test_pad_menus() -> void:
+	await _reset_gv3(Vector3(20.0, 0.0, 100.0))
+	var hud := main.get_node("HUD") as HUD
+	var pm := main.get_node("PauseMenu") as PauseMenu
+	var before: ChassisData = gv3.chassis
+	hud.open_hangar_screen()
+	while hud.hangar_screen.is_loading():
+		await get_tree().process_frame
+	await _frames(5)
+	await _pad(JOY_BUTTON_DPAD_DOWN)
+	var want: ChassisData = hud.hangar_screen.selected_chassis()
+	await _pad(JOY_BUTTON_A)
+	var limit: int = 300   # pantalla «CARGANDO»
+	while hud.is_hangar_screen_open() and limit > 0:
+		limit -= 1
+		await _frames(1)
+	await _frames(10)
+	var chosen: bool = not hud.is_hangar_screen_open() and gv3.chassis.id == want.id and want.id != before.id
+	await _pad(JOY_BUTTON_START)
+	var paused: bool = pm.is_open()
+	await _pad(JOY_BUTTON_DPAD_DOWN)
+	await _pad(JOY_BUTTON_A)
+	var combos: bool = pm.moves_view.is_visible_in_tree() and pm.moves_view.device == PAD
+	var i0: int = pm.moves_view.index
+	await _pad(JOY_BUTTON_RIGHT_SHOULDER)
+	var next: bool = pm.moves_view.index != i0
+	await _pad(JOY_BUTTON_DPAD_DOWN)
+	var row: bool = pm.moves_view._list.is_ancestor_of(get_viewport().gui_get_focus_owner())
+	await _pad(JOY_BUTTON_B)
+	var back: bool = pm.is_open() and (pm._pages["main"] as Control).visible
+	await _pad(JOY_BUTTON_B)
+	var closed: bool = not pm.is_open()
+	if hud.director != null:
+		hud.director.phase = WaveDirector.Phase.IDLE
+	hud._pad_active = false
+	gv3.apply_chassis(before)
+	await _reset_gv3()
+	_check("Mando en menús: A elige en el hangar y abre COMBOS desde la pausa, RB cambia de robot, la cruceta entra en la lista y B vuelve",
+		chosen and paused and combos and next and row and back and closed,
+		"elige %s · pausa %s · combos %s · RB %s · fila %s · atrás %s · cierra %s" % [chosen, paused, combos, next, row, back, closed])

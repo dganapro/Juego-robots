@@ -1249,7 +1249,7 @@ func _poll_picker_input() -> void:
 				_pick(i)
 				return
 		if _picker_mode == "upgrade" and director != null:
-			_picker_timer.text = ("Toca una carta · la siguiente oleada empieza en %d s" if _touch_layout_on else "1-3 o clic · la siguiente oleada empieza en %d s") % int(ceil(director.time_left()))
+			_picker_timer.text = ("Toca una carta · la siguiente oleada empieza en %d s" if _touch_layout_on else ("Cruceta: izquierda, arriba o derecha" if uses_pad() else "1-3 o clic") + " · la siguiente oleada empieza en %d s") % int(ceil(director.time_left()))
 	elif mecha.input.just_pressed(InputSetup.HANGAR) and director != null and not is_hangar_screen_open() \
 			and (director.phase == WaveDirector.Phase.INTERMISSION or not director.is_running()):
 		open_hangar_screen()

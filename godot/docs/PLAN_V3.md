@@ -918,3 +918,9 @@ Una sola fuente, `scripts/ui/MoveList.gd`: lee las teclas y el mando del Input M
 - **TITÁN-01**: su combo tiene 2 ligeros, así que «tres ligeros + pesado» daba lanzador y nunca remate. `MeleeSystem._looped` cuenta el tercero seguido. Los otros 6 no cambian.
 - Pruebas: 183 (`GODOT_TEST_ONLY=comandos`). `_test_hud_readability` comprueba ahora el panel en lugar de la línea de ayuda.
 - Capturas: `tools/snap_commands.tscn -- <carpeta>`.
+
+**Recorrido de prueba en Chrome (PC, toques y mando simulados), corregido:**
+- Mando en menús: Godot 4.7 no asigna A ni B a `ui_accept`/`ui_cancel`; no se podía elegir robot ni usar la pausa. `InputSetup._bind_menu_pad`; B vuelve atrás en `PauseMenu`.
+- PlayStation en web: Godot da el mismo nombre a todos los mandos; `PadGlyphs` pregunta al navegador. Símbolos dibujados con trazos en `KeyRow`.
+- COMBOS en celular: la lista se arrastra con el dedo (`MovesView._touch_scroll`).
+- Pruebas: 184.

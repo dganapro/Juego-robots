@@ -31,7 +31,22 @@ static func style() -> Style:
 	for d: int in Input.get_connected_joypads():
 		if is_playstation_name(Input.get_joy_name(d)):
 			return Style.PLAYSTATION
-	return Style.XBOX
+	return Style.PLAYSTATION if _web_says_playstation() else Style.XBOX
+
+## En la web Godot llama a todos los mandos estándar igual ("Standard Gamepad
+## Mapping"): el nombre real solo lo sabe el navegador. Se consulta cada 2 s.
+static var _web_ps: bool = false
+static var _web_next_ms: int = 0
+
+static func _web_says_playstation() -> bool:
+	if not OS.has_feature("web") or Input.get_connected_joypads().is_empty():
+		return false
+	var now: int = Time.get_ticks_msec()
+	if now >= _web_next_ms:
+		_web_next_ms = now + 2000
+		var ids: Variant = JavaScriptBridge.eval("Array.from(navigator.getGamepads?navigator.getGamepads():[]).map(g=>g?g.id:'').join('|')", true)
+		_web_ps = is_playstation_name(str(ids))
+	return _web_ps
 
 ## Texto simple (sin imágenes): L1/R1/R2… y para las caras "Cruz"/"Círculo"…
 static func key_text(token: String) -> String:

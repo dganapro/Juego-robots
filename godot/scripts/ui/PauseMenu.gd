@@ -114,6 +114,12 @@ func _process(_delta: float) -> void:
 
 ## F1: abre los combos del robot actual; otra vez, vuelve al juego.
 func _unhandled_input(event: InputEvent) -> void:
+	# B del mando: vuelve atrás (en la página principal, al juego).
+	var pad := event as InputEventJoypadButton
+	if pad != null and pad.pressed and pad.button_index == JOY_BUTTON_B and visible:
+		toggle()
+		get_viewport().set_input_as_handled()
+		return
 	var key := event as InputEventKey
 	if key == null or not key.pressed or key.echo or key.physical_keycode != KEY_F1 or _editing_touch:
 		return

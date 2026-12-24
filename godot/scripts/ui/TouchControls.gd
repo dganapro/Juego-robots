@@ -998,7 +998,7 @@ func _draw_guide(ci: Control) -> void:
 		_badge(ci, Vector2(box.position.x + 40.0 * u, y + row_h * 0.5), r[0], u)
 		var base: float = y + row_h * 0.5 + 8.0 * u
 		ci.draw_string(_font, Vector2(box.position.x + 76.0 * u, base), r[2], HORIZONTAL_ALIGNMENT_LEFT, 160.0 * u, int(21 * u), Color(1.0, 0.86, 0.45))
-		ci.draw_string(_font, Vector2(box.position.x + 240.0 * u, base), r[3], HORIZONTAL_ALIGNMENT_LEFT, box.size.x - 250.0 * u, int(20 * u), Color(0.92, 0.97, 1.0))
+		ci.draw_string(_font, Vector2(box.position.x + 240.0 * u, base), r[3], HORIZONTAL_ALIGNMENT_LEFT, -1, _fit_font(r[3], box.size.x - 262.0 * u, int(20 * u)), Color(0.92, 0.97, 1.0))
 		_badge(ci, r[1], r[0], _px(1.0))
 	_text(ci, Vector2(box.get_center().x, box.end.y - 30.0 * u), "Toca la pantalla para jugar", int(22 * u), Color(0.5, 0.91, 1.0))
 
@@ -1019,6 +1019,11 @@ func guide_box(n: int) -> Rect2:
 	var k: float = minf(minf(_px(1.0), room / GUIDE_W), (s.y - _px(140.0)) / tall)
 	var box := Vector2(GUIDE_W, tall) * k
 	return Rect2(Vector2(edge if lefty else edge - box.x, maxf((s.y - box.y) * 0.5, _px(120.0))), box)
+
+## Tamaño de letra para que el texto entre entero (nombres largos de habilidad).
+func _fit_font(text: String, width: float, fs: int) -> int:
+	var w: float = _font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x
+	return fs if w <= width else int(fs * width / w)
 
 func _badge(ci: Control, c: Vector2, n: int, u: float) -> void:
 	ci.draw_circle(c, 18.0 * u, Color(1.0, 0.82, 0.35))

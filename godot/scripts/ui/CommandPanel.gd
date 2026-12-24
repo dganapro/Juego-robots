@@ -50,7 +50,7 @@ func row_text(id: StringName) -> String:
 
 func _draw() -> void:
 	var font: Font = ThemeDB.fallback_font
-	draw_rect(Rect2(Vector2.ZERO, size), HUD.C_BG)
+	draw_rect(Rect2(Vector2.ZERO, size), Color(HUD.C_BG, 0.78))
 	draw_rect(Rect2(0.0, 0.0, size.x, 2.0), HUD.C_HUD)
 	draw_string(font, Vector2(PAD, 21.0), "CONTROLES · " + _title, HORIZONTAL_ALIGNMENT_LEFT, W - PAD * 2.0, 15, HUD.C_HUD)
 	for i: int in rows.size():

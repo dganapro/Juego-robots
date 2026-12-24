@@ -78,13 +78,31 @@ static func _w(font: Font, s: String, fs: int) -> float:
 static func _string(ci: CanvasItem, font: Font, left_mid: Vector2, s: String, fs: int, col: Color) -> void:
 	ci.draw_string(font, left_mid + Vector2(0.0, fs * 0.36), s, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, col)
 
+## Símbolo de PlayStation con trazos: nítido a cualquier tamaño (la textura se dentaba a 20 px).
+static func _ps_face(ci: CanvasItem, c: Vector2, h: float, kind: StringName) -> void:
+	var col: Color = PadGlyphs.PS_COLORS[kind]
+	var w: float = maxf(h * 0.09, 1.8)
+	var s: float = h * 0.23
+	ci.draw_circle(c, h * 0.5, Color(0.05, 0.09, 0.13), true, -1.0, true)
+	ci.draw_arc(c, h * 0.47, 0.0, TAU, 32, Color(0.62, 0.74, 0.84, 0.7), 1.0, true)
+	match kind:
+		&"cross":
+			ci.draw_line(c + Vector2(-s, -s), c + Vector2(s, s), col, w, true)
+			ci.draw_line(c + Vector2(-s, s), c + Vector2(s, -s), col, w, true)
+		&"circle":
+			ci.draw_arc(c, s * 1.1, 0.0, TAU, 32, col, w, true)
+		&"square":
+			ci.draw_polyline(PackedVector2Array([c + Vector2(-s, -s), c + Vector2(s, -s), c + Vector2(s, s), c + Vector2(-s, s), c + Vector2(-s, -s - w * 0.5)]), col, w, true)
+		_:
+			var up := Vector2(0.0, -s * 1.15)
+			ci.draw_polyline(PackedVector2Array([c + up, c + up.rotated(TAU / 3.0), c + up.rotated(-TAU / 3.0), c + up, c + up.rotated(TAU / 3.0) * 0.9 + up * 0.1]), col, w, true)
+
 static func _key(ci: CanvasItem, font: Font, p: Vector2, s: String, dev: MoveList.Device, h: float, fs: int) -> float:
 	if dev == MoveList.Device.PAD and FACE.has(s):
 		if ci != null:
 			var c: Vector2 = p + Vector2(h, h) * 0.5
 			if PadGlyphs.style() == PadGlyphs.Style.PLAYSTATION:
-				ci.draw_circle(c, h * 0.5, Color(0.05, 0.09, 0.13))
-				ci.draw_texture_rect(PadGlyphs.texture(PadGlyphs.PS_FACE[s]), Rect2(p, Vector2(h, h)), false)
+				_ps_face(ci, c, h, PadGlyphs.PS_FACE[s])
 			else:
 				ci.draw_circle(c, h * 0.5, Color(0.05, 0.09, 0.13))
 				ci.draw_arc(c, h * 0.46, 0.0, TAU, 32, FACE[s], maxf(h * 0.07, 1.5), true)

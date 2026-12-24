@@ -117,6 +117,13 @@ func _enter_tree() -> void:
 	_define(PICK_4, 0.5, [_key(KEY_4), _button(JOY_BUTTON_DPAD_DOWN)])
 	_define(PICK_5, 0.5, [_key(KEY_5)])
 	_define(SALVO, 0.5, [_key(KEY_X), _button(JOY_BUTTON_DPAD_UP)])
+	_bind_menu_pad()
+
+## Godot no asigna A ni B a los menús: sin esto, con mando no se podía elegir
+## robot en el hangar ni pulsar los botones de la pausa.
+func _bind_menu_pad() -> void:
+	InputMap.action_add_event(&"ui_accept", _button(JOY_BUTTON_A))
+	InputMap.action_add_event(&"ui_cancel", _button(JOY_BUTTON_B))
 
 func _physics_process(delta: float) -> void:
 	_update_slash(delta)
