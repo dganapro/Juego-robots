@@ -923,4 +923,4 @@ Una sola fuente, `scripts/ui/MoveList.gd`: lee las teclas y el mando del Input M
 - Mando en menús: Godot 4.7 no asigna A ni B a `ui_accept`/`ui_cancel`; no se podía elegir robot ni usar la pausa. `InputSetup._bind_menu_pad`; B vuelve atrás en `PauseMenu`.
 - PlayStation en web: Godot da el mismo nombre a todos los mandos; `PadGlyphs` pregunta al navegador. Símbolos dibujados con trazos en `KeyRow`.
 - COMBOS en celular: la lista se arrastra con el dedo (`MovesView._touch_scroll`).
-- Pruebas: 184.
+- Pruebas:  (con los ajustes de calidad integrados).
