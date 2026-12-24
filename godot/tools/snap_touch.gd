@@ -1,5 +1,5 @@
 extends Node
-## Capturas del diseño táctil MOBA: normal y con el selector de formas abierto.
+## Capturas del diseño táctil MOBA: robot, caza, guardián y selector de formas abierto.
 ## xvfb-run godot --rendering-driver opengl3 --resolution 2340x1080 res://tools/snap_touch.tscn -- <prefijo> [chasis]
 
 func _ready() -> void:
@@ -28,6 +28,15 @@ func _ready() -> void:
 	for i: int in 40:
 		await get_tree().physics_frame
 	await _shot(args[0] + "_normal.png")
+	for md: Array in [[MechaController.Mode.JET, "_caza"], [MechaController.Mode.GUARDIAN, "_guardian"]]:
+		m.complete_transform(md[0])
+		m.global_position.y += 12.0
+		for i: int in 30:
+			await get_tree().physics_frame
+		await _shot(args[0] + md[1] + ".png")
+	m.complete_transform(MechaController.Mode.ROBOT)
+	for i: int in 30:
+		await get_tree().physics_frame
 	var p: Vector2 = Settings.touch_layout.resolve(get_viewport().get_visible_rect().size)[&"transform"].pos
 	var ev := InputEventScreenTouch.new()
 	ev.index = 0

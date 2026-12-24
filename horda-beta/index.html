@@ -74,7 +74,7 @@ body.touch .keys,body.touch .desk-only{display:none}
 <div id="boot">
   <div class="card">
     <h1>Escuadrón Gaviota · Horda</h1>
-    <p class="sub">4 mechas contra hordas de zombis · Godot 4.7 para web · <b>build 2026-12-24 09:11</b></p>
+    <p class="sub">4 mechas contra hordas de zombis · Godot 4.7 para web · <b>build 2026-12-24 09:47</b></p>
     <ul class="keys">
       <li><kbd>WASD</kbd>Mover</li>
       <li><kbd>Mouse</kbd>Mirar (flechas si no se captura)</li>
@@ -95,7 +95,7 @@ body.touch .keys,body.touch .desk-only{display:none}
       <li><b>Pulgar izquierdo:</b> joystick (aparece donde toques). <b>FORMA:</b> toque = transformar, mantener = elegir.</li>
       <li><b>ATAQUE:</b> mantener = ráfaga · toque cerca de un enemigo = espada.</li>
       <li><b>ESPADA:</b> toque = combo · mantener = golpe pesado.</li>
-      <li><b>BOOST:</b> mantener = correr · dos toques = dash. Arrastra CAÑÓN o SALVA para apuntar; a la X para cancelar.</li>
+      <li><b>BOOST:</b> mantener = correr · dos toques = dash. <b>En vuelo:</b> SUBIR y BAJAR. Arrastra CAÑÓN o SALVA para apuntar; a la X para cancelar.</li>
     </ul>
     <div class="bar"><i id="fill"></i></div>
     <div class="row">
@@ -212,7 +212,7 @@ window.GavGuard = (() => {
       const ext = gl.getExtension('WEBGL_debug_renderer_info');
       gpu = gl.getParameter(ext ? ext.UNMASKED_RENDERER_WEBGL : gl.RENDERER);
     } catch (e) { gpu = 'sin WebGL'; }
-    return ['Escuadrón Gaviota · build 2026-12-24 09:11', navigator.userAgent, 'GPU: ' + gpu,
+    return ['Escuadrón Gaviota · build 2026-12-24 09:47', navigator.userAgent, 'GPU: ' + gpu,
       `Pantalla: ${innerWidth}×${innerHeight} @${devicePixelRatio} · memoria: ${navigator.deviceMemory || '?'} GB`,
       'Cierres seguidos: ' + st.crashes, ...st.lines].join('\n');
   };
@@ -384,7 +384,7 @@ document.getElementById('canvas').addEventListener('webglcontextlost', (e) => {
     state.textContent = 'Error';
   };
 
-  const config = {"args": [], "canvasResizePolicy": 2, "emscriptenPoolSize": 8, "ensureCrossOriginIsolationHeaders": false, "executable": "index", "experimentalVK": false, "fileSizes": {"index.pck": 6750476, "index.wasm": 39514754}, "focusCanvas": true, "gdextensionLibs": [], "godotPoolSize": 4, "serviceWorker": "index.service.worker.js"};
+  const config = {"args": [], "canvasResizePolicy": 2, "emscriptenPoolSize": 8, "ensureCrossOriginIsolationHeaders": false, "executable": "index", "experimentalVK": false, "fileSizes": {"index.pck": 12815996, "index.wasm": 39514754}, "focusCanvas": true, "gdextensionLibs": [], "godotPoolSize": 4, "serviceWorker": "index.service.worker.js"};
   config.onPrintError = (...a) => { console.error(...a); window.GavGuard.engineError(a.join(' ')); };
   const engine = new Engine(config);
   document.getElementById('crashReload').addEventListener('click', () => location.reload());

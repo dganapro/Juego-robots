@@ -45,6 +45,9 @@ const MOBA: Dictionary = {
 	&"fire": [200, 210, 120, "b"], &"melee": [108, 384, 62, "b"],
 	&"cannon": [446, 167, 62, "b"], &"salvo": [405, 353, 62, "b"], &"boost": [243, 456, 62, "b"],
 	&"special": [388, 563, 70, "b"], &"lock": [572, 262, 62, "b"], &"vertical": [112, 520, 58, "b"],
+	# En vuelo: BAJAR justo debajo de SUBIR (el sitio de ESPADA, que el caza no usa); en
+	# guardián la espada pasa a un hueco propio.
+	&"descend": [108, 384, 58, "b"], &"melee_air": [253, 585, 56, "b"],
 	&"transform": [560, 415, 62, "b"], &"hangar": [-124, 88, 42, "t", "c"],
 }
 ## Ids del abanico de habilidades (arrastrar para apuntar) en MOBA.

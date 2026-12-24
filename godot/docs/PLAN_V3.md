@@ -904,5 +904,6 @@ Rama `etapa-controles-pc-tactil`. Puntos 1 a 4 del plan aprobado.
 
 - `shell.html`: `beforeunload` pide confirmación al cerrar o recargar en plena partida (solo PC, solo jugando).
 - Mando sin cambios. El selector de formas se abre hacia la izquierda y arriba.
+- **Vuelo táctil**: SUBIR (el mismo sitio de SALTO) y BAJAR justo debajo, en caza, guardián y helicóptero; arrastrar desde ellos gira la cámara. BOOST ya no sube: en vuelo solo hace dash. En guardián, ESPADA pasa a `melee_air`.
 - Pruebas: 172. Se actualizaron tres que fijaban la conducta anterior: `_test_moba_auto_melee_priority`, `_test_sprint_dash_keys` y `_test_e4_touch_rail`.
 - Captura: `tools/snap_touch.tscn -- <prefijo> [chasis]`.

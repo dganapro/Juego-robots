@@ -273,9 +273,93 @@ func _build(data: ChassisData) -> Node3D:
 		_apply_models(visual)
 		if data.style == ChassisData.Style.KAGE:
 			KageKit.attach(visual, _m, data)
+		if merge_enabled and VehicleMorph.attach_kit(visual, data, _m):
+			_apply_baked(visual)
 	if merge_enabled:
 		_merge(visual)
 	return visual
+
+## E8: el casco de las formas vehículo es el robot plegado, horneado (tools/bake_vehicles.tscn). Se
+## conservan los nodos que usa el juego (Airframe, bocas, toberas, rotor); lo demás se reemplaza.
+func _apply_baked(visual: Node3D) -> void:
+	var specs: Dictionary = VehicleMorph.SPECS[_data.id]
+	for fname: String in specs:
+		var path: String = VehicleMorph.baked_path(_data.model_set, fname)
+		if ResourceLoader.exists(path):
+			_mount_baked(visual, fname, specs[fname], load(path) as ArrayMesh)
+
+func _mount_baked(visual: Node3D, fname: String, spec: Dictionary, mesh: ArrayMesh) -> void:
+	var heli: bool = fname == "heli"
+	var frame := visual.get_node("HeliForm/HeliBody" if heli else "JetForm/Airframe") as Node3D
+	var k: float = (visual.get_node("RobotForm/Rig") as Node3D).scale.x
+	var keep: PackedStringArray = ["HeliRotor", "TailRotor"]
+	for n: Node in frame.find_children("*", "Node3D", true, false):
+		if (n is MeshInstance3D or n is Label3D) and not n.is_queued_for_deletion():
+			var spared: bool = String(n.name) == "Core"   # llama de las toberas
+			for q: String in keep:
+				spared = spared or n.get_parent().name == q
+			if not spared:
+				n.get_parent().remove_child(n)
+				n.free()
+	for n: Node in frame.find_children("Wheel_*", "Node3D", true, false):
+		n.get_parent().remove_child(n)
+		n.free()
+	var body := _group(frame, "Model_" + fname)
+	body.transform = Transform3D(Basis.from_scale(Vector3.ONE * k), -frame.position)
+	var hull := MeshInstance3D.new()
+	hull.name = MeshMerge.MERGED_NAME
+	hull.mesh = mesh
+	for i: int in mesh.get_surface_count():
+		hull.set_surface_override_material(i, _m.get(mesh.surface_get_name(i), _m["hull"]))
+	hull.visibility_range_end = ModelLibrary.VIS_RANGE_ROBOT
+	body.add_child(hull)
+	for e: Array in spec.wheels:
+		var at: Vector3 = e[2]
+		for s: String in (["L", "R"] if absf(at.x) > 0.01 else [""]):
+			var w := _pivot(frame, "Wheel_%s%s" % [e[0], s], Vector3(-at.x if s == "L" else at.x, at.y, at.z) * k - frame.position)
+			var src: Node3D = visual.get_node("%s/%s_W%s%s" % [VehicleMorph.KIT_NAME, fname, e[0], s]).get_child(0)
+			var copy := src.duplicate() as Node3D
+			copy.scale = Vector3.ONE * k
+			w.add_child(copy)
+	if heli:   # rotor de cola en la deriva y bocas en las armas reales de los brazos y del hombro
+		(frame.get_node("TailRotor") as Node3D).position = Vector3(0.42, 4.95, 6.65) * k - frame.position
+		for at: Array in [["HeliMuzzle_L", Vector3(-2.6, 3.05, -4.4)], ["HeliMuzzle_R", Vector3(2.6, 3.05, -4.4)],
+				["HeliMuzzle_Cannon", Vector3(1.45, 3.75, -7.95)], ["HeliSalvoOrigin", Vector3(-1.9, 4.3, -0.4)]]:
+			var mz := frame.find_child(at[0], true, false) as Node3D
+			mz.position = (at[1] as Vector3) * k - frame.position - (mz.get_parent() as Node3D).position
+	for s: String in ["L", "R"]:
+		var sd: float = -1.0 if s == "L" else 1.0
+		var fx := frame.find_child("JetThrusterFX_" + s, true, false) as Node3D
+		if fx != null:
+			var at: Vector3 = spec.fx
+			fx.position = Vector3(at.x * sd, at.y, at.z) * k - frame.position
+		_place_guns(visual, frame, spec, s, k)
+
+## Bocas del vehículo: con las mismas armas del robot (retroceden) o en la punta de los brazos.
+func _place_guns(visual: Node3D, frame: Node3D, spec: Dictionary, s: String, k: float) -> void:
+	var mount := frame.find_child("JetWeaponMount_" + s, true, false) as Node3D
+	if mount == null:
+		return
+	var turret := mount.get_parent() as Node3D
+	var off: Vector3 = frame.position + (turret.position if turret != frame else Vector3.ZERO)
+	var muzzle := mount.get_node("JetMuzzle_" + s) as Node3D
+	var src_muzzle := visual.find_child("Muzzle_Secondary" if s == "L" else "Muzzle_Primary", true, false) as Node3D
+	if not (spec.guns as Dictionary).has(s):
+		var m: Vector3 = spec.get("muzzle", Vector3(1.0, 2.0, -3.0))
+		mount.position = Vector3((-m.x if s == "L" else m.x), m.y, m.z + 1.0) * k - off
+		muzzle.position = Vector3(0.0, 0.0, -k)
+		return
+	var g: Array = spec.guns[s]
+	mount.position = (g[0] as Vector3) * k - off
+	muzzle.position = Basis.from_euler((g[1] as Vector3) * (PI / 180.0)) * src_muzzle.position * k
+	var gun := visual.find_child("Cannon" if s == "L" else "Rifle", true, false) as MeshInstance3D
+	var jet_gun := MeshInstance3D.new()
+	jet_gun.name = "JetGun"
+	jet_gun.mesh = gun.mesh
+	for i: int in gun.mesh.get_surface_count():
+		jet_gun.set_surface_override_material(i, gun.get_surface_override_material(i))
+	jet_gun.transform = Transform3D(Basis.from_euler((g[1] as Vector3) * (PI / 180.0)).scaled_local(Vector3.ONE * k), Vector3.ZERO)
+	mount.add_child(jet_gun)
 
 # =====================================================================
 # Etapa Modelos M1: fusión de piezas estáticas por pivote (menos draw calls)
