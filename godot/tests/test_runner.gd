@@ -3703,8 +3703,8 @@ func _test_moba_wheel_gestures() -> void:
 		cancel_ok and tap_ok and ind_ok and aim_ok and salvo_ok and boosted and ascending and asc_off,
 		"cancelar %s · toque %s · indicador %s · apuntado %s (dir %s) · salva %s · dash ×2 %s · correr %s · subir %s/%s" % [cancel_ok, tap_ok, ind_ok, aim_ok, wd, salvo_ok, boosted, sprinting, ascending, asc_off])
 
-## ATAQUE a < 6 m: toque corto = espada; mantener = disparo (la acción explícita
-## manda); lejos, siempre disparo. ESPADA sub-botón conserva el combo.
+## ATAQUE a < 6 m: toque corto = espada; mantener = ráfaga, igual que lejos.
+## ESPADA: toque = combo, mantener = golpe pesado cargado (también sin gestos).
 func _test_moba_auto_melee_priority() -> void:
 	await _reset_gv3()
 	var tc := _moba_on()
@@ -3718,17 +3718,30 @@ func _test_moba_auto_melee_priority() -> void:
 	var st: StringName = gv3.state_machine.current_name()
 	var tap_ok: bool = near_ready and st == &"MeleeAttack" and int(tc.gesture_counts.get(&"auto_melee", 0)) == 1
 	await _seconds(1.2)
-	# Mantener el ATAQUE cerca: golpe pesado cargado (no dispara).
+	# Mantener el ATAQUE cerca: ráfaga (ni espada ni golpe pesado).
 	await _reset_gv3()
 	e.global_position = Vector3(-80.0, 0.0, 91.0)
 	_touch(0, fp, true)
 	await _seconds(0.45)
-	var hold_ok: bool = Input.is_action_pressed(&"heavy") and not Input.is_action_pressed(&"fire_primary") \
-		and int(tc.gesture_counts.get(&"heavy_hold", 0)) == 1 and gv3.state_machine.current_name() == &"MeleeAttack" \
-		and int(tc.gesture_counts.get(&"auto_melee", 0)) == 1
+	var hold_ok: bool = Input.is_action_pressed(&"fire_primary") and not Input.is_action_pressed(&"heavy") \
+		and gv3.state_machine.current_name() != &"MeleeAttack" and int(tc.gesture_counts.get(&"auto_melee", 0)) == 1
 	_touch(0, fp, false)
 	await _frames(2)
-	var released: bool = not Input.is_action_pressed(&"heavy")
+	var released: bool = not Input.is_action_pressed(&"fire_primary")
+	await _seconds(0.5)
+	# Mantener ESPADA: golpe pesado, aunque los gestos estén apagados (es su única vía).
+	await _reset_gv3()
+	e.global_position = Vector3(-80.0, 0.0, 91.0)
+	var gestures0: bool = Settings.touch_layout.gestures
+	Settings.touch_layout.gestures = false
+	var sp: Vector2 = _btn_pos(tc, &"melee")
+	_touch(0, sp, true)
+	await _seconds(0.5)
+	hold_ok = hold_ok and Input.is_action_pressed(&"heavy") and gv3.state_machine.current_name() == &"MeleeAttack"
+	_touch(0, sp, false)
+	await _frames(2)
+	Settings.touch_layout.gestures = gestures0
+	released = released and not Input.is_action_pressed(&"heavy") and not Input.is_action_pressed(&"melee")
 	await _seconds(1.5)
 	# Lejos: el toque dispara (sin espada automática).
 	e.global_position = Vector3(-80.0, 0.0, 70.0)
@@ -3740,7 +3753,7 @@ func _test_moba_auto_melee_priority() -> void:
 	# Lejos y manteniendo: ráfaga.
 	_touch(0, fp, true)
 	await _seconds(0.4)
-	far_ok = far_ok and Input.is_action_pressed(&"fire_primary") and int(tc.gesture_counts.get(&"heavy_hold", 0)) == 1
+	far_ok = far_ok and Input.is_action_pressed(&"fire_primary") and not Input.is_action_pressed(&"heavy")
 	_touch(0, fp, false)
 	await _frames(2)
 	# ESPADA dedicada visible en robot y oculta en vehículo.
@@ -3756,7 +3769,7 @@ func _test_moba_auto_melee_priority() -> void:
 	e.process_mode = Node.PROCESS_MODE_DISABLED
 	e.global_position += Vector3(0.0, -500.0, 0.0)
 	_moba_off()
-	_check("MOBA ataque dual: cerca toque = espada y mantener = golpe pesado; lejos toque/mantener = disparo; ESPADA contextual",
+	_check("MOBA ataque dual: cerca toque = espada; mantener siempre dispara; mantener ESPADA = golpe pesado; ESPADA contextual",
 		tap_ok and hold_ok and released and far_ok and blade_robot and not blade_jet,
 		"toque cerca → %s · mantener %s/%s · lejos %s · espada robot %s / vehículo %s" % [st, hold_ok, released, far_ok, blade_robot, blade_jet])
 
@@ -3952,9 +3965,23 @@ func _test_sprint_dash_keys() -> void:
 	for ev: InputEvent in InputMap.action_get_events(&"sprint"):
 		if ev is InputEventKey and (ev as InputEventKey).physical_keycode == KEY_SHIFT:
 			shift_ok = true
-	for ev: InputEvent in InputMap.action_get_events(&"quick_boost"):
-		if ev is InputEventKey:
-			shift_ok = false
+	# C = dash directo; ninguna acción usa Ctrl en web (Ctrl + W cierra la pestaña) y ninguna tecla se repite.
+	var dash_keys: Array = []
+	var used: Dictionary = {}
+	var clash: Array = []
+	for act: StringName in InputMap.get_actions():
+		if String(act).begins_with("ui_"):
+			continue
+		for ev: InputEvent in InputMap.action_get_events(act):
+			if not ev is InputEventKey:
+				continue
+			var kc: Key = (ev as InputEventKey).physical_keycode
+			if act == &"quick_boost":
+				dash_keys.append(kc)
+			if used.has(kc) or (kc == KEY_CTRL and OS.has_feature("web")):
+				clash.append([act, used.get(kc, ""), OS.get_keycode_string(kc)])
+			used[kc] = act
+	shift_ok = shift_ok and dash_keys == [KEY_C] and used.get(KEY_Z) == &"descend" and clash.is_empty()
 	var pad_ok: bool = InputSetup.JOY_MAP.get(&"sprint", []) == ["b", JOY_BUTTON_B] and not InputSetup.JOY_MAP.has(&"quick_boost")
 	# Un toque: no hay dash.
 	Input.action_press(&"sprint")
@@ -3965,6 +3992,13 @@ func _test_sprint_dash_keys() -> void:
 		await _frames(1)
 		single = single or gv3.state_machine.current_name() == &"QuickBoost"
 	await _seconds(0.4)
+	# C: una pulsación = dash.
+	var direct: bool = false
+	await _tap(&"quick_boost")
+	for i: int in 10:
+		await _frames(1)
+		direct = direct or gv3.state_machine.current_name() == &"QuickBoost"
+	await _seconds(0.8)
 	# Dos toques seguidos: dash.
 	Input.action_press(&"sprint")
 	await _frames(2)
@@ -3992,9 +4026,9 @@ func _test_sprint_dash_keys() -> void:
 	await _frames(2)
 	var off_ok: bool = is_equal_approx(gv3.sprint_factor(), 1.0)
 	await _reset_gv3()
-	_check("PC/mando: Shift (B) mantener = correr, dos toques = dash, un toque no hace dash",
-		shift_ok and pad_ok and not single and dashed and run > walk * 1.15 and factor_ok and off_ok,
-		"Shift→sprint %s · B→sprint %s · un toque dash %s · doble %s · velocidad %.1f → %.1f · factor %s/%s" % [shift_ok, pad_ok, single, dashed, walk, run, factor_ok, off_ok])
+	_check("PC/mando: Shift (B) mantener = correr, dos toques o C = dash, un toque no hace dash; teclas sin choques",
+		direct and shift_ok and pad_ok and not single and dashed and run > walk * 1.15 and factor_ok and off_ok,
+		"C directo %s · choques %s · Shift→sprint %s · B→sprint %s · un toque dash %s · doble %s · velocidad %.1f → %.1f · factor %s/%s" % [direct, clash, shift_ok, pad_ok, single, dashed, walk, run, factor_ok, off_ok])
 
 ## MOBA: botón vertical = SALTO en tierra (y BAJAR en vuelo, ver BOOST).
 func _test_moba_jump_button() -> void:
@@ -5993,8 +6027,8 @@ func _test_e4_pose_continuity() -> void:
 	_check("Mecha real: andar, apuntar, frenar, saltar y caer sin tirones de pose; al aterrizar se comprime y se recupera",
 		worst < 28.0 and dip > 0.1 and settled, "peor giro en 1 tick %.1f° (%s) · hundimiento %.2f · asienta %s" % [worst, who, dip, settled])
 
-## FORMA, HANGAR y BLANCO en el riel de arriba; el abanico de formas cabe en pantalla y no
-## tapa pausa ni pulgar derecho.
+## HANGAR en el riel de arriba; FORMA y BLANCO junto al arco, de al menos 9 mm en un celular de
+## 68 mm de alto, y no más lejos del ATAQUE que la DEFINITIVA. El abanico de formas cabe en pantalla.
 func _test_e4_touch_rail() -> void:
 	await _reset_gv3()
 	var tc := _moba_on()
@@ -6004,11 +6038,18 @@ func _test_e4_touch_rail() -> void:
 	for s: Vector2 in [Vector2(2340, 1080), Vector2(2400, 1080), Vector2(1920, 1440), Vector2(1920, 1080)] as Array[Vector2]:
 		tc.layout_for(s)
 		for b: Dictionary in tc._buttons:
-			var rail: bool = b.id in [&"transform", &"hangar", &"lock", &"pause"]
+			var rail: bool = b.id in [&"hangar", &"pause"]
 			if rail and (b.pos as Vector2).y > s.y * 0.15:
 				bad.append([s, b.id, "no está arriba"])
 			if not rail and (b.pos as Vector2).x < s.x * 0.5 and b.id != &"descend":
 				bad.append([s, b.id, "fuera del pulgar derecho"])
+			if b.id in [&"transform", &"lock"]:
+				var at: Dictionary = Settings.touch_layout.resolve(s)
+				var fire: Vector2 = at[&"fire"].pos
+				if float(b.r) * 2.0 / s.y * 68.0 < 8.9:
+					bad.append([s, b.id, "chico"])
+				if fire.distance_to(b.pos) > fire.distance_to(at[&"special"].pos) * 1.1:
+					bad.append([s, b.id, "lejos del pulgar"])
 	tc._layout()
 	var view: Vector2 = get_viewport().get_visible_rect().size
 	var opts: Array[Dictionary] = tc.form_radial_positions()
@@ -6022,9 +6063,12 @@ func _test_e4_touch_rail() -> void:
 				bad.append(["radial solapado", i, j])
 		if p.distance_to(_btn_pos(tc, &"fire")) < r + 130.0:
 			bad.append(["radial sobre disparo", i])
+		for id: StringName in [&"salvo", &"special", &"cannon"]:
+			if p.distance_to(_btn_pos(tc, id)) < r + 40.0:
+				bad.append(["radial sobre", id, i])
 	_moba_off()
 	gv3.apply_chassis(_chassis("gv3"))
-	_check("Táctil: FORMA, HANGAR y BLANCO en riel superior; armas solo en el arco del pulgar; el selector de formas no se solapa",
+	_check("Táctil: HANGAR en riel superior; FORMA y BLANCO de 9 mm junto al arco del pulgar; el selector de formas no se solapa",
 		bad.is_empty() and opts.size() >= 2, "problemas %s · formas %d" % [bad, opts.size()])
 
 ## El Clásico guardado antes de E4 pasa una vez al diseño limpio; elegirlo después se respeta.

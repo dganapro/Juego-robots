@@ -889,3 +889,20 @@ Rama `etapa-e4-parte2`, encima de E5 (estilo cómic, GV-3 de Blender, daño por 
 - `QuickBoost`: el empuje sube en 35-80 ms según la masa, con la misma distancia total. `CameraRig`: alabeo lateral de 1,2 grados en suelo y 2,6 en aire (`bank_*_deg`).
 - Pruebas: **157/157**. `GODOT_TEST_ONLY=mecha_forma`.
 - Pendiente: pintura e iluminación del hangar, resto de chasis en Blender, FPS reales.
+
+## Controles: teclas seguras en web y táctil más claro (2026-12-24)
+Rama `etapa-controles-pc-tactil`. Puntos 1 a 4 del plan aprobado.
+
+| Acción | Antes | Ahora |
+|---|---|---|
+| Bajar / freno de mano (PC) | Ctrl (Ctrl + W cierra la pestaña) | **Z** · Ctrl sigue solo en el `.exe` |
+| Dash (PC) | Shift ×2 | **C** · Shift ×2 sigue igual |
+| Guardián / tercera forma (PC) | C | **T** |
+| Mantener ATAQUE a < 6 m (táctil) | Golpe pesado | **Ráfaga**, igual que lejos (toque = espada) |
+| Golpe pesado (táctil) | Mantener ATAQUE cerca o ESPADA | **Mantener ESPADA**, también con los gestos apagados |
+| BLANCO y FORMA (táctil) | Riel superior, ~6 mm | **~9 mm**, columna a la izquierda del arco del pulgar |
+
+- `shell.html`: `beforeunload` pide confirmación al cerrar o recargar en plena partida (solo PC, solo jugando).
+- Mando sin cambios. El selector de formas se abre hacia la izquierda y arriba.
+- Pruebas: 172. Se actualizaron tres que fijaban la conducta anterior: `_test_moba_auto_melee_priority`, `_test_sprint_dash_keys` y `_test_e4_touch_rail`.
+- Captura: `tools/snap_touch.tscn -- <prefijo> [chasis]`.

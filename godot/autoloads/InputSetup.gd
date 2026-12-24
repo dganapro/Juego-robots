@@ -16,7 +16,7 @@ const LOOK_DOWN: StringName = &"look_down"
 const JUMP_ASCEND: StringName = &"jump_ascend"      # salto en tierra / ascenso en vuelo
 const DESCEND: StringName = &"descend"              # descenso en vuelo
 const QUICK_BOOST: StringName = &"quick_boost"
-## Correr rápido (mantener Shift / B). Dos toques seguidos = dash (QUICK_BOOST, ver MechaInput).
+## Correr rápido (mantener Shift / B). Dos toques seguidos = dash, igual que C (QUICK_BOOST, ver MechaInput).
 const SPRINT: StringName = &"sprint"
 const TRANSFORM: StringName = &"transform"
 const FIRE_PRIMARY: StringName = &"fire_primary"
@@ -74,11 +74,16 @@ func _enter_tree() -> void:
 	_define(LOOK_DOWN, STICK_DEADZONE, [_axis(JOY_AXIS_RIGHT_Y, 1.0), _key(KEY_DOWN)])
 	# Movilidad
 	_define(JUMP_ASCEND, 0.5, [_key(KEY_SPACE), _button(JOY_BUTTON_A)])
-	_define(DESCEND, 0.5, [_key(KEY_CTRL), _button(JOY_BUTTON_LEFT_SHOULDER)])
-	# Shift / B: mantener = correr rápido; doble toque = dash. QUICK_BOOST queda sin
-	# tecla propia: lo pulsa MechaInput al detectar el doble toque (y la pantalla táctil).
+	# Bajar / freno de mano = Z. Ctrl solo en el .exe: en el navegador Ctrl + W (bajar
+	# avanzando) cierra la pestaña y la página no puede impedirlo.
+	var descend: Array[InputEvent] = [_key(KEY_Z), _button(JOY_BUTTON_LEFT_SHOULDER)]
+	if not OS.has_feature("web"):
+		descend.append(_key(KEY_CTRL))
+	_define(DESCEND, 0.5, descend)
+	# Shift / B: mantener = correr rápido; doble toque = dash.
+	# C = dash directo con una sola pulsación (en mando sigue siendo B ×2).
 	_define(SPRINT, 0.5, [_key(KEY_SHIFT), _button(JOY_BUTTON_B)])
-	_define(QUICK_BOOST, 0.5, [])
+	_define(QUICK_BOOST, 0.5, [_key(KEY_C)])
 	_define(TRANSFORM, 0.5, [_key(KEY_Q), _button(JOY_BUTTON_LEFT_STICK)])
 	# Combate
 	_define(FIRE_PRIMARY, TRIGGER_DEADZONE, [_mouse(MOUSE_BUTTON_LEFT), _axis(JOY_AXIS_TRIGGER_RIGHT, 1.0)])
@@ -88,7 +93,7 @@ func _enter_tree() -> void:
 	_define(SPECIAL, 0.5, [_key(KEY_R), _mouse(MOUSE_BUTTON_XBUTTON2), _button(JOY_BUTTON_RIGHT_SHOULDER)])
 	_define(HEAVY, 0.5, [_key(KEY_G), _button(JOY_BUTTON_Y)])
 	_define(BURST, 0.5, [_key(KEY_V), _button(JOY_BUTTON_BACK)])
-	_define(GUARDIAN, 0.5, [_key(KEY_C)])
+	_define(GUARDIAN, 0.5, [_key(KEY_T)])
 	# Sistema
 	_define(TOGGLE_MOUSE, 0.5, [_key(KEY_F2)])
 	_define(PAUSE, 0.5, [_key(KEY_ESCAPE), _key(KEY_P), _button(JOY_BUTTON_START)])

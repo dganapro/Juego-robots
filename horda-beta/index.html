@@ -74,14 +74,15 @@ body.touch .keys,body.touch .desk-only{display:none}
 <div id="boot">
   <div class="card">
     <h1>Escuadrón Gaviota · Horda</h1>
-    <p class="sub">4 mechas contra hordas de zombis · Godot 4.7 para web · <b>build 2026-12-23 19:57</b></p>
+    <p class="sub">4 mechas contra hordas de zombis · Godot 4.7 para web · <b>build 2026-12-24 09:11</b></p>
     <ul class="keys">
       <li><kbd>WASD</kbd>Mover</li>
       <li><kbd>Mouse</kbd>Mirar (flechas si no se captura)</li>
-      <li><kbd>Shift</kbd>mantener: correr · ×2: dash</li>
+      <li><kbd>Shift</kbd>Mantener: correr</li>
+      <li><kbd>C</kbd>Dash (también Shift ×2)</li>
       <li><kbd>Espacio</kbd>Saltar · propulsar · subir</li>
       <li><kbd>Q</kbd>Transformar robot ↔ caza</li>
-      <li><kbd>Ctrl</kbd>Bajar en modo caza</li>
+      <li><kbd>Z</kbd>Bajar en modo caza · freno</li>
       <li><kbd>Clic izq.</kbd>Ráfaga</li>
       <li><kbd>Clic der.</kbd>Cañón pesado</li>
       <li><kbd>F</kbd>Espada (combo)</li>
@@ -91,8 +92,9 @@ body.touch .keys,body.touch .desk-only{display:none}
       <li><kbd>Esc</kbd>Liberar el mouse</li>
     </ul>
     <ul class="tkeys touch-only">
-      <li><b>Pulgar izquierdo:</b> joystick (aparece donde toques) y TRANSFORMAR (mantener = elegir forma).</li>
-      <li><b>ATAQUE:</b> mantener = ráfaga · cerca: toque = espada, mantener = golpe pesado.</li>
+      <li><b>Pulgar izquierdo:</b> joystick (aparece donde toques). <b>FORMA:</b> toque = transformar, mantener = elegir.</li>
+      <li><b>ATAQUE:</b> mantener = ráfaga · toque cerca de un enemigo = espada.</li>
+      <li><b>ESPADA:</b> toque = combo · mantener = golpe pesado.</li>
       <li><b>BOOST:</b> mantener = correr · dos toques = dash. Arrastra CAÑÓN o SALVA para apuntar; a la X para cancelar.</li>
     </ul>
     <div class="bar"><i id="fill"></i></div>
@@ -210,7 +212,7 @@ window.GavGuard = (() => {
       const ext = gl.getExtension('WEBGL_debug_renderer_info');
       gpu = gl.getParameter(ext ? ext.UNMASKED_RENDERER_WEBGL : gl.RENDERER);
     } catch (e) { gpu = 'sin WebGL'; }
-    return ['Escuadrón Gaviota · build 2026-12-23 19:57', navigator.userAgent, 'GPU: ' + gpu,
+    return ['Escuadrón Gaviota · build 2026-12-24 09:11', navigator.userAgent, 'GPU: ' + gpu,
       `Pantalla: ${innerWidth}×${innerHeight} @${devicePixelRatio} · memoria: ${navigator.deviceMemory || '?'} GB`,
       'Cierres seguidos: ' + st.crashes, ...st.lines].join('\n');
   };
@@ -232,6 +234,11 @@ window.GavGuard = (() => {
   const fatal = (m) => /RuntimeError|memory access|unreachable|out of memory|table index|null function|Aborted/i.test(m);
   addEventListener('error', (e) => { const m = e.message || ''; log('ERROR ' + m); if (playing && fatal(m)) crash('MOTOR DETENIDO ' + m); });
   addEventListener('unhandledrejection', (e) => { const m = String((e.reason && e.reason.message) || e.reason); log('ERROR ' + m); if (playing && fatal(m)) crash('MOTOR DETENIDO ' + m); });
+  // PC: Ctrl + W, cerrar o recargar en plena partida pide confirmación. El navegador no deja
+  // bloquear Ctrl + W, solo preguntar. Tras un cierre del motor (playing = false) no molesta.
+  if (!matchMedia('(pointer: coarse)').matches) {
+    addEventListener('beforeunload', (e) => { if (playing) { e.preventDefault(); e.returnValue = ''; } });
+  }
   return {
     start() { playing = true; t0 = Date.now(); beat(); setInterval(beat, 5000); },
     log, copy, crash,
@@ -377,7 +384,7 @@ document.getElementById('canvas').addEventListener('webglcontextlost', (e) => {
     state.textContent = 'Error';
   };
 
-  const config = {"args": [], "canvasResizePolicy": 2, "emscriptenPoolSize": 8, "ensureCrossOriginIsolationHeaders": false, "executable": "index", "experimentalVK": false, "fileSizes": {"index.pck": 6747536, "index.wasm": 39514754}, "focusCanvas": true, "gdextensionLibs": [], "godotPoolSize": 4, "serviceWorker": "index.service.worker.js"};
+  const config = {"args": [], "canvasResizePolicy": 2, "emscriptenPoolSize": 8, "ensureCrossOriginIsolationHeaders": false, "executable": "index", "experimentalVK": false, "fileSizes": {"index.pck": 6750476, "index.wasm": 39514754}, "focusCanvas": true, "gdextensionLibs": [], "godotPoolSize": 4, "serviceWorker": "index.service.worker.js"};
   config.onPrintError = (...a) => { console.error(...a); window.GavGuard.engineError(a.join(' ')); };
   const engine = new Engine(config);
   document.getElementById('crashReload').addEventListener('click', () => location.reload());

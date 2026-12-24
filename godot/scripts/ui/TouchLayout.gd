@@ -37,15 +37,15 @@ const PRO: Dictionary = {
 ## en arco a su alrededor, H1 CAÑÓN (izquierda), H2 SALVA (diagonal), H3 BOOST
 ## (arriba) y la DEFINITIVA en el extremo superior del arco. ESPADA es un
 ## sub-botón pequeño arriba a la derecha del ATAQUE. Pulgar izquierdo: joystick
-## flotante. ESPADA y SALTO en columna junto al borde. Lo que no se usa en plena pelea
-## va en un RIEL discreto junto a la pausa: HANGAR, FORMA (toque = siguiente, mantener =
-## selector radial con JEEP/HELI/CAZA…) y BLANCO. (5.º elemento: "l" = x desde el borde
-## izquierdo · "c" = x desde el centro.)
+## flotante. ESPADA y SALTO en columna junto al borde. BLANCO y FORMA (toque = siguiente,
+## mantener = selector radial con JEEP/HELI/CAZA…) forman una segunda columna a la izquierda
+## del arco, al alcance del pulgar y de ~9 mm. Solo HANGAR queda en el riel de la pausa.
+## (5.º elemento: "l" = x desde el borde izquierdo · "c" = x desde el centro.)
 const MOBA: Dictionary = {
-	&"fire": [200, 210, 120, "b"], &"melee": [108, 384, 56, "b"],
+	&"fire": [200, 210, 120, "b"], &"melee": [108, 384, 62, "b"],
 	&"cannon": [446, 167, 62, "b"], &"salvo": [405, 353, 62, "b"], &"boost": [243, 456, 62, "b"],
-	&"special": [388, 563, 70, "b"], &"lock": [-350, 88, 42, "t", "c"], &"vertical": [112, 520, 58, "b"],
-	&"transform": [-237, 88, 46, "t", "c"], &"hangar": [-124, 88, 42, "t", "c"],
+	&"special": [388, 563, 70, "b"], &"lock": [572, 262, 62, "b"], &"vertical": [112, 520, 58, "b"],
+	&"transform": [560, 415, 62, "b"], &"hangar": [-124, 88, 42, "t", "c"],
 }
 ## Ids del abanico de habilidades (arrastrar para apuntar) en MOBA.
 const MOBA_WHEEL: Array[StringName] = [&"cannon", &"salvo", &"boost", &"special"]

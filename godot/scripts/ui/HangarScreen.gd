@@ -518,11 +518,11 @@ static func ability_rows(c: ChassisData) -> Array:
 		out.append(["%s · %s" % [c.vehicle_name, c.vehicle_special_name.to_upper()], "Forma vehículo (transformar). " + v])
 	if c.guardian_mode:
 		if c.style == ChassisData.Style.M9:
-			out.append([c.guardian_name, "Tercera forma (C): helicóptero de asalto con miniguns en las alas, artillería y misiles. Sin espadas."])
+			out.append([c.guardian_name, "Tercera forma (T): helicóptero de asalto con miniguns en las alas, artillería y misiles. Sin espadas."])
 		else:
 			out.append([c.guardian_name, "Tercera forma: vuela bajo y conserva espada y armas."])
 	if c.fusion_blade:
-		out.append(["FUSIÓN ÍGNEA", "C (LB+L3) enciende la hoja: más daño, ruptura y alcance, pero sube la Temperatura."])
+		out.append(["FUSIÓN ÍGNEA", "T (LB+L3) enciende la hoja: más daño, ruptura y alcance, pero sube la Temperatura."])
 	if c.dual_primary:
 		out.append(["MINIGUNS DOBLES", "La ráfaga alterna ambos brazos con poco calor por disparo."])
 	return out
