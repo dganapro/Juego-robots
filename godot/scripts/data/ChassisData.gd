@@ -70,7 +70,7 @@ func vehicle_flies() -> bool:
 @export var gun_affinity: float = 1.0
 ## Salva del chasis: misiles en parábola (por defecto) o shurikens (Kage-Pyro).
 @export var salvo_kind: SalvoKind = SalvoKind.MISSILES
-## Kage-Pyro: la tecla del tercer modo (C / LB+L3) enciende/apaga la FUSIÓN ÍGNEA.
+## Kage-Pyro: la tecla del tercer modo (T / LB+L3) enciende/apaga la FUSIÓN ÍGNEA.
 @export var fusion_blade: bool = false
 ## M-9: ametralladoras rotativas en AMBOS brazos (la ráfaga alterna bocas y patadas).
 @export var dual_primary: bool = false

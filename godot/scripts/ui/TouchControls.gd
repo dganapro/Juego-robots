@@ -37,7 +37,7 @@ const HOLD_TO_CHARGE: float = 0.3
 const SPRINT_EDGE: float = 0.97
 const SPRINT_DELAY: float = 0.25
 # --- Esquema MOBA ---
-## Distancia a la que el ATAQUE pasa a espada (si no se mantiene ni se arrastra).
+## Distancia a la que un TOQUE de ATAQUE da un golpe de espada (mantener siempre dispara).
 const AUTO_MELEE_RANGE: float = 6.0
 ## Mantener la DEFINITIVA quieta este tiempo = Full Burst directo (si está al 100 %).
 const ULT_HOLD_S: float = 0.45
@@ -45,6 +45,8 @@ const ULT_HOLD_S: float = 0.45
 const FORM_HOLD_S: float = 0.3
 ## Arrastre (px de 1080p) para llegar al 100 % de alcance de una habilidad.
 const WHEEL_DRAG_PX: float = 180.0
+## ATAQUE a < 6 m: soltar antes de esto = espada; seguir pulsando = ráfaga.
+const FIRE_HOLD_S: float = 0.18
 ## Dos toques de BOOST dentro de esta ventana = dash (igual que Shift ×2 en PC).
 const BOOST_DOUBLE_TAP_MS: int = 300
 ## Formas para el selector (FUSION = fusión ígnea del Kage-Pyro, no es una forma).
@@ -94,11 +96,9 @@ var aim_indicator: AimIndicator
 var last_wheel: Dictionary = {}
 var _wheels: Dictionary = {}           # id → SkillWheelButton
 var _fire_pending: Dictionary = {}     # índice de toque → ms (ATAQUE a < 6 m: ¿toque = espada?)
-var _ascend_index: int = -1            # dedo que mantiene BOOST en vuelo = propulsión (subir)
 var _boost_sprint_index: int = -1      # dedo que mantiene BOOST en tierra = correr rápido
 var _boost_dash_index: int = -1        # 2.º toque de BOOST = dash (su soltar no hace nada)
 var _boost_last_tap_ms: int = -100000  # 1.er toque corto de BOOST (espera el 2.º)
-var _fire_heavy: Dictionary = {}       # índice de toque → ATAQUE cerca mantenido = golpe pesado
 var _form_index: int = -1
 var _form_start_ms: int = 0
 var _form_start: Vector2 = Vector2.ZERO
@@ -253,7 +253,7 @@ func layout_for(s: Vector2) -> void:
 		defs.append({"id": &"pause", "action": &"pause", "label": "II"})
 	_buttons = []
 	for d: Dictionary in defs:
-		var p: Dictionary = P.get(d.id, {})
+		var p: Dictionary = P.get(d.get("slot", d.id), {})
 		if p.is_empty():
 			continue
 		d["pos"] = p.pos
@@ -294,7 +294,7 @@ func _hangar_available() -> bool:
 	return hud.director.phase == WaveDirector.Phase.INTERMISSION and not hud.is_picker_open()
 
 ## Opacidad base por prioridad (1 = acción de combate, 0.6 = secundaria).
-const SECONDARY_BUTTONS: Array[StringName] = [&"lock", &"pause", &"descend", &"hangar", &"transform"]
+const SECONDARY_BUTTONS: Array[StringName] = [&"lock", &"pause", &"hangar", &"transform"]
 static func button_emphasis(id: StringName) -> float:
 	return 0.6 if SECONDARY_BUTTONS.has(id) else 1.0
 
@@ -684,7 +684,7 @@ func _process(delta: float) -> void:
 	# Mantener ESPADA = pesado cargado.
 	if _melee_hold >= 0.0:
 		_melee_hold += real_dt
-		if _melee_hold >= HOLD_TO_CHARGE and not _melee_heavy and _layout_cfg().gestures:
+		if _melee_hold >= HOLD_TO_CHARGE and not _melee_heavy and (_layout_cfg().gestures or _layout_cfg().is_moba()):
 			_melee_heavy = true
 			Input.action_press(&"heavy")
 			_count(&"hold_charge")
@@ -1035,11 +1035,7 @@ func _draw_icon(ci: Control, id: StringName, c: Vector2, s: float, col: Color) -
 		&"boost":  # doble cheurón
 			for o: float in [-0.35, 0.35]:
 				ci.draw_polyline(PackedVector2Array([c + Vector2(o * s - s * 0.3, -s * 0.7), c + Vector2(o * s + s * 0.35, 0), c + Vector2(o * s - s * 0.3, s * 0.7)]), col, w, true)
-		&"vertical":   # MOBA: SALTO (flecha arriba) en tierra · BAJAR (flecha abajo) en vuelo
-			var d: float = 1.0 if _flying() else -1.0
-			ci.draw_line(c + Vector2(0, -s * d), c + Vector2(0, s * 0.8 * d), col, w, true)
-			ci.draw_polyline(PackedVector2Array([c + Vector2(-s * 0.6, s * 0.2 * d), c + Vector2(0, s * 0.85 * d), c + Vector2(s * 0.6, s * 0.2 * d)]), col, w, true)
-		&"jump":   # flecha arriba
+		&"jump", &"vertical":   # flecha arriba (SALTO / SUBIR)
 			ci.draw_line(c + Vector2(0, s), c + Vector2(0, -s * 0.8), col, w, true)
 			ci.draw_polyline(PackedVector2Array([c + Vector2(-s * 0.6, -s * 0.2), c + Vector2(0, -s * 0.85), c + Vector2(s * 0.6, -s * 0.2)]), col, w, true)
 		&"descend":
@@ -1095,23 +1091,29 @@ func _text(ci: Control, center: Vector2, text: String, size: int, col: Color) ->
 func _moba_defs() -> Array[Dictionary]:
 	var ctx: Dictionary = moba_context()
 	var no_blade := func() -> bool: return mecha != null and (mecha.mode == MechaController.Mode.JET or mecha.is_heli_form())
-	return [
+	# En el editor se muestra siempre la distribución de tierra.
+	var fly: bool = _flying() and not edit_mode
+	var melee_slot: StringName = &"melee_air" if fly and not _layout_cfg().custom.has(&"melee") else &"melee"
+	var defs: Array[Dictionary] = [
 		{"id": &"fire", "action": &"fire_primary", "label": "ATAQUE", "hold": true, "look": true},
-		{"id": &"melee", "action": &"melee", "label": "ESPADA",
+		{"id": &"melee", "slot": melee_slot, "action": &"melee", "label": "ESPADA",
 			"when": func() -> bool: return not no_blade.call()},
 		{"id": &"cannon", "action": &"fire_secondary", "label": ctx.cannon, "wheel": true},
 		{"id": &"salvo", "action": &"salvo", "label": ctx.salvo, "wheel": true},
 		{"id": &"boost", "action": &"quick_boost", "label": ctx.boost, "wheel": true},
 		{"id": &"special", "action": ctx.ult_action, "label": ctx.ult, "wheel": true},
 		{"id": &"lock", "action": &"lock_on", "label": "BLANCO"},
-		# SALTO en tierra / BAJAR en vuelo (BOOST mantenido = correr en tierra, subir en vuelo).
-		{"id": &"vertical", "action": &"descend" if _flying() else &"jump_ascend",
-			"label": "BAJAR" if _flying() else "SALTO", "hold": true},
+		# Mismo botón para despegar del suelo y ganar altura: SALTO en tierra, SUBIR en vuelo.
+		# En vuelo, arrastrar el pulgar desde SUBIR o BAJAR también gira la cámara.
+		{"id": &"vertical", "action": &"jump_ascend", "label": "SUBIR" if fly else "SALTO", "hold": true, "look": fly},
 		{"id": &"transform", "action": &"transform", "label": _form_name(_current_form()),
 			"when": func() -> bool: return form_options().size() > 1},
 		{"id": &"hangar", "action": &"hangar", "label": "HANGAR",
 			"when": func() -> bool: return _hangar_available()},
 	]
+	if fly:
+		defs.append({"id": &"descend", "action": &"descend", "label": "BAJAR", "hold": true, "look": true})
+	return defs
 
 ## Contexto del abanico según la forma: etiquetas y acción de la DEFINITIVA.
 ## form: &"robot" | &"vehicle" | &"flight" | &"heli".
@@ -1166,7 +1168,7 @@ func _moba_press(index: int, pos: Vector2, b: Dictionary) -> bool:
 		&"fire":
 			if not auto_melee_ready():
 				return false
-			# Cerca: toque corto = espada; mantener o arrastrar = disparo (acción explícita).
+			# Cerca: toque corto = espada; mantener o arrastrar = ráfaga, igual que lejos.
 			_fire_pending[index] = _now_ms()
 			if _look_index < 0:
 				_start_look(index, pos, true)
@@ -1212,8 +1214,6 @@ func _moba_drag(index: int, pos: Vector2) -> void:
 			w.drag(index, pos, cz.pos, cz.r)
 			if w.is_aiming() and not was:
 				_vibrate(&"skill")
-				if index == _ascend_index:
-					_stop_ascend()
 				if index == _boost_sprint_index:
 					_stop_boost_sprint()
 	if _fire_pending.has(index) and pos.distance_to(_look_start) > _px(TAP_MAX_MOVE_PX):
@@ -1231,26 +1231,16 @@ func _commit_fire(index: int) -> void:
 func _moba_process() -> void:
 	var now: int = _now_ms()
 	for idx: int in _fire_pending.keys():
-		if now - int(_fire_pending[idx]) >= int(HOLD_TO_CHARGE * 1000.0):
-			# ATAQUE cerca mantenido = golpe pesado cargado (se suelta al levantar el dedo).
-			_fire_pending.erase(idx)
-			_fire_heavy[idx] = true
-			Input.action_press(&"heavy")
-			_count(&"heavy_hold")
-			_vibrate(&"skill")
+		if now - int(_fire_pending[idx]) >= int(FIRE_HOLD_S * 1000.0):
+			_commit_fire(idx)
 	var bw: SkillWheelButton = _wheels.get(&"boost")
-	if bw != null and bw.is_held_long(now) and _ascend_index < 0 and _boost_sprint_index < 0:
-		if _flying() or (mecha != null and not mecha.is_on_floor()):
-			# En vuelo o en el aire: mantener BOOST = propulsión/subir.
-			_ascend_index = bw.touch_index
-			Input.action_press(&"jump_ascend")
-			_count(&"hold_ascend")
-		else:
-			# En tierra (robot o vehículo): mantener BOOST = correr rápido.
-			_boost_sprint_index = bw.touch_index
-			if mecha != null:
-				mecha.touch_sprint = true
-			_count(&"hold_sprint")
+	if bw != null and bw.is_held_long(now) and _boost_sprint_index < 0 and not _flying():
+		# Robot o vehículo: mantener BOOST = correr rápido (en un salto, al caer sigue corriendo).
+		# En vuelo BOOST solo hace dash: la altura va en SUBIR y BAJAR.
+		_boost_sprint_index = bw.touch_index
+		if mecha != null:
+			mecha.touch_sprint = true
+		_count(&"hold_sprint")
 	if _form_index >= 0 and not _form_radial and now - _form_start_ms >= int(FORM_HOLD_S * 1000.0):
 		_form_radial = true
 		_vibrate(&"skill")
@@ -1264,25 +1254,16 @@ func _stop_boost_sprint() -> void:
 func _flying() -> bool:
 	return mecha != null and mecha.is_flying_form()
 
-func _stop_ascend() -> void:
-	if _ascend_index >= 0:
-		_ascend_index = -1
-		Input.action_release(&"jump_ascend")
-
 ## Soltar en MOBA. true = gestionado.
 func _moba_release(index: int, id: StringName, pos: Vector2) -> bool:
 	match id:
-		&"vertical":
-			Input.action_release(&"jump_ascend")
-			Input.action_release(&"descend")
+		&"vertical", &"descend":
+			# Aunque la forma cambie con el dedo puesto, la acción no queda pegada.
+			Input.action_release(&"jump_ascend" if id == &"vertical" else &"descend")
+			if index == _look_index:
+				_look_index = -1
 			return true
 		&"fire":
-			if _fire_heavy.has(index):
-				_fire_heavy.erase(index)
-				Input.action_release(&"heavy")
-				if index == _look_index:
-					_look_index = -1
-				return true
 			if _fire_pending.has(index):
 				_fire_pending.erase(index)
 				_pulse(&"melee", 3)
@@ -1311,10 +1292,6 @@ func _moba_release(index: int, id: StringName, pos: Vector2) -> bool:
 	var res: Dictionary = w.release(index, pos, _now_ms(), cz.pos, cz.r)
 	if aim_indicator != null:
 		aim_indicator.hide_aim()
-	if index == _ascend_index:
-		_stop_ascend()
-		last_wheel = {"id": id, "result": SkillWheelButton.Result.HOLD, "action": &"jump_ascend"}
-		return true
 	if index == _boost_sprint_index:
 		_stop_boost_sprint()
 		last_wheel = {"id": id, "result": SkillWheelButton.Result.HOLD, "action": &"sprint"}
@@ -1514,13 +1491,16 @@ func form_radial_positions() -> Array[Dictionary]:
 	var r: float = float(tb.r)
 	for i: int in n:
 		var t: float = 0.5 if n == 1 else float(i) / float(n - 1)
-		# El botón está en el riel superior: el abanico se abre hacia abajo.
-		var top: bool = (tb.pos as Vector2).y < get_viewport().get_visible_rect().size.y * 0.35
-		var a: float = deg_to_rad(lerpf(150.0, 30.0, t) if top else lerpf(-100.0, -10.0, t))
+		# Arriba (a medida) se abre hacia abajo; en la mitad derecha, hacia la izquierda y
+		# arriba para no tapar el arco de habilidades; en la izquierda, hacia la derecha.
+		var view: Vector2 = get_viewport().get_visible_rect().size
+		var top: bool = (tb.pos as Vector2).y < view.y * 0.35
+		var right: bool = not top and (tb.pos as Vector2).x > view.x * 0.5
+		var a: float = deg_to_rad(lerpf(150.0, 30.0, t) if top else (lerpf(-190.0, -80.0, t) if right else lerpf(-100.0, -10.0, t)))
 		var v := Vector2(cos(a), sin(a))
 		if lefty:
 			v.x = -v.x
-		out.append({"form": opts[i], "pos": (tb.pos as Vector2) + v * r * (3.0 if top else 2.3), "r": r * (1.1 if top else 0.8)})
+		out.append({"form": opts[i], "pos": (tb.pos as Vector2) + v * r * (3.0 if top or right else 2.3), "r": r * (1.1 if top else (0.9 if right else 0.8))})
 	return out
 
 func _radial_pick(pos: Vector2) -> int:
@@ -1574,18 +1554,12 @@ func _moba_reset() -> void:
 	for w: SkillWheelButton in _wheels.values():
 		w.reset()
 	_fire_pending.clear()
-	if not _fire_heavy.is_empty():
-		Input.action_release(&"heavy")
-	_fire_heavy.clear()
 	_boost_dash_index = -1
 	_boost_last_tap_ms = -100000
 	if _boost_sprint_index >= 0:
 		_boost_sprint_index = -1
 		if mecha != null:
 			mecha.touch_sprint = false
-	if _ascend_index >= 0:
-		Input.action_release(&"jump_ascend")
-	_ascend_index = -1
 	_form_index = -1
 	_form_radial = false
 	_joy_bias = Vector2.ZERO

@@ -259,7 +259,7 @@ static func _build_chassis() -> void:
 	gv.id = &"gv3"
 	gv.display_name = "GV-3 Gaviota"
 	gv.role = "Transformable equilibrado"
-	gv.description = "Robot · caza · guardián (C). Robot: Barrena, embestida giratoria inmune. Caza: Cañón de riel que atraviesa la horda."
+	gv.description = "Robot · caza · guardián (T). Robot: Barrena, embestida giratoria inmune. Caza: Cañón de riel que atraviesa la horda."
 	gv.style = ChassisData.Style.GV3
 	gv.height = 8.0
 	gv.radius = 2.0
@@ -455,7 +455,7 @@ static func _build_chassis() -> void:
 	kg.id = &"kage_pyro"
 	kg.display_name = "Firelord"
 	kg.role = "Samurái ígneo · fuego y velocidad"
-	kg.description = "Armadura carmesí y dorada que arde. Ligero y muy ágil. Sus alas de hojas se cierran y lo convierten en JET ÍGNEO supersónico (Q) con picada de shurikens. Katana siempre encendida, con FUSIÓN ÍGNEA (C: más daño y ruptura, sube la Temperatura). Especial: Infierno carmesí, rastro de fuego."
+	kg.description = "Armadura carmesí y dorada que arde. Ligero y muy ágil. Sus alas de hojas se cierran y lo convierten en JET ÍGNEO supersónico (Q) con picada de shurikens. Katana siempre encendida, con FUSIÓN ÍGNEA (T: más daño y ruptura, sube la Temperatura). Especial: Infierno carmesí, rastro de fuego."
 	kg.style = ChassisData.Style.KAGE
 	kg.height = 7.8
 	kg.radius = 1.8
@@ -498,7 +498,7 @@ static func _build_chassis() -> void:
 	m9.id = &"m9_valkyr"
 	m9.display_name = "M-9 Valkyr"
 	m9.role = "Militar pesado-táctico"
-	m9.description = "Robot · jeep de guerra · helicóptero (C). Miniguns en ambos brazos, artillería de hombro, misiles en caja y dos cuchillas térmicas. Especial: Modo Berserker."
+	m9.description = "Robot · jeep de guerra · helicóptero (T). Miniguns en ambos brazos, artillería de hombro, misiles en caja y dos cuchillas térmicas. Especial: Modo Berserker."
 	m9.style = ChassisData.Style.M9
 	m9.height = 8.6
 	m9.radius = 2.2

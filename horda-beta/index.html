@@ -100,7 +100,7 @@ body.touch .tkeys{display:grid}
   <div id="art" aria-hidden="true"><img class="on" src="loading/desliza.webp?v=2e4f5d9cd0" alt="" fetchpriority="high" style="object-position:50% 50%"></div>
   <div class="ui">
     <div class="top">
-      <h1>Escuadrón Gaviota<span>Horda · build 2026-12-24 09:49</span></h1>
+      <h1>Escuadrón Gaviota<span>Horda · build 2026-12-24 09:59</span></h1>
       <button class="alt" id="openControls" type="button">Controles</button>
     </div>
     <div class="foot">
@@ -123,10 +123,11 @@ body.touch .tkeys{display:grid}
     <ul class="keys">
       <li><kbd>WASD</kbd>Mover</li>
       <li><kbd>Mouse</kbd>Mirar (flechas si no se captura)</li>
-      <li><kbd>Shift</kbd>mantener: correr · ×2: dash</li>
+      <li><kbd>Shift</kbd>Mantener: correr</li>
+      <li><kbd>C</kbd>Dash (también Shift ×2)</li>
       <li><kbd>Espacio</kbd>Saltar · propulsar · subir</li>
       <li><kbd>Q</kbd>Transformar robot ↔ caza</li>
-      <li><kbd>Ctrl</kbd>Bajar en modo caza</li>
+      <li><kbd>Z</kbd>Bajar en modo caza · freno</li>
       <li><kbd>Clic izq.</kbd>Ráfaga</li>
       <li><kbd>Clic der.</kbd>Cañón pesado</li>
       <li><kbd>F</kbd>Espada (combo)</li>
@@ -136,9 +137,10 @@ body.touch .tkeys{display:grid}
       <li><kbd>Esc</kbd>Liberar el mouse</li>
     </ul>
     <ul class="tkeys touch-only">
-      <li><b>Pulgar izquierdo:</b> joystick (aparece donde toques) y TRANSFORMAR (mantener = elegir forma).</li>
-      <li><b>ATAQUE:</b> mantener = ráfaga · cerca: toque = espada, mantener = golpe pesado.</li>
-      <li><b>BOOST:</b> mantener = correr · dos toques = dash. Arrastra CAÑÓN o SALVA para apuntar; a la X para cancelar.</li>
+      <li><b>Pulgar izquierdo:</b> joystick (aparece donde toques). <b>FORMA:</b> toque = transformar, mantener = elegir.</li>
+      <li><b>ATAQUE:</b> mantener = ráfaga · toque cerca de un enemigo = espada.</li>
+      <li><b>ESPADA:</b> toque = combo · mantener = golpe pesado.</li>
+      <li><b>BOOST:</b> mantener = correr · dos toques = dash. <b>En vuelo:</b> SUBIR y BAJAR. Arrastra CAÑÓN o SALVA para apuntar; a la X para cancelar.</li>
     </ul>
     <p class="note desk-only">Si el mouse no gira la cámara, haz clic sobre el juego o usa las flechas.</p>
     <p class="note touch-only">Gira el teléfono en horizontal. Al desplegar se abre en pantalla completa.</p>
@@ -248,7 +250,7 @@ window.GavGuard = (() => {
       const ext = gl.getExtension('WEBGL_debug_renderer_info');
       gpu = gl.getParameter(ext ? ext.UNMASKED_RENDERER_WEBGL : gl.RENDERER);
     } catch (e) { gpu = 'sin WebGL'; }
-    return ['Escuadrón Gaviota · build 2026-12-24 09:49', navigator.userAgent, 'GPU: ' + gpu,
+    return ['Escuadrón Gaviota · build 2026-12-24 09:59', navigator.userAgent, 'GPU: ' + gpu,
       `Pantalla: ${innerWidth}×${innerHeight} @${devicePixelRatio} · memoria: ${navigator.deviceMemory || '?'} GB`,
       'Cierres seguidos: ' + st.crashes, ...st.lines].join('\n');
   };
@@ -270,6 +272,11 @@ window.GavGuard = (() => {
   const fatal = (m) => /RuntimeError|memory access|unreachable|out of memory|table index|null function|Aborted/i.test(m);
   addEventListener('error', (e) => { const m = e.message || ''; log('ERROR ' + m); if (playing && fatal(m)) crash('MOTOR DETENIDO ' + m); });
   addEventListener('unhandledrejection', (e) => { const m = String((e.reason && e.reason.message) || e.reason); log('ERROR ' + m); if (playing && fatal(m)) crash('MOTOR DETENIDO ' + m); });
+  // PC: Ctrl + W, cerrar o recargar en plena partida pide confirmación. El navegador no deja
+  // bloquear Ctrl + W, solo preguntar. Tras un cierre del motor (playing = false) no molesta.
+  if (!matchMedia('(pointer: coarse)').matches) {
+    addEventListener('beforeunload', (e) => { if (playing) { e.preventDefault(); e.returnValue = ''; } });
+  }
   return {
     start() { playing = true; t0 = Date.now(); beat(); setInterval(beat, 5000); },
     log, copy, crash,
@@ -291,7 +298,7 @@ document.getElementById('canvas').addEventListener('webglcontextlost', (e) => {
   // se publica en partes y aquí se reensambla antes de entregarlo a Godot.
   const PARTS = [{"file": "index.wasm", "size": 39514754}];
   // El juego (index.pck.js) se descarga a la vez que el motor y cuenta en la misma barra.
-  const PCK = { file: 'index.pck.js', size: 17083823 };
+  const PCK = { file: 'index.pck.js', size: 17096543 };
   const FILES = PARTS.concat(PCK);
   const TOTAL = FILES.reduce((a, p) => a + p.size, 0);
   const fill = document.getElementById('fill');
@@ -427,7 +434,7 @@ document.getElementById('canvas').addEventListener('webglcontextlost', (e) => {
     state.textContent = 'Error';
   };
 
-  const config = {"args": [], "canvasResizePolicy": 2, "emscriptenPoolSize": 8, "ensureCrossOriginIsolationHeaders": false, "executable": "index", "experimentalVK": false, "fileSizes": {"index.pck": 12812848, "index.wasm": 39514754}, "focusCanvas": true, "gdextensionLibs": [], "godotPoolSize": 4, "serviceWorker": "index.service.worker.js"};
+  const config = {"args": [], "canvasResizePolicy": 2, "emscriptenPoolSize": 8, "ensureCrossOriginIsolationHeaders": false, "executable": "index", "experimentalVK": false, "fileSizes": {"index.pck": 12822388, "index.wasm": 39514754}, "focusCanvas": true, "gdextensionLibs": [], "godotPoolSize": 4, "serviceWorker": "index.service.worker.js"};
   config.onPrintError = (...a) => { console.error(...a); window.GavGuard.engineError(a.join(' ')); };
   const engine = new Engine(config);
   document.getElementById('crashReload').addEventListener('click', () => location.reload());
@@ -457,16 +464,16 @@ document.getElementById('canvas').addEventListener('webglcontextlost', (e) => {
     const SHOTS = [{"img": "loading/desliza.webp?v=2e4f5d9cd0", "name": "GV-3 Gaviota", "role": "Robot, caza y guardián aéreo", "x": 50, "t": 0.0}, {"img": "loading/transforma.webp?v=aa7e9de376", "name": "GV-3 Gaviota", "role": "Modo caza", "x": 50, "t": 2.067}, {"img": "loading/firelord.webp?v=38053ed989", "name": "Firelord", "role": "Samurái ígneo: fuego y velocidad", "x": 36, "t": 4.533}, {"img": "loading/titan.webp?v=905c31072e", "name": "TITÁN-01", "role": "Coloso naval", "x": 48, "t": 7.4}, {"img": "loading/m9.webp?v=cf151ca0ab", "name": "M-9 Valkyr", "role": "Militar pesado: miniguns y artillería", "x": 36, "t": 9.733}, {"img": "loading/horda.webp?v=47227f1526", "name": "La horda", "role": "Aguanta, mejora y sigue", "x": 50, "t": 12.2}, {"img": "loading/coloso.webp?v=5d2340a20e", "name": "El Coloso", "role": "Jefe cada 5 oleadas", "x": 45, "t": 13.733}];
     const VIDEO = {"big": {"webm": "loading/video-big.webm?v=f03e78ab60", "mp4": "loading/video-big.mp4?v=15df7d53e0"}, "small": {"webm": "loading/video-small.webm?v=bf9cac8861", "mp4": "loading/video-small.mp4?v=79de9eeaf3"}};
     const TIPS = isTouch ? [
-      'BOOST: mantén para correr, dos toques para un dash.',
-      'ATAQUE: mantén para ráfaga. Cerca del enemigo, un toque es espada y mantener es golpe pesado.',
+      'BOOST: mantén para correr, dos toques para un dash. En vuelo usa SUBIR y BAJAR.',
+      'ATAQUE: mantén para ráfaga. Cerca del enemigo, un toque es espada. Mantén ESPADA para el golpe pesado.',
       'Arrastra CAÑÓN o SALVA para apuntar. Llévalo a la X para cancelar.',
       'TRANSFORMAR: un toque cambia de forma. Mantén para elegirla.',
       'Toca a un enemigo para fijarlo como blanco.',
       'Cada 5 oleadas llega el Coloso. Rompe su maza, su garra, su saco y su casco para quitarle ataques.',
       'La partida se guarda al superar cada oleada.',
     ] : [
-      'Mantén Shift para deslizarte a máxima velocidad. Dos toques son un dash.',
-      'Q transforma a tu mecha. En caza, Espacio sube y Ctrl baja.',
+      'Mantén Shift para deslizarte a máxima velocidad. C es un dash para esquivar.',
+      'Q transforma a tu mecha. En caza, Espacio sube y Z baja.',
       'F encadena golpes de espada. R lanza el especial de tu mecha.',
       'E fija un blanco para que no se te escape entre la horda.',
       'Pulsa H para abrir el hangar y cambiar de mecha.',

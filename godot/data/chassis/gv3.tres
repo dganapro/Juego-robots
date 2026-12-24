@@ -5,7 +5,7 @@
 
 [resource]
 script = ExtResource("2_cgue6")
-description = "Robot · caza · guardián (C). Robot: Barrena, embestida giratoria inmune. Caza: Cañón de riel que atraviesa la horda."
+description = "Robot · caza · guardián (T). Robot: Barrena, embestida giratoria inmune. Caza: Cañón de riel que atraviesa la horda."
 armor = 0.1
 can_transform = true
 model_set = &"gv3"

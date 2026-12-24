@@ -6,7 +6,7 @@ extends MechaState
 ## marcha atrás y gira según velocidad y dirección (ver _drive).
 ## La velocidad se descompone en avance (acelera/frena) y lateral (agarre): con
 ## poco agarre derrapa. Atropella zombis según velocidad y masa.
-##   Espacio = salto corto (la moto salta más) · Shift mantener = turbo · Shift ×2 = boost · R = habilidad del vehículo
+##   Espacio = salto corto (la moto salta más) · Shift mantener = turbo · C (o Shift ×2) = boost · R = habilidad del vehículo
 ##   Q = volver a robot · disparos con las armas montadas del vehículo.
 
 var _ram_hits: Dictionary = {}     # id de instancia → s hasta poder volver a atropellarlo

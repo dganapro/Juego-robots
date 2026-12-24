@@ -50,11 +50,11 @@ func try_robot_actions(allow_jump: bool) -> bool:
 		return true
 	return false
 
-## Transformar: Q/L3 alterna robot ↔ vehículo. GV-3: C, o LB + transformar, → Guardián.
+## Transformar: Q/L3 alterna robot ↔ vehículo. GV-3: T, o LB + transformar, → Guardián.
 func try_transform() -> bool:
 	var guardian: bool = mecha.consume_input(InputSetup.GUARDIAN)
 	var tr: bool = mecha.consume_input(InputSetup.TRANSFORM)
-	# Kage-Pyro: la tecla del tercer modo (C / LB+L3) enciende/apaga la fusión ígnea;
+	# Kage-Pyro: la tecla del tercer modo (T / LB+L3) enciende/apaga la fusión ígnea;
 	# Transformar (Q / L3) pasa a planeador kunai.
 	if mecha.chassis != null and mecha.chassis.fusion_blade and (guardian or (tr and pressed(InputSetup.DESCEND))):
 		if mecha.mode == MechaController.Mode.ROBOT:

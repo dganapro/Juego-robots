@@ -118,10 +118,11 @@ body.touch .tkeys{display:grid}
     <ul class="keys">
       <li><kbd>WASD</kbd>Mover</li>
       <li><kbd>Mouse</kbd>Mirar (flechas si no se captura)</li>
-      <li><kbd>Shift</kbd>mantener: correr · ×2: dash</li>
+      <li><kbd>Shift</kbd>Mantener: correr</li>
+      <li><kbd>C</kbd>Dash (también Shift ×2)</li>
       <li><kbd>Espacio</kbd>Saltar · propulsar · subir</li>
       <li><kbd>Q</kbd>Transformar robot ↔ caza</li>
-      <li><kbd>Ctrl</kbd>Bajar en modo caza</li>
+      <li><kbd>Z</kbd>Bajar en modo caza · freno</li>
       <li><kbd>Clic izq.</kbd>Ráfaga</li>
       <li><kbd>Clic der.</kbd>Cañón pesado</li>
       <li><kbd>F</kbd>Espada (combo)</li>
@@ -131,9 +132,10 @@ body.touch .tkeys{display:grid}
       <li><kbd>Esc</kbd>Liberar el mouse</li>
     </ul>
     <ul class="tkeys touch-only">
-      <li><b>Pulgar izquierdo:</b> joystick (aparece donde toques) y TRANSFORMAR (mantener = elegir forma).</li>
-      <li><b>ATAQUE:</b> mantener = ráfaga · cerca: toque = espada, mantener = golpe pesado.</li>
-      <li><b>BOOST:</b> mantener = correr · dos toques = dash. Arrastra CAÑÓN o SALVA para apuntar; a la X para cancelar.</li>
+      <li><b>Pulgar izquierdo:</b> joystick (aparece donde toques). <b>FORMA:</b> toque = transformar, mantener = elegir.</li>
+      <li><b>ATAQUE:</b> mantener = ráfaga · toque cerca de un enemigo = espada.</li>
+      <li><b>ESPADA:</b> toque = combo · mantener = golpe pesado.</li>
+      <li><b>BOOST:</b> mantener = correr · dos toques = dash. <b>En vuelo:</b> SUBIR y BAJAR. Arrastra CAÑÓN o SALVA para apuntar; a la X para cancelar.</li>
     </ul>
     <p class="note desk-only">Si el mouse no gira la cámara, haz clic sobre el juego o usa las flechas.</p>
     <p class="note touch-only">Gira el teléfono en horizontal. Al desplegar se abre en pantalla completa.</p>
@@ -265,6 +267,11 @@ window.GavGuard = (() => {
   const fatal = (m) => /RuntimeError|memory access|unreachable|out of memory|table index|null function|Aborted/i.test(m);
   addEventListener('error', (e) => { const m = e.message || ''; log('ERROR ' + m); if (playing && fatal(m)) crash('MOTOR DETENIDO ' + m); });
   addEventListener('unhandledrejection', (e) => { const m = String((e.reason && e.reason.message) || e.reason); log('ERROR ' + m); if (playing && fatal(m)) crash('MOTOR DETENIDO ' + m); });
+  // PC: Ctrl + W, cerrar o recargar en plena partida pide confirmación. El navegador no deja
+  // bloquear Ctrl + W, solo preguntar. Tras un cierre del motor (playing = false) no molesta.
+  if (!matchMedia('(pointer: coarse)').matches) {
+    addEventListener('beforeunload', (e) => { if (playing) { e.preventDefault(); e.returnValue = ''; } });
+  }
   return {
     start() { playing = true; t0 = Date.now(); beat(); setInterval(beat, 5000); },
     log, copy, crash,
@@ -452,16 +459,16 @@ document.getElementById('canvas').addEventListener('webglcontextlost', (e) => {
     const SHOTS = __SHOTS__;
     const VIDEO = __VIDEO__;
     const TIPS = isTouch ? [
-      'BOOST: mantén para correr, dos toques para un dash.',
-      'ATAQUE: mantén para ráfaga. Cerca del enemigo, un toque es espada y mantener es golpe pesado.',
+      'BOOST: mantén para correr, dos toques para un dash. En vuelo usa SUBIR y BAJAR.',
+      'ATAQUE: mantén para ráfaga. Cerca del enemigo, un toque es espada. Mantén ESPADA para el golpe pesado.',
       'Arrastra CAÑÓN o SALVA para apuntar. Llévalo a la X para cancelar.',
       'TRANSFORMAR: un toque cambia de forma. Mantén para elegirla.',
       'Toca a un enemigo para fijarlo como blanco.',
       'Cada 5 oleadas llega el Coloso. Rompe su maza, su garra, su saco y su casco para quitarle ataques.',
       'La partida se guarda al superar cada oleada.',
     ] : [
-      'Mantén Shift para deslizarte a máxima velocidad. Dos toques son un dash.',
-      'Q transforma a tu mecha. En caza, Espacio sube y Ctrl baja.',
+      'Mantén Shift para deslizarte a máxima velocidad. C es un dash para esquivar.',
+      'Q transforma a tu mecha. En caza, Espacio sube y Z baja.',
       'F encadena golpes de espada. R lanza el especial de tu mecha.',
       'E fija un blanco para que no se te escape entre la horda.',
       'Pulsa H para abrir el hangar y cambiar de mecha.',

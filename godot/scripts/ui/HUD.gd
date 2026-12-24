@@ -351,9 +351,9 @@ func _build_help_panel() -> void:
 	(_help_panel.get_theme_stylebox(&"panel") as StyleBoxFlat).bg_color = Color(0.02, 0.05, 0.08, 0.9)
 	_label(_help_panel, "CONTROLES · F1 para cerrar", 22, C_HUD, Vector2(24, 14))
 	var cols: Array = [
-		["MOVIMIENTO", "WASD · mover", "Mouse · mirar", "Shift mantener · correr / turbo", "Shift ×2 · dash (Quick Boost)", "Espacio · saltar / subir", "Ctrl · bajar / freno de mano"],
+		["MOVIMIENTO", "WASD · mover", "Mouse · mirar", "Shift mantener · correr / turbo", "C (o Shift ×2) · dash", "Espacio · saltar / subir", "Z · bajar / freno de mano"],
 		["COMBATE", "Clic · ráfaga", "Clic der. · cañón", "F · golpe ligero", "G · pesado (mantener = carga)", "F→G lanzador · F F F→G remate", "En el aire: F aéreo · G picado"],
-		["FORMAS", "Q · robot ↔ vehículo", "C · Guardián (GV-3)", "R · habilidad de la forma", "V · Full Burst (barra llena)", "E · fijar blanco", "H · hangar · F3 depuración"],
+		["FORMAS", "Q · robot ↔ vehículo", "T · Guardián (GV-3)", "R · habilidad de la forma", "V · Full Burst (barra llena)", "E · fijar blanco", "H · hangar · F3 depuración"],
 	]
 	for c: int in cols.size():
 		var lines: Array = cols[c]
@@ -1174,9 +1174,9 @@ func _hint_text(pad: bool) -> String:
 		MechaController.Mode.JET:
 			if mecha.is_flying_form():
 				return ("RT ráfaga · B boost · A subir · LB bajar · RB habilidad · L3 robot" if pad
-					else "Espacio subir · Ctrl bajar · Shift ×2 boost · R habilidad · Q robot" + (" · C guardián" if mecha.has_guardian() else ""))
+					else "Espacio subir · Z bajar · C dash · R habilidad · Q robot" + (" · T guardián" if mecha.has_guardian() else ""))
 			return ("B turbo · A salto · LB freno · RB habilidad · L3 robot" if pad
-				else "Shift turbo · Shift ×2 boost · Espacio salto · Ctrl freno · R habilidad · Q robot · atropella zombis")
+				else "Shift turbo · C dash · Espacio salto · Z freno · R habilidad · Q robot · atropella zombis")
 		MechaController.Mode.GUARDIAN:
 			if mecha.is_heli_form():
 				return "Helicóptero · RT miniguns · LT artillería · ↑ misiles · L3 robot" if pad \
@@ -1185,11 +1185,11 @@ func _hint_text(pad: bool) -> String:
 			return ("%s · F/G espada · R especial · Q robot" % gname) if not pad else ("%s · X/Y espada · L3 robot" % gname)
 	var extra: String = ""
 	if mecha.chassis != null and mecha.chassis.fusion_blade:
-		extra = (" · LB+L3 " if pad else " · C ") + "fusión"   # Kage-Pyro
+		extra = (" · LB+L3 " if pad else " · T ") + "fusión"   # Kage-Pyro
 	elif mecha.has_guardian() and mecha.chassis.guardian_name != "GUARDIÁN":
-		extra = (" · LB+L3 " if pad else " · C ") + mecha.chassis.guardian_name.to_lower()
+		extra = (" · LB+L3 " if pad else " · T ") + mecha.chassis.guardian_name.to_lower()
 	return ("X ligero · Y pesado (mantener) · RB especial · L3 %s · Back burst · RT/LT disparo" % vname if pad
-		else "F ligero · G pesado (mantener) · R especial · Q %s · V burst · F1 controles" % vname) + extra
+		else "C dash · F ligero · G pesado (mantener) · R especial · Q %s · V burst · F1 controles" % vname) + extra
 
 func _update_hint(dt: float) -> void:
 	var pad: bool = uses_pad()
