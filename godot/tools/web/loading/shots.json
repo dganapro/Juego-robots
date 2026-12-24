@@ -1,0 +1,51 @@
+[
+ {
+  "img": "desliza.webp",
+  "name": "GV-3 Gaviota",
+  "role": "Robot, caza y guardián aéreo",
+  "x": 50,
+  "t": 0.0
+ },
+ {
+  "img": "transforma.webp",
+  "name": "GV-3 Gaviota",
+  "role": "Modo caza",
+  "x": 50,
+  "t": 2.067
+ },
+ {
+  "img": "firelord.webp",
+  "name": "Firelord",
+  "role": "Samurái ígneo: fuego y velocidad",
+  "x": 36,
+  "t": 4.533
+ },
+ {
+  "img": "titan.webp",
+  "name": "TITÁN-01",
+  "role": "Coloso naval",
+  "x": 48,
+  "t": 7.4
+ },
+ {
+  "img": "m9.webp",
+  "name": "M-9 Valkyr",
+  "role": "Militar pesado: miniguns y artillería",
+  "x": 36,
+  "t": 9.733
+ },
+ {
+  "img": "horda.webp",
+  "name": "La horda",
+  "role": "Aguanta, mejora y sigue",
+  "x": 50,
+  "t": 12.2
+ },
+ {
+  "img": "coloso.webp",
+  "name": "El Coloso",
+  "role": "Jefe cada 5 oleadas",
+  "x": 45,
+  "t": 13.733
+ }
+]
