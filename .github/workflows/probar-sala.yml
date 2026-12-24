@@ -1,0 +1,45 @@
+name: Probar sala en línea
+
+# Entra a una sala real desde otra red (la de GitHub) con jugadores automáticos.
+# Actions → Probar sala en línea → Run workflow → código de la sala.
+# Sin código: crea una sala propia y juega anfitrión + 3 invitados contra el servidor real.
+on:
+  workflow_dispatch:
+    inputs:
+      codigo:
+        description: "Código de 6 cifras (vacío = prueba completa propia)"
+        required: false
+      segundos:
+        description: "Cuánto se queda el invitado"
+        default: "90"
+
+jobs:
+  sala:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: godot
+    steps:
+      - uses: actions/checkout@v4
+      - name: Descargar Godot 4.7.2
+        run: |
+          curl -fsSL -o /tmp/godot.zip https://github.com/godotengine/godot/releases/download/4.7.2-stable/Godot_v4.7.2-stable_linux.x86_64.zip
+          unzip -q /tmp/godot.zip -d /tmp/godot
+          echo "GODOT=/tmp/godot/Godot_v4.7.2-stable_linux.x86_64" >> $GITHUB_ENV
+      - name: Importar y grabar la versión
+        run: |
+          timeout 300 $GODOT --headless --path . --import || true
+          $GODOT --headless --path . -s res://tools/online/build_id_cli.gd -- "$PWD/build_id.json"
+          cat build_id.json
+      - name: Entrar a la sala
+        env:
+          CODIGO: ${{ inputs.codigo }}
+          SEGUNDOS: ${{ inputs.segundos }}
+        run: |
+          if [ -z "$CODIGO" ]; then
+            SALAS=$(grep -oP '^const URL: String = "\K[^"]+' scripts/net/RoomLink.gd) tools/online/smoke_salas.sh
+          else
+            timeout "$SEGUNDOS" $GODOT --headless --path . -- "--sala=$CODIGO" --net-log --net-bot 2>&1 | tee /tmp/invitado.log | grep -a "Red\]" || true
+            grep -aq "eres el jugador" /tmp/invitado.log
+          fi

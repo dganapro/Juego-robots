@@ -54,10 +54,10 @@ func _ready() -> void:
 	_parse_cmdline.call_deferred()
 	_check_update.call_deferred()
 
-## ENet no existe en la build web de Godot: se instancia por nombre para que este
-## script compile igual en el navegador (allí el multijugador queda desactivado).
+## Partida por IP (ENet): solo PC. En el navegador la clase puede existir, pero no hay UDP;
+## se instancia por nombre para que este script compile igual allí.
 func available() -> bool:
-	return ClassDB.class_exists(&"ENetMultiplayerPeer")
+	return not OS.has_feature("web") and ClassDB.class_exists(&"ENetMultiplayerPeer")
 
 func _new_enet() -> MultiplayerPeer:
 	return ClassDB.instantiate(&"ENetMultiplayerPeer") as MultiplayerPeer if available() else null
