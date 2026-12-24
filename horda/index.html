@@ -81,8 +81,10 @@ body.touch .tkeys{display:grid}
 .tkeys b{color:var(--sig);font-weight:700}
 @media(max-width:600px){.go{flex-direction:column;align-items:stretch}#play{width:100%}}
 @media (max-height:560px){.ui{padding-top:max(12px,env(safe-area-inset-top));padding-bottom:max(12px,env(safe-area-inset-bottom))}.foot{gap:8px}.who h2{font-size:clamp(28px,9vh,40px)}.who p{margin-top:2px;font-size:14px}#tip{font-size:14px;line-height:1.35;min-height:2.7em}#play{min-height:52px;padding:10px 24px}.top button{min-height:44px;padding:8px 16px;font-size:15px}}
-#fs{position:fixed;top:max(10px,env(safe-area-inset-top));left:max(10px,env(safe-area-inset-left));z-index:6;display:none;
-  min-width:48px;min-height:48px;padding:0 14px;border-radius:10px;border:1px solid var(--line);background:rgba(17,22,27,.75);color:var(--sig);font:700 14px var(--text)}
+/* Entre los paneles del HUD (izquierda) y la pausa táctil (centro): no tapa nada en juego ni en el hangar. */
+#fs{position:fixed;top:max(8px,env(safe-area-inset-top));left:34%;z-index:6;display:none;
+  width:44px;min-height:44px;padding:11px;border-radius:10px;border:1px solid var(--line);background:rgba(17,22,27,.6);color:var(--sig)}
+#fs svg{display:block;width:100%;height:auto}
 #fsmsg{position:fixed;left:50%;top:max(12px,env(safe-area-inset-top));transform:translateX(-50%);z-index:8;display:none;width:min(560px,calc(100% - 32px));
   background:rgba(17,22,27,.92);border:1px solid var(--sig);border-radius:10px;padding:10px 14px;font-size:14px;color:var(--ink)}
 #rotate{position:fixed;inset:0;z-index:7;display:none;place-items:center;text-align:center;background:var(--bg);padding:24px}
@@ -100,7 +102,7 @@ body.touch .tkeys{display:grid}
   <div id="art" aria-hidden="true"><img class="on" src="loading/desliza.webp?v=2e4f5d9cd0" alt="" fetchpriority="high" style="object-position:50% 50%"></div>
   <div class="ui">
     <div class="top">
-      <h1>Escuadrón Gaviota<span>Horda · build 2026-12-24 13:13</span></h1>
+      <h1>Escuadrón Gaviota<span>Horda · build 2026-12-24 18:10</span></h1>
       <button class="alt" id="openControls" type="button">Controles</button>
     </div>
     <div class="foot">
@@ -127,9 +129,12 @@ body.touch .tkeys{display:grid}
       <li><kbd>C</kbd>Dash (también Shift ×2)</li>
       <li><kbd>Espacio</kbd>Saltar · propulsar · subir</li>
       <li><kbd>Q</kbd>Transformar robot ↔ caza</li>
+      <li><kbd>T</kbd>Modo guardián (mechas con tercera forma)</li>
       <li><kbd>Z</kbd>Bajar en modo caza · freno</li>
       <li><kbd>Clic izq.</kbd>Ráfaga</li>
       <li><kbd>Clic der.</kbd>Cañón pesado</li>
+      <li><kbd>X</kbd>Salva de misiles · purga con calor alto</li>
+      <li><kbd>V</kbd>Full Burst (barra llena)</li>
       <li><kbd>F</kbd>Espada (combo) · mantener: golpe pesado</li>
       <li><kbd>R</kbd>Especial del mecha</li>
       <li><kbd>E</kbd>Fijar blanco</li>
@@ -154,7 +159,7 @@ body.touch .tkeys{display:grid}
   </div>
 </div>
 <div id="hint">Clic en el juego para capturar el mouse · Esc para liberarlo</div>
-<button id="fs" aria-label="Pantalla completa">⛶ Pantalla completa</button>
+<button id="fs" type="button" aria-label="Pantalla completa" title="Pantalla completa"><svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="2.4" aria-hidden="true"><path d="M2 7V2h5M13 2h5v5M18 13v5h-5M7 18H2v-5"/></svg></button>
 <div id="fsmsg">Este visor no permite pantalla completa en el teléfono. Para jugar a pantalla completa usa la versión instalable del juego (GitHub Pages → «Añadir a pantalla de inicio»).</div>
 <div id="rotate"><div><div class="ph"></div><p>Gira el teléfono para jugar</p></div></div>
 <script>
@@ -234,13 +239,19 @@ window.GavGuard = (() => {
   let shown = false;
   let t0 = 0;
   const beat = () => {
-    if (!playing || document.hidden) return;
+    if (!playing || leaving || document.hidden) return;
     st.alive = Date.now();
     if (st.crashes && Date.now() - t0 > STABLE_MS) st.crashes = 0;   // partida estable: calidad normal la próxima vez
     save();
   };
   const rest = () => { st.alive = 0; save(); };
-  addEventListener('pagehide', rest);
+  // Recargar o cerrar a propósito no es un cierre inesperado. La página nueva puede leer esto
+  // antes de que la vieja procese pagehide: se anota ya en beforeunload (si el jugador
+  // cancela, el latido vuelve solo).
+  let leaving = false;
+  addEventListener('beforeunload', () => { leaving = true; rest(); setTimeout(() => { leaving = false; }, 4000); });
+  addEventListener('pagehide', () => { leaving = true; rest(); });
+  addEventListener('pageshow', () => { leaving = false; });
   // En segundo plano el sistema puede cerrar la pestaña: eso no es un fallo del juego.
   document.addEventListener('visibilitychange', () => (document.hidden ? rest() : beat()));
   const report = () => {
@@ -250,7 +261,7 @@ window.GavGuard = (() => {
       const ext = gl.getExtension('WEBGL_debug_renderer_info');
       gpu = gl.getParameter(ext ? ext.UNMASKED_RENDERER_WEBGL : gl.RENDERER);
     } catch (e) { gpu = 'sin WebGL'; }
-    return ['Escuadrón Gaviota · build 2026-12-24 13:13', navigator.userAgent, 'GPU: ' + gpu,
+    return ['Escuadrón Gaviota · build 2026-12-24 18:10', navigator.userAgent, 'GPU: ' + gpu,
       `Pantalla: ${innerWidth}×${innerHeight} @${devicePixelRatio} · memoria: ${navigator.deviceMemory || '?'} GB`,
       'Cierres seguidos: ' + st.crashes, ...st.lines].join('\n');
   };
@@ -298,7 +309,7 @@ document.getElementById('canvas').addEventListener('webglcontextlost', (e) => {
   // se publica en partes y aquí se reensambla antes de entregarlo a Godot.
   const PARTS = [{"file": "index.wasm", "size": 39514754}];
   // El juego (index.pck.js) se descarga a la vez que el motor y cuenta en la misma barra.
-  const PCK = { file: 'index.pck.js', size: 17155407 };
+  const PCK = { file: 'index.pck.js', size: 17197811 };
   const FILES = PARTS.concat(PCK);
   const TOTAL = FILES.reduce((a, p) => a + p.size, 0);
   const fill = document.getElementById('fill');
@@ -434,7 +445,7 @@ document.getElementById('canvas').addEventListener('webglcontextlost', (e) => {
     state.textContent = 'Error';
   };
 
-  const config = {"args": [], "canvasResizePolicy": 2, "emscriptenPoolSize": 8, "ensureCrossOriginIsolationHeaders": false, "executable": "index", "experimentalVK": false, "fileSizes": {"index.pck": 12866536, "index.wasm": 39514754}, "focusCanvas": true, "gdextensionLibs": [], "godotPoolSize": 4, "serviceWorker": "index.service.worker.js"};
+  const config = {"args": [], "canvasResizePolicy": 2, "emscriptenPoolSize": 8, "ensureCrossOriginIsolationHeaders": false, "executable": "index", "experimentalVK": false, "fileSizes": {"index.pck": 12898340, "index.wasm": 39514754}, "focusCanvas": true, "gdextensionLibs": [], "godotPoolSize": 4, "serviceWorker": "index.service.worker.js"};
   config.onPrintError = (...a) => { console.error(...a); window.GavGuard.engineError(a.join(' ')); };
   const engine = new Engine(config);
   document.getElementById('crashReload').addEventListener('click', () => location.reload());
@@ -602,6 +613,15 @@ document.getElementById('canvas').addEventListener('webglcontextlost', (e) => {
     fsBtn.style.display = document.body.classList.contains('started') && can && !fsElement() ? 'block' : 'none';
   };
   fsBtn.addEventListener('click', goFullscreen);
+  // Pausa → Ajustes → Pantalla → «Pantalla completa» (el juego llega aquí tras un clic reciente).
+  window.GavScreen = {
+    on: () => !!fsElement(),
+    set(want) {
+      if (want && !(document.documentElement.requestFullscreen || document.documentElement.webkitRequestFullscreen)) showFsBlocked();
+      else if (want) goFullscreen();
+      else if (fsElement()) (document.exitFullscreen || document.webkitExitFullscreen).call(document);
+    },
+  };
   document.addEventListener('fullscreenchange', updateFsButton);
   document.addEventListener('webkitfullscreenchange', updateFsButton);
   ['gesturestart', 'gesturechange', 'dblclick'].forEach((ev) => document.addEventListener(ev, (e) => e.preventDefault(), { passive: false }));
