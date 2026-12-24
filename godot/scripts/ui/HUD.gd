@@ -828,7 +828,7 @@ func _on_upgrade_offered(idx: int, choices: Array) -> void:
 				return   # ya eligió o empezó la oleada
 		var u: UpgradeData = choices[i]
 		var lvl: int = up.level_of(u.id) if up != null else 0
-		_card(i, u.display_name, [CATEGORY_NAMES[u.category], "", u.description, "", "Nivel %d → %d de %d" % [lvl, lvl + 1, u.max_level]],
+		_card(i, u.display_name, [CATEGORY_NAMES[u.category], "", u.description, "", "Nivel %d a %d de %d" % [lvl, lvl + 1, u.max_level]],
 			CATEGORY_COLORS[u.category])
 
 func _card(i: int, title: String, lines: Array[String], accent: Color) -> Button:
@@ -1105,7 +1105,7 @@ func _process(delta: float) -> void:
 	_update_horde()
 	var warn: String = ""
 	if weapons != null and weapons.overheated:
-		warn = "¡SOBRECALENTADO! · TOCA TEMPERATURA" if _touch_layout_on else "¡SOBRECALENTADO! · PURGA CON %s" % ("↑" if _last_input_pad else "X")
+		warn = "¡SOBRECALENTADO! · TOCA TEMPERATURA" if _touch_layout_on else "¡SOBRECALENTADO! · PURGA CON %s" % ("CRUCETA ARRIBA" if _last_input_pad else "X")
 	elif melee != null and melee.overheated > 0.0:
 		warn = "NÚCLEO SOBRECALENTADO · VULNERABLE"
 	elif mecha.energy < mecha.boost_energy_cost:
@@ -1167,7 +1167,7 @@ func _hint_text(pad: bool) -> String:
 				else "Shift turbo · C dash · Espacio salto · Z freno · R habilidad · Q robot · atropella zombis")
 		MechaController.Mode.GUARDIAN:
 			if mecha.is_heli_form():
-				return "Helicóptero · RT miniguns · LT artillería · ↑ misiles · L3 robot" if pad \
+				return "Helicóptero · RT miniguns · LT artillería · cruceta arriba misiles · L3 robot" if pad \
 					else "Helicóptero · clic ráfaga · clic D artillería · X misiles · Q robot"
 			var gname: String = mecha.chassis.guardian_name.capitalize() if mecha.chassis != null and mecha.chassis.guardian_name != "GUARDIÁN" else "Vuelo bajo"
 			return ("%s · F espada (mantener: pesado) · R especial · Q robot" % gname) if not pad else ("%s · X/Y espada · L3 robot" % gname)
@@ -1186,7 +1186,7 @@ func _update_hint(dt: float) -> void:
 		_last_input_pad = pad
 		_pad_style = style
 		_special_key.text = PadGlyphs.key_text("RB") if pad else "R"
-		_salvo_key.text = "↑" if pad else "X"
+		_salvo_key.text = "CRUZ ^" if pad else "X"
 		_fire_key.text = PadGlyphs.key_text("RT") if pad else "CLIC"
 		_cannon_key.text = PadGlyphs.key_text("LT") if pad else "CLIC D"
 		if _hint_t > 0.0:
@@ -1380,7 +1380,7 @@ class HudOverlay extends Control:
 		var col: Color = HUD.C_DANGER if hot else Color(1.0, 0.55, 0.2)
 		draw_arc(center, 50.0 + 3.0 * pulse, deg_to_rad(-40.0), deg_to_rad(40.0), 24, Color(col, 0.35 + 0.5 * pulse), 3.0, true)
 		var font: Font = ThemeDB.fallback_font
-		var key: String = "↑" if not hud.mecha.input.uses_mouse() else "X"
+		var key: String = "CRUCETA ARRIBA" if not hud.mecha.input.uses_mouse() else "X"
 		var txt: String = ("SOBRECALENTADO · PURGA %s" if hot else "PURGA %s") % key
 		var fs: int = 20
 		var tw: float = font.get_string_size(txt, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x

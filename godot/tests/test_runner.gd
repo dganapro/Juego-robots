@@ -6917,6 +6917,9 @@ func _test_cmd_lists() -> void:
 					bad.append("%s/%s sin texto" % [c.id, m.name])
 				for d: int in 3:
 					for t: Dictionary in MoveList.tokens(m.seq, d as MoveList.Device, c):
+						for ch: String in String(t.get("pre", "")) + String(t.t) + String(t.get("post", "")) + String(m.name) + String(m.desc) + String(m.stat):
+							if not ThemeDB.fallback_font.has_char(ch.unicode_at(0)):
+								bad.append("%s/%s: la fuente web no tiene «%s»" % [c.id, m.name, ch])
 						if String(t.t).strip_edges() == "" or String(t.t) == "?":
 							bad.append("%s/%s/%d sin botón" % [c.id, m.name, d])
 			if cats.size() != 4:

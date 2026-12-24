@@ -11,6 +11,10 @@ const FACE: Dictionary = {
 	"A": Color(0.45, 0.85, 0.4), "B": Color(0.95, 0.38, 0.35), "X": Color(0.38, 0.62, 1.0), "Y": Color(1.0, 0.82, 0.3),
 }
 
+const DPAD: Dictionary = {
+	"DPAD_UP": Vector2.UP, "DPAD_DOWN": Vector2.DOWN, "DPAD_LEFT": Vector2.LEFT, "DPAD_RIGHT": Vector2.RIGHT,
+}
+
 var tokens: Array[Dictionary] = []:
 	set(v):
 		tokens = v
@@ -85,6 +89,14 @@ static func _key(ci: CanvasItem, font: Font, p: Vector2, s: String, dev: MoveLis
 				ci.draw_circle(c, h * 0.5, Color(0.05, 0.09, 0.13))
 				ci.draw_arc(c, h * 0.46, 0.0, TAU, 32, FACE[s], maxf(h * 0.07, 1.5), true)
 				_string(ci, font, c - Vector2(_w(font, s, fs) * 0.5, 0.0), s, fs, FACE[s])
+		return h
+	if DPAD.has(s):   # cruceta con la dirección encendida
+		if ci != null:
+			var m: Vector2 = p + Vector2(h, h) * 0.5
+			var arm: float = h * 0.32
+			for d: Vector2 in DPAD.values():
+				ci.draw_rect(Rect2(m + d * arm - Vector2(arm, arm) * 0.5, Vector2(arm, arm)), C_NOTE if d == DPAD[s] else Color(0.30, 0.39, 0.47))
+			ci.draw_rect(Rect2(m - Vector2(arm, arm) * 0.5, Vector2(arm, arm)), Color(0.30, 0.39, 0.47))
 		return h
 	var w: float = maxf(_w(font, s, fs) + h * 0.5, h)
 	if ci == null:
