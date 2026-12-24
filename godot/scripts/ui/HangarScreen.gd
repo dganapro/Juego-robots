@@ -14,6 +14,8 @@ signal chassis_chosen(chassis: ChassisData)
 signal closed
 ## El jugador eligió continuar la partida guardada (RunSave).
 signal continue_chosen(run: Dictionary)
+## Abrir la página "Jugar en línea" (la muestra PauseMenu encima del hangar).
+signal online_pressed
 
 const C_HUD := Color(0.50, 0.91, 1.0)
 const C_DIM := Color(0.50, 0.91, 1.0, 0.45)
@@ -56,6 +58,9 @@ var _info_box: VBoxContainer
 var _choose_btn: Button
 var _back_btn: Button
 var _continue_btn: Button
+var _online_btn: Button
+## true mientras otra pantalla (jugar en línea) está encima: el hangar no lee teclas.
+var covered: bool = false
 var _saved_run: Dictionary = {}
 var _hint: Label
 var _loading: Control
@@ -197,6 +202,13 @@ func _build() -> void:
 	_continue_btn.visible = false
 	_continue_btn.pressed.connect(continue_run)
 	_style_button(_continue_btn, C_OK)
+	_online_btn = _button(_root, "JUGAR EN LÍNEA", 20, Vector2(250, 56))
+	_online_btn.pressed.connect(func() -> void:
+		if not is_loading():
+			online_pressed.emit())
+	NetSession.status_changed.connect(func(_t: String) -> void: _refresh_online())
+	NetSession.update_found.connect(_refresh_online)
+	_refresh_online()
 	_hint = _label(_root, "", 17, C_DIM)
 	# Pantalla de carga
 	_loading = ColorRect.new()
@@ -218,6 +230,17 @@ func _build() -> void:
 	_loading_bar.add_theme_stylebox_override(&"fill", fill)
 	_loading_bar.add_theme_stylebox_override(&"background", back)
 	_loading.add_child(_loading_bar)
+
+func _refresh_online() -> void:
+	_online_btn.visible = RoomLink.configured()
+	var c: String = NetSession.room_code()
+	if c != "":
+		_online_btn.text = "SALA %s · %d/%d" % [RoomLink.pretty_code(c), NetSession.player_count(), NetSession.MAX_PLAYERS]
+	elif NetSession.is_online():
+		_online_btn.text = "EN LÍNEA · J%d" % (NetSession.local_slot + 1)
+	else:
+		_online_btn.text = "HAY VERSIÓN NUEVA" if NetSession.update_available else "JUGAR EN LÍNEA"
+	_style_button(_online_btn, C_OK if NetSession.is_online() else (C_WARN if NetSession.update_available else C_HUD))
 
 func _label(parent: Node, text: String, size: int, col: Color) -> Label:
 	var l := Label.new()
@@ -280,8 +303,9 @@ func layout_for(s: Vector2) -> Dictionary:
 	var list_w: float = clampf(s.x * 0.2, 330.0, 420.0)
 	var info_w: float = clampf(s.x * 0.27, 470.0, 580.0)
 	var rects: Dictionary = {
-		"title": Rect2(m, 28.0, s.x * 0.5, 50.0),
+		"title": Rect2(m, 28.0, s.x * 0.76 - m * 2.0 - 16.0 - 270.0 - 16.0 if s.x * 0.24 < 420.0 else s.x * 0.5, 50.0),
 		"back": Rect2(s.x - m - 170.0, 30.0, 170.0, 52.0),
+		"online": Rect2(s.x - m - minf(420.0, s.x * 0.24) - 16.0 - 270.0, 28.0, 270.0, 56.0),
 		"list": Rect2(m, top, list_w, s.y - top - 80.0),
 		"info": Rect2(s.x - m - info_w, top, info_w, s.y - top - m),
 	}
@@ -292,7 +316,9 @@ func layout_for(s: Vector2) -> Dictionary:
 	rects["hint"] = Rect2(m, s.y - 60.0, vx + vw - m, 30.0)
 	_place(_title, rects.title)
 	_place(_back_btn, rects.back)
-	_place(_continue_btn, Rect2(s.x - m - 420.0, 28.0, 420.0, 56.0))
+	var cw: float = minf(420.0, s.x * 0.24)
+	_place(_continue_btn, Rect2(s.x - m - cw, 28.0, cw, 56.0))
+	_place(_online_btn, rects.online)
 	_place(_list_box, rects.list)
 	_place(_info, rects.info)
 	_place(_view_frame, rects.view)
@@ -322,7 +348,7 @@ func layout_problems(s: Vector2) -> Array:
 	var r: Dictionary = layout_for(s)
 	var out: Array = []
 	var screen := Rect2(Vector2.ZERO, s)
-	var keys: Array = ["title", "back", "list", "info", "view", "forms", "hint"]
+	var keys: Array = ["title", "online", "back", "list", "info", "view", "forms", "hint"]
 	for k: String in keys:
 		if not screen.encloses(r[k]):
 			out.append([k, "fuera"])
@@ -743,7 +769,7 @@ func _process(delta: float) -> void:
 ## Teclas y mando en el tick de física: con un cuadro lento (cargar un modelo) una
 ## pulsación corta empezaba y terminaba entre dos _process y se perdía.
 func _physics_process(_delta: float) -> void:
-	if _open and not is_loading():
+	if _open and not is_loading() and not covered:
 		_poll_keys()
 
 func _poll_keys() -> void:
@@ -769,7 +795,7 @@ func _cycle_form(step: int) -> void:
 			return
 
 func _unhandled_key_input(event: InputEvent) -> void:
-	if not _open or is_loading() or not event.is_pressed():
+	if not _open or is_loading() or covered or not event.is_pressed():
 		return
 	var k := event as InputEventKey
 	if k != null and k.physical_keycode >= KEY_1 and k.physical_keycode <= KEY_9:

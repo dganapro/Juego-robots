@@ -33,3 +33,5 @@ jobs:
           exit $code
       - name: Humo multijugador (anfitrión + 3 invitados en localhost)
         run: GODOT=$GODOT timeout 120 tools/net_smoke.sh
+      - name: Humo de la sala con código (WebRTC, servidor de salas local)
+        run: GODOT=$GODOT timeout 150 tools/online/smoke_salas.sh

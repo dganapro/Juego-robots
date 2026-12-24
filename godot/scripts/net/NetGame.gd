@@ -37,6 +37,9 @@ var ready_peers: Dictionary = {}
 ## Anfitrión: peer → ms del último paquete de entrada (cada invitado manda uno por tick).
 var _last_input_ms: Dictionary = {}
 const INPUT_TIMEOUT_MS: int = 8000
+## En una sala WebRTC avisa solo si alguien se corta; esto cubre a quien quedó colgado. Más
+## largo porque un navegador lento puede congelarse varios segundos compilando gráficos.
+const ROOM_INPUT_TIMEOUT_MS: int = 25000
 ## Cliente: id de red → títere.
 var zombie_puppets: Dictionary = {}
 var pickup_puppets: Dictionary = {}
@@ -179,8 +182,9 @@ func host_apply_input(slot: int, packet: Array) -> bool:
 ## con un máximo de 15 s puede tardar más de 20 en avisar.
 func _drop_silent_peers() -> void:
 	var now: int = Time.get_ticks_msec()
+	var limit: int = ROOM_INPUT_TIMEOUT_MS if NetSession.room != null else INPUT_TIMEOUT_MS
 	for peer: int in ready_peers.keys():
-		if now - int(_last_input_ms.get(peer, now)) > INPUT_TIMEOUT_MS:
+		if now - int(_last_input_ms.get(peer, now)) > limit:
 			NetSession.drop_peer(peer)
 
 func _host_physics() -> void:

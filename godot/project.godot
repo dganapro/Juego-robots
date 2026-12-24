@@ -23,6 +23,10 @@ GameFeelManager="*res://autoloads/GameFeelManager.gd"
 Settings="*res://autoloads/Settings.gd"
 NetSession="*res://autoloads/NetSession.gd"
 
+[editor_plugins]
+
+enabled=PackedStringArray("res://addons/build_id/plugin.cfg")
+
 [display]
 
 window/size/viewport_width=1920

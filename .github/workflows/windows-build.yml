@@ -39,7 +39,11 @@ jobs:
         run: |
           mkdir -p build/windows
           timeout 600 $GODOT --headless --path . --export-release "Windows" build/windows/EscuadronGaviota.exe
+          test -f build/windows/libwebrtc_native.windows.template_release.x86_64.dll   # sin ella no hay salas en línea
           cp docs/MULTIJUGADOR.md build/windows/LEEME_MULTIJUGADOR.md
+          # Huella de esta versión: con ella la app sabe si hay una Release más nueva.
+          $GODOT --headless --path . -s res://tools/online/build_id_cli.gd -- /tmp/version.json
+          cat /tmp/version.json
           ls -la build/windows
       - uses: actions/upload-artifact@v4
         with:
@@ -51,4 +55,4 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           cd build/windows && zip -q ../EscuadronGaviota-windows.zip *
-          gh release create "${GITHUB_REF_NAME}" ../EscuadronGaviota-windows.zip --title "Escuadrón Gaviota ${GITHUB_REF_NAME}" --notes "Versión de PC con multijugador cooperativo (hasta 4). Ver LEEME_MULTIJUGADOR.md."
+          gh release create "${GITHUB_REF_NAME}" ../EscuadronGaviota-windows.zip /tmp/version.json --title "Escuadrón Gaviota ${GITHUB_REF_NAME}" --notes "Versión de PC con multijugador cooperativo (hasta 4). Ver LEEME_MULTIJUGADOR.md."

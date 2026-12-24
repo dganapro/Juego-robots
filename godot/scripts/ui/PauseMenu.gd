@@ -44,6 +44,20 @@ var net_ip_edit: LineEdit
 var net_host_btn: Button
 var net_join_btn: Button
 var net_leave_btn: Button
+## Sala con código: crear, escribir el código y entrar.
+var net_code_edit: LineEdit
+var net_room_join_btn: Button
+var net_room_host_btn: Button
+var net_code_label: Label
+var _net_code_row: Control
+var _net_share_btn: Button
+var _net_offline_box: Control
+var _net_ip_box: Control
+var _net_keypad: Control
+var _net_update_btn: Button
+## La página en línea se abrió desde el hangar: "Volver" regresa a él.
+var _from_hangar: bool = false
+var _was_paused: bool = false
 var mecha: MechaController
 var hud: HUD
 var director: WaveDirector
@@ -87,6 +101,8 @@ func _bind() -> void:
 		hud = root.find_child("HUD", true, false) as HUD
 		director = root.find_child("WaveDirector", true, false) as WaveDirector
 		stats = root.find_child("MatchStats", true, false) as MatchStats
+	if hud != null and hud.hangar_screen != null:
+		hud.hangar_screen.online_pressed.connect(open_net_from_hangar)
 	# Ajustes que dependen de la escena (sol, entorno) ahora que existe.
 	Settings._apply_to_scene()
 
@@ -108,6 +124,8 @@ func _process(_delta: float) -> void:
 	if tc != null and tc.guide_blocks_input():
 		return   # la guía de botones se cierra sola con cualquier pulsación
 	if hud != null and hud.is_hangar_screen_open():
+		if visible and _from_hangar and Input.is_action_just_pressed(InputSetup.PAUSE):
+			close()
 		return   # el hangar usa Esc para volver; la pausa no se abre encima
 	if Input.is_action_just_pressed(InputSetup.PAUSE):
 		toggle()
@@ -166,6 +184,13 @@ func _on_tab_changed(_i: int) -> void:
 	if combos and hud != null and mecha != null:
 		moves_view.open_for(hud.chassis_options(), mecha.chassis, hud.input_device())
 
+## Botón "JUGAR EN LÍNEA" del hangar.
+func open_net_from_hangar() -> void:
+	open()
+	_from_hangar = true
+	hud.hangar_screen.covered = true
+	_show_page("net")
+
 func is_open() -> bool:
 	return visible
 
@@ -184,6 +209,7 @@ func open() -> void:
 	if visible:
 		return
 	visible = true
+	_was_paused = get_tree().paused
 	get_tree().paused = not NetSession.blocks_pause()   # en línea el juego sigue
 	_was_captured = Input.mouse_mode == Input.MOUSE_MODE_CAPTURED
 	if DisplayServer.get_name() != "headless":
@@ -200,7 +226,13 @@ func close() -> void:
 		return
 	visible = false
 	Settings.save_settings()
-	get_tree().paused = false
+	# Encima del hangar entre oleadas el juego ya estaba detenido: se deja como estaba.
+	get_tree().paused = _from_hangar and _was_paused and not NetSession.blocks_pause()
+	if _from_hangar:
+		_from_hangar = false
+		_was_captured = false
+		if hud != null and hud.hangar_screen != null:
+			hud.hangar_screen.covered = false
 	Input.action_release(InputSetup.PAUSE)  # el botón táctil no recibe el "soltar" en pausa
 	if _was_captured and mecha != null:
 		mecha.camera_rig.capture_mouse(true)
@@ -421,7 +453,7 @@ func _show_page(page: String) -> void:
 	for k: String in _pages:
 		(_pages[k] as Control).visible = k == page
 	_title.text = {"main": "PAUSA", "settings": "AJUSTES", "build": "BUILD", "stats": "ESTADÍSTICAS DE LA PARTIDA",
-		"net": "MULTIJUGADOR"}[page]
+		"net": "JUGAR EN LÍNEA"}[page]
 	_on_tab_changed(0)
 	if page == "net":
 		_refresh_net()
@@ -450,7 +482,7 @@ func _build_main(area: Control) -> Control:
 		_show_page("settings"))
 	_button(col, "Build y piezas", func() -> void: _show_page("build"))
 	_button(col, "Estadísticas", func() -> void: _show_page("stats"))
-	_button(col, "Multijugador", func() -> void: _show_page("net"))
+	_button(col, "Jugar en línea", func() -> void: _show_page("net"))
 	_restart_btn = _button(col, "Reiniciar oleada", restart_wave)
 	_hangar_btn = _button(col, "Hangar", open_hangar)
 	_quit_btn = _button(col, "Salir del juego", quit_game)
@@ -735,43 +767,138 @@ func copy_summary() -> String:
 func _build_net(area: Control) -> Control:
 	var page := VBoxContainer.new()
 	page.set_anchors_preset(Control.PRESET_FULL_RECT)
-	page.add_theme_constant_override(&"separation", 12)
+	page.add_theme_constant_override(&"separation", 10)
 	area.add_child(page)
+	_net_update_btn = _button(page, "", NetSession.open_download)
 	net_status_label = _label(page, "", 20, C_OK)
 	net_status_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	var help := _label(page, "Cooperativo de hasta %d jugadores contra la horda. Quien crea la partida es el anfitrión: su PC simula todo." % NetSession.MAX_PLAYERS
-		+ "\nEntre casas: instalen Tailscale (gratis) y usen la IP 100.x.x.x del anfitrión. Puerto UDP %d." % NetSession.DEFAULT_PORT, 17, C_DIM)
+	net_status_label.custom_minimum_size = Vector2(860, 0)
+	# --- Sala creada: código grande para compartir ---
+	_net_code_row = HBoxContainer.new()
+	_net_code_row.add_theme_constant_override(&"separation", 16)
+	page.add_child(_net_code_row)
+	net_code_label = _label(_net_code_row, "", 64, C_HUD)
+	net_code_label.custom_minimum_size = Vector2(330, 0)
+	_net_share_btn = _button(_net_code_row, "", _share_room)
+	_net_share_btn.custom_minimum_size = Vector2(330, 60)
+	_net_share_btn.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	# --- Sin conexión: crear o entrar ---
+	var off := HBoxContainer.new()
+	off.add_theme_constant_override(&"separation", 28)
+	page.add_child(off)
+	_net_offline_box = off
+	var left := VBoxContainer.new()
+	left.custom_minimum_size = Vector2(410, 0)
+	left.add_theme_constant_override(&"separation", 10)
+	off.add_child(left)
+	_label(left, "1 · Uno crea la sala y pasa el código", 18, C_HUD)
+	net_room_host_btn = _button(left, "Crear sala", NetSession.host_room)
+	net_room_host_btn.custom_minimum_size = Vector2(0, 64)
+	var help := _label(left, "Hasta %d jugadores contra la horda, en la misma red o desde casas distintas. Conviene que cree la sala el equipo más potente: si se sale, termina la partida." % NetSession.MAX_PLAYERS, 16, C_DIM)
 	help.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	help.custom_minimum_size = Vector2(860, 0)
-	net_host_btn = _button(page, "Crear partida (anfitrión)", func() -> void: NetSession.host())
+	help.custom_minimum_size = Vector2(410, 0)
+	var right := VBoxContainer.new()
+	right.custom_minimum_size = Vector2(410, 0)
+	right.add_theme_constant_override(&"separation", 10)
+	off.add_child(right)
+	_label(right, "2 · Los demás escriben el código", 18, C_HUD)
 	var row := HBoxContainer.new()
 	row.add_theme_constant_override(&"separation", 12)
-	page.add_child(row)
+	right.add_child(row)
+	net_code_edit = LineEdit.new()
+	net_code_edit.placeholder_text = "000 000"
+	net_code_edit.max_length = 7
+	net_code_edit.alignment = HORIZONTAL_ALIGNMENT_CENTER
+	net_code_edit.custom_minimum_size = Vector2(228, 64)
+	net_code_edit.add_theme_font_size_override(&"font_size", 32)
+	net_code_edit.text_changed.connect(_on_code_changed)
+	net_code_edit.text_submitted.connect(func(t: String) -> void: NetSession.join_room(t))
+	row.add_child(net_code_edit)
+	net_room_join_btn = _button(row, "Entrar", func() -> void: NetSession.join_room(net_code_edit.text))
+	net_room_join_btn.custom_minimum_size = Vector2(170, 64)
+	_net_keypad = _build_keypad(right)
+	# --- Solo PC: IP directa (red local o VPN) ---
+	var ip_box := HBoxContainer.new()
+	ip_box.add_theme_constant_override(&"separation", 10)
+	page.add_child(ip_box)
+	_net_ip_box = ip_box
+	_label(ip_box, "Sin sala, por IP:", 16, C_DIM)
+	net_host_btn = _button(ip_box, "Crear por IP", func() -> void: NetSession.host())
 	net_ip_edit = LineEdit.new()
-	net_ip_edit.placeholder_text = "IP del anfitrión (ej. 100.101.102.103)"
+	net_ip_edit.placeholder_text = "IP del anfitrión"
 	net_ip_edit.text = NetSession.last_ip
-	net_ip_edit.custom_minimum_size = Vector2(520, 50)
-	net_ip_edit.add_theme_font_size_override(&"font_size", 20)
+	net_ip_edit.custom_minimum_size = Vector2(260, 44)
+	net_ip_edit.add_theme_font_size_override(&"font_size", 18)
 	net_ip_edit.text_submitted.connect(func(t: String) -> void: NetSession.join(t))
-	row.add_child(net_ip_edit)
-	net_join_btn = _button(row, "Unirse", func() -> void: NetSession.join(net_ip_edit.text))
-	net_join_btn.custom_minimum_size = Vector2(200, 50)
+	ip_box.add_child(net_ip_edit)
+	net_join_btn = _button(ip_box, "Unirse por IP", func() -> void: NetSession.join(net_ip_edit.text))
+	for b: Button in [net_host_btn, net_join_btn]:
+		b.custom_minimum_size = Vector2(170, 44)
+		b.add_theme_font_size_override(&"font_size", 17)
 	net_leave_btn = _button(page, "Salir de la partida en línea", func() -> void: NetSession.leave())
-	_button(page, "Volver", func() -> void: _show_page("main"))
-	_first_focus["net"] = net_host_btn
+	_button(page, "Volver", func() -> void:
+		if _from_hangar:
+			close()
+		else:
+			_show_page("main"))
+	NetSession.update_found.connect(_refresh_net)
+	_first_focus["net"] = net_room_host_btn
 	return page
+
+## Cifras en pantalla: en el celular el juego web no puede abrir el teclado.
+func _build_keypad(parent: Node) -> Control:
+	var g := GridContainer.new()
+	g.columns = 6
+	g.add_theme_constant_override(&"h_separation", 8)
+	g.add_theme_constant_override(&"v_separation", 8)
+	parent.add_child(g)
+	for k: String in ["1", "2", "3", "4", "5", "Borrar", "6", "7", "8", "9", "0", "Pegar"]:
+		var b := _button(g, k, func() -> void: _on_key(k))
+		b.custom_minimum_size = Vector2(56 if k.length() == 1 else 90, 60)
+		if k.length() > 1:
+			b.add_theme_font_size_override(&"font_size", 17)
+	return g
+
+func _on_key(k: String) -> void:
+	var c: String = RoomLink.clean_code(net_code_edit.text)
+	match k:
+		"Borrar": c = c.left(-1)
+		"Pegar":  c = RoomLink.clean_code(DisplayServer.clipboard_get())
+		_:        c = RoomLink.clean_code(c + k)
+	net_code_edit.text = RoomLink.pretty_code(c)
+	_on_code_changed(c)
+
+func _on_code_changed(t: String) -> void:
+	net_room_join_btn.disabled = RoomLink.clean_code(t).length() != RoomLink.CODE_LEN or NetSession.is_connecting()
+
+func _share_room() -> void:
+	DisplayServer.clipboard_set(NetSession.invite_text())
+	_net_share_btn.text = "Copiado"
 
 func _refresh_net() -> void:
 	if net_status_label == null:
 		return
-	net_status_label.text = NetSession.status
-	var ok: bool = NetSession.available()
-	net_host_btn.disabled = not ok or NetSession.is_online()
-	net_join_btn.disabled = not ok or NetSession.is_online()
-	net_ip_edit.editable = ok and not NetSession.is_online()
-	net_leave_btn.visible = NetSession.is_online()
-	if not ok:
-		net_status_label.text = "El multijugador necesita la versión de PC (en el navegador no está disponible)."
+	net_status_label.text = NetSession.status if NetSession.status != "Sin conexión" else "Juega con amigos desde la app de PC o el navegador."
+	var online: bool = NetSession.is_online()
+	var busy: bool = NetSession.is_connecting()
+	var code: String = NetSession.room_code()
+	_net_update_btn.visible = NetSession.update_available and not online
+	_net_update_btn.text = "Hay una versión nueva · descargar"
+	_net_code_row.visible = code != ""
+	net_code_label.text = RoomLink.pretty_code(code)
+	_net_share_btn.text = "Copiar enlace de invitación" if OS.has_feature("web") else "Copiar código"
+	_net_offline_box.visible = not online and RoomLink.configured()
+	if not RoomLink.configured() and not online and not busy:
+		net_status_label.text = "Las salas con código llegan pronto." + (" Mientras tanto pueden jugar por IP." if NetSession.available() else "")
+	net_room_host_btn.disabled = busy
+	net_code_edit.editable = not busy
+	_on_code_changed(net_code_edit.text)
+	_net_keypad.visible = hud != null and hud.input_device() == MoveList.Device.TOUCH
+	_net_ip_box.visible = NetSession.available() and not online and not busy
+	net_leave_btn.visible = online or busy
+	net_leave_btn.text = "Cancelar" if busy else "Salir de la partida en línea"
+	if online and visible:
+		get_tree().paused = false      # los demás ya están jugando
 	if _restart_btn != null:
 		_restart_btn.disabled = NetSession.is_client()   # la oleada la controla el anfitrión
 

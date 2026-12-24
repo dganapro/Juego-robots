@@ -185,6 +185,8 @@ func _run() -> void:
 	await _test_red_client_puppets()
 	await _test_red_cosmetic_shot()
 	await _test_red_online_no_pause()
+	await _test_red_room_code()
+	await _test_red_online_page()
 	# --- E1: estabilidad y 60 Hz ---
 	await _run_only("estabilidad")
 	await _run_only("graficos")
@@ -360,6 +362,8 @@ func _run_only(group: String) -> void:
 			await _test_red_client_puppets()
 			await _test_red_cosmetic_shot()
 			await _test_red_online_no_pause()
+			await _test_red_room_code()
+			await _test_red_online_page()
 		"calidad":
 			await _test_calidad_profiles_increase()
 			await _test_calidad_ultra_persist()
@@ -5676,6 +5680,42 @@ func _test_red_online_no_pause() -> void:
 	_check("Red: en línea la pausa y el hit-stop no congelan a los demás (sin red sí pausa) y el código compila en la build web",
 		running and no_stop and paused_offline and web_safe,
 		"juego sigue %s · sin hit-stop %s · pausa local %s · web %s" % [running, no_stop, paused_offline, web_safe])
+
+func _test_red_room_code() -> void:
+	var clean: bool = RoomLink.clean_code("482 913") == "482913" and RoomLink.clean_code("48-29-13x") == "482913" \
+		and RoomLink.clean_code("12") == "12" and RoomLink.pretty_code("482913") == "482 913"
+	NetSession.join_room("48 29")
+	var short_rejected: bool = NetSession.room == null and not NetSession.is_online() and NetSession.status.contains("6 cifras")
+	var old: Dictionary = {"id": "aaa", "date": "2026-12-24 10:00:00"}
+	var newer: bool = NetSession.is_newer({"id": "bbb", "date": "2026-12-25 10:00:00"}, old) \
+		and not NetSession.is_newer({"id": "aaa", "date": "2026-12-25 10:00:00"}, old) \
+		and not NetSession.is_newer({"id": "bbb", "date": "2026-12-20 10:00:00"}, old) and not NetSession.is_newer({}, old)
+	NetSession._set_status("Sin conexión")
+	_check("Red: el código de sala acepta espacios y guiones, uno incompleto no conecta y solo se avisa de una versión más nueva",
+		clean and short_rejected and newer and RoomLink.supported(),
+		"limpio %s · corto rechazado %s · versión %s · WebRTC %s" % [clean, short_rejected, newer, RoomLink.supported()])
+
+func _test_red_online_page() -> void:
+	var pm := main.find_child("PauseMenu", true, false) as PauseMenu
+	var hs: HangarScreen = pm.hud.hangar_screen
+	hs.open(pm.hud._chassis_list, gv3.chassis, true, true)
+	hs.online_pressed.emit()
+	var opened: bool = pm.visible and (pm._pages["net"] as Control).visible and hs.covered
+	for k: String in ["4", "8", "2", "9", "1"]:
+		pm._on_key(k)
+	var waits: bool = pm.net_room_join_btn.disabled
+	pm._on_key("3")
+	var ready: bool = not pm.net_room_join_btn.disabled and pm.net_code_edit.text == "482 913"
+	pm._on_key("Borrar")
+	var erased: bool = pm.net_code_edit.text == "48291"
+	pm.net_code_edit.text = ""
+	pm.close()
+	var back: bool = hs.is_open() and not hs.covered and get_tree().paused
+	hs.close(true)
+	var resumed: bool = not get_tree().paused
+	_check("Red: «Jugar en línea» se abre desde el hangar, el teclado en pantalla escribe el código y al volver el hangar sigue en pausa",
+		opened and waits and ready and erased and back and resumed,
+		"abre %s · espera 6 cifras %s · listo %s · borra %s · vuelve %s · reanuda %s" % [opened, waits, ready, erased, back, resumed])
 
 # =====================================================================
 # E1: estabilidad y 60 Hz
