@@ -12,6 +12,7 @@ Pilotos: **GV-3 Gaviota · SR-5 Centella · TITÁN-V · TITÁN-01**. Todos los d
 - **Trabajar siempre actualizado (Windows):** clona el repo una vez, edita la ruta de Godot al inicio de
   [`abrir_juego.bat`](abrir_juego.bat) y ábrelo con doble clic: hace `git pull` y abre el editor.
   Documentación: [`godot/docs/PLAN_V3.md`](godot/docs/PLAN_V3.md) y [`godot/docs/MODELOS_GLB.md`](godot/docs/MODELOS_GLB.md).
+  Fichas de los robots (nombres, habilidades e historias por proponer): [`godot/docs/FICHAS_ROBOTS.docx`](godot/docs/FICHAS_ROBOTS.docx).
 - Build web lista en [`horda/`](horda/) (generada con `godot/tools/web/build_web.sh`).
 
 ## Cómo jugar / probar (versión Three.js)
