@@ -9,79 +9,125 @@
 <link rel="manifest" href="index.manifest.json">
 <link rel="apple-touch-icon" href="index.apple-touch-icon.png">
 <link rel="icon" href="index.icon.png">
-<meta name="theme-color" content="#071219">
-<link rel="preconnect" href="https://fonts.googleapis.com">
-<link href="https://fonts.googleapis.com/css2?family=Chakra+Petch:wght@500;700&family=Inter:wght@400;600&display=swap" rel="stylesheet">
+<meta name="theme-color" content="#11161b">
+<link rel="preload" as="image" href="loading/desliza.webp?v=2e4f5d9cd0" fetchpriority="high">
 <style>
-/* VOICE: cabina de un mecha antes del despegue, sobria y técnica.
-   IDEA: la pantalla de arranque del sistema del GV-3 (checklist de pre-vuelo).
-   PICTURE: el juego mismo a pantalla completa; la tarjeta flota encima hasta pulsar Jugar.
-   COLOUR and TYPE: noche azul petróleo, cian de HUD y naranja de señal; Chakra Petch + Inter.
-   LAYOUT: lienzo a sangre; tarjeta centrada de una columna que se apila en el teléfono. */
-:root{color-scheme:dark;--bg:#071219;--panel:rgba(6,18,26,.86);--ink:#e6f6fb;--dim:#8fb3c0;--hud:#7fe8ff;--sig:#ff9a3c;--line:rgba(127,232,255,.28)}
+/* Pantalla de carga: arte del juego a sangre (imágenes → video), nombre del mecha abajo a la
+   izquierda, consejo y barra fina al pie. Imágenes, video y cortes: tools/web/loading/
+   (los genera make_loading_media.sh). Mismos colores y letras que la web de juegos. */
+@font-face{font-family:"Dela Gothic One";font-weight:400;font-display:swap;src:url("loading/titulo.woff2?v=ff448d1575") format("woff2")}
+@font-face{font-family:"Barlow";font-weight:500;font-display:swap;src:url("loading/texto-500.woff2?v=ad8e9490a9") format("woff2")}
+@font-face{font-family:"Barlow";font-weight:700;font-display:swap;src:url("loading/texto-700.woff2?v=25ba8a978a") format("woff2")}
+:root{color-scheme:dark;--bg:#11161b;--panel:rgba(17,22,27,.94);--ink:#fff7ea;--dim:#c3ccd2;--sig:#ff9a2e;--sun:#f6c200;--line:rgba(255,247,234,.22);--title:"Dela Gothic One",Impact,sans-serif;--text:Barlow,system-ui,sans-serif}
 *{box-sizing:border-box;min-width:0}
 html,body{margin:0;height:100%;background:var(--bg);color:var(--ink);overflow:hidden;touch-action:none}
-body{font:16px/1.5 Inter,system-ui,sans-serif}
+body{font:16px/1.5 var(--text)}
 #canvas{display:block;position:fixed;inset:0;width:100%;height:100%;outline:none}
-#boot{position:fixed;inset:0;display:grid;place-items:center;padding:max(16px,env(safe-area-inset-top)) max(16px,env(safe-area-inset-right)) max(16px,env(safe-area-inset-bottom)) max(16px,env(safe-area-inset-left));
-  background:radial-gradient(120% 90% at 70% 20%,#123447 0%,#071219 60%) ;z-index:5;transition:opacity .35s}
+#boot{position:fixed;inset:0;z-index:5;overflow:hidden;background:var(--bg);transition:opacity .5s}
 #boot.gone{opacity:0;pointer-events:none}
-.card{width:min(620px,100%);background:var(--panel);border:1px solid var(--line);border-left:3px solid var(--hud);border-radius:4px 18px 4px 18px;padding:clamp(20px,4vw,34px);box-shadow:0 30px 80px rgba(0,0,0,.5)}
-h1{font:700 clamp(32px,6vw,48px)/1.05 "Chakra Petch",sans-serif;margin:0 0 6px;text-wrap:balance;color:var(--ink)}
-.sub{color:var(--dim);margin:0 0 22px;font-size:15px}
-.sub b{color:var(--sig);font-weight:600}
-.keys{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:8px 22px;margin:0 0 24px;padding:0;list-style:none;font-size:14px}
-.keys li{display:flex;gap:10px;align-items:baseline;border-bottom:1px solid rgba(127,232,255,.1);padding-bottom:6px}
-kbd{flex:none;font:600 13px "Chakra Petch",sans-serif;color:var(--hud);border:1px solid var(--line);border-radius:4px;padding:1px 7px;min-width:66px;text-align:center}
-.bar{height:6px;background:rgba(127,232,255,.12);border-radius:3px;overflow:hidden;margin-bottom:10px}
-.bar i{display:block;height:100%;width:0;background:linear-gradient(90deg,var(--hud),var(--sig));transition:width .2s}
+#art,#art>*{position:absolute;inset:0;width:100%;height:100%}
+#art img,#art video{object-fit:cover;opacity:0;transition:opacity .8s}
+#art img.on,#art video.on{opacity:1}
+#art img.on{animation:drift 9s linear both}
+@keyframes drift{from{transform:scale(1)}to{transform:scale(1.07)}}
+#boot::after{content:"";position:absolute;inset:0;pointer-events:none;
+  background:linear-gradient(0deg,rgba(17,22,27,.95) 0,rgba(17,22,27,.72) 22%,rgba(17,22,27,0) 58%),linear-gradient(180deg,rgba(17,22,27,.6) 0,rgba(17,22,27,0) 24%)}
+.ui{position:absolute;inset:0;z-index:1;display:flex;flex-direction:column;justify-content:space-between;gap:12px;
+  padding:max(22px,env(safe-area-inset-top)) max(28px,env(safe-area-inset-right)) max(22px,env(safe-area-inset-bottom)) max(28px,env(safe-area-inset-left))}
+.top{display:flex;justify-content:space-between;align-items:flex-start;gap:16px}
+h1,h2{font-family:var(--title);font-weight:400;margin:0;line-height:1.05;text-wrap:balance}
+.top h1{font-size:clamp(17px,2.2vw,26px)}
+.top span{display:block;font:500 13px var(--text);color:var(--dim);margin-top:5px}
+.foot{display:grid;gap:14px}
+.who h2{font-size:clamp(34px,6.4vw,84px);color:var(--ink)}
+.who p{margin:6px 0 0;font-weight:700;font-size:clamp(15px,1.7vw,20px);color:var(--sun)}
+.who.swap>*{animation:rise .45s ease-out both}
+@keyframes rise{from{opacity:0;transform:translateY(14px)}to{opacity:1;transform:none}}
+#tip{margin:10px 0 0;min-height:3em;max-width:62ch;color:var(--ink);font-size:clamp(14px,1.4vw,17px)}
 .row{display:flex;gap:14px;align-items:center;justify-content:space-between;flex-wrap:wrap}
-#state{color:var(--dim);font-size:14px}
-button{font:700 18px "Chakra Petch",sans-serif;letter-spacing:.02em;color:#071219;background:var(--hud);border:0;border-radius:4px 12px 4px 12px;padding:12px 30px;min-height:48px;cursor:pointer}
-button:disabled{background:#34505a;color:#8fb3c0;cursor:wait}
-button:focus-visible{outline:3px solid var(--sig);outline-offset:3px}
-.note{margin:16px 0 0;font-size:13px;color:var(--dim)}
-#err{display:none;margin-top:14px;padding:12px;border:1px solid #9b3943;background:#3a1c22;border-radius:6px;font-size:14px;white-space:pre-wrap}
-#crash{position:fixed;inset:0;z-index:20;display:none;place-items:center;padding:16px;background:rgba(7,18,25,.94)}
-button.alt{background:transparent;color:var(--hud);border:1px solid var(--line)}
-#prev{display:none;margin:14px 0 0;padding:10px 12px;border:1px solid var(--sig);border-radius:6px;font-size:14px}
+.go{display:flex;gap:20px;align-items:flex-end;justify-content:space-between}
+.bar{height:5px;background:rgba(255,247,234,.2);overflow:hidden}
+.bar i{display:block;height:100%;width:100%;transform:scaleX(0);transform-origin:0 50%;background:var(--sig);transition:transform .25s}
+.stat{display:flex;justify-content:space-between;gap:16px;font-size:14px;color:var(--dim);font-variant-numeric:tabular-nums}
+#pct{font-weight:700;color:var(--ink)}
+.card{width:min(620px,100%);background:var(--panel);border:1px solid var(--line);padding:clamp(18px,4vw,30px)}
+.card h1,.card h2{font-size:clamp(22px,4vw,34px);margin-bottom:12px}
+.sub{color:var(--dim);margin:0 0 20px;font-size:15px}
+.sub b{color:var(--sig);font-weight:700}
+.keys{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:8px 22px;margin:0 0 20px;padding:0;list-style:none;font-size:15px}
+.keys li{display:flex;gap:10px;align-items:baseline;border-bottom:1px solid rgba(255,247,234,.1);padding-bottom:6px}
+kbd{flex:none;font:700 13px var(--text);color:var(--sun);border:1px solid var(--line);border-radius:3px;padding:1px 7px;min-width:70px;text-align:center}
+button{font:700 17px var(--text);color:#11161b;background:var(--sig);border:0;border-radius:3px;padding:12px 26px;min-height:48px;cursor:pointer;white-space:nowrap}
+button:hover{background:var(--sun)}
+button:disabled{background:rgba(255,247,234,.16);color:var(--dim);cursor:wait}
+button:focus-visible{outline:3px solid var(--ink);outline-offset:3px}
+button.alt{background:rgba(17,22,27,.55);color:var(--ink);border:1px solid var(--line)}
+#play{font:400 clamp(17px,2vw,24px) var(--title);padding:14px 34px;min-height:60px}
+#play:disabled{display:none}
+#controls{color:var(--ink);margin:auto;max-height:calc(100% - 24px);overflow:auto;touch-action:pan-y;overscroll-behavior:contain}
+#controls::backdrop{background:rgba(17,22,27,.7)}
+.note{margin:0 0 18px;font-size:14px;color:var(--dim)}
+#err{display:none;padding:12px;border:1px solid #d0563f;background:#3a1c22;font-size:14px;white-space:pre-wrap}
+#crash{position:fixed;inset:0;z-index:20;display:none;place-items:center;padding:16px;background:rgba(17,22,27,.95)}
+#prev{display:none;max-width:62ch;padding:10px 12px;border:1px solid var(--sig);background:var(--panel);font-size:14px}
 #prev button{font-size:14px;padding:6px 14px;min-height:44px;margin-top:8px;display:block}
-#hint{position:fixed;left:50%;bottom:16px;transform:translateX(-50%);font:500 13px Inter,sans-serif;color:var(--dim);background:rgba(6,18,26,.7);padding:6px 12px;border-radius:6px;z-index:4;display:none}
+#hint{position:fixed;left:50%;bottom:16px;transform:translateX(-50%);font:500 13px var(--text);color:var(--dim);background:rgba(17,22,27,.7);padding:6px 12px;border-radius:3px;z-index:4;display:none}
 @media(max-width:600px){.keys{grid-template-columns:minmax(0,1fr)}}
 .touch-only{display:none}
 body.touch .touch-only{display:block}
 body.touch .keys,body.touch .desk-only{display:none}
-.tkeys{margin:0 0 18px;padding:0;list-style:none;font-size:14px;display:grid;gap:6px}
-.tkeys b{color:var(--hud);font-weight:600}
-@media (max-height:560px){.card{padding:14px 18px}h1{font-size:26px;margin-bottom:2px}.sub{margin-bottom:10px;font-size:13px}.keys{display:none}.tkeys{margin-bottom:10px;font-size:13px}.note{display:none}}
+.tkeys{display:none;margin:0 0 18px;padding:0;list-style:none;font-size:14px;gap:6px}
+body.touch .tkeys{display:grid}
+.tkeys b{color:var(--sig);font-weight:700}
+@media(max-width:600px){.go{flex-direction:column;align-items:stretch}#play{width:100%}}
+@media (max-height:560px){.ui{padding-top:max(12px,env(safe-area-inset-top));padding-bottom:max(12px,env(safe-area-inset-bottom))}.foot{gap:8px}.who h2{font-size:clamp(28px,9vh,40px)}.who p{margin-top:2px;font-size:14px}#tip{font-size:14px;line-height:1.35;min-height:2.7em}#play{min-height:52px;padding:10px 24px}.top button{min-height:44px;padding:8px 16px;font-size:15px}}
 #fs{position:fixed;top:max(10px,env(safe-area-inset-top));left:max(10px,env(safe-area-inset-left));z-index:6;display:none;
-  min-width:48px;min-height:48px;padding:0 14px;border-radius:10px;border:1px solid var(--line);background:rgba(6,18,26,.75);color:var(--hud);font:600 14px "Chakra Petch",sans-serif}
+  min-width:48px;min-height:48px;padding:0 14px;border-radius:10px;border:1px solid var(--line);background:rgba(17,22,27,.75);color:var(--sig);font:700 14px var(--text)}
 #fsmsg{position:fixed;left:50%;top:max(12px,env(safe-area-inset-top));transform:translateX(-50%);z-index:8;display:none;width:min(560px,calc(100% - 32px));
-  background:rgba(6,18,26,.92);border:1px solid var(--sig);border-radius:10px;padding:10px 14px;font-size:14px;color:var(--ink)}
+  background:rgba(17,22,27,.92);border:1px solid var(--sig);border-radius:10px;padding:10px 14px;font-size:14px;color:var(--ink)}
 #rotate{position:fixed;inset:0;z-index:7;display:none;place-items:center;text-align:center;background:var(--bg);padding:24px}
-#rotate p{font:600 22px "Chakra Petch",sans-serif;color:var(--ink);margin:12px 0 0}
-#rotate .ph{width:56px;height:96px;border:3px solid var(--hud);border-radius:12px;margin:0 auto;animation:rot 1.6s ease-in-out infinite}
+#rotate p{font:700 22px var(--text);color:var(--ink);margin:12px 0 0}
+#rotate .ph{width:56px;height:96px;border:3px solid var(--sig);border-radius:12px;margin:0 auto;animation:rot 1.6s ease-in-out infinite}
 @keyframes rot{0%,30%{transform:rotate(0)}60%,100%{transform:rotate(90deg)}}
-@media (orientation:portrait){body.touch.started #fsmsg{position:fixed;left:50%;top:max(12px,env(safe-area-inset-top));transform:translateX(-50%);z-index:8;display:none;width:min(560px,calc(100% - 32px));
-  background:rgba(6,18,26,.92);border:1px solid var(--sig);border-radius:10px;padding:10px 14px;font-size:14px;color:var(--ink)}
-#rotate{display:grid}}
+@media (orientation:portrait){body.touch.started #rotate{display:grid}}
 @media(prefers-reduced-motion:reduce){#rotate .ph{animation:none}}
-@media(prefers-reduced-motion:reduce){#boot,.bar i{transition:none}}
+@media(prefers-reduced-motion:reduce){#boot,.bar i,#art img,#art video{transition:none}#art img.on,.who.swap>*{animation:none}}
 </style>
 </head>
 <body>
 <canvas id="canvas" tabindex="0">Tu navegador no soporta canvas.</canvas>
 <div id="boot">
-  <div class="card">
-    <h1>Escuadrón Gaviota · Horda</h1>
-    <p class="sub">4 mechas contra hordas de zombis · Godot 4.7 para web · <b>build 2026-12-24 08:42</b></p>
+  <div id="art" aria-hidden="true"><img class="on" src="loading/desliza.webp?v=2e4f5d9cd0" alt="" fetchpriority="high" style="object-position:50% 50%"></div>
+  <div class="ui">
+    <div class="top">
+      <h1>Escuadrón Gaviota<span>Horda · build 2026-12-24 10:21</span></h1>
+      <button class="alt" id="openControls" type="button">Controles</button>
+    </div>
+    <div class="foot">
+      <div id="prev"><span></span><button class="alt" type="button">Copiar informe</button></div>
+      <div id="err" role="alert"></div>
+      <div class="go">
+        <div>
+          <div class="who" id="who"><h2></h2><p></p></div>
+          <p id="tip"></p>
+        </div>
+        <button id="play" disabled>Desplegar</button>
+      </div>
+      <div class="bar"><i id="fill"></i></div>
+      <div class="stat"><span id="state">Cargando…</span><span id="pct">0 %</span></div>
+    </div>
+  </div>
+</div>
+<dialog id="controls" class="card" aria-labelledby="controlsTitle">
+    <h2 id="controlsTitle">Controles</h2>
     <ul class="keys">
       <li><kbd>WASD</kbd>Mover</li>
       <li><kbd>Mouse</kbd>Mirar (flechas si no se captura)</li>
-      <li><kbd>Shift</kbd>mantener: correr · ×2: dash</li>
+      <li><kbd>Shift</kbd>Mantener: correr</li>
+      <li><kbd>C</kbd>Dash (también Shift ×2)</li>
       <li><kbd>Espacio</kbd>Saltar · propulsar · subir</li>
       <li><kbd>Q</kbd>Transformar robot ↔ caza</li>
-      <li><kbd>Ctrl</kbd>Bajar en modo caza</li>
+      <li><kbd>Z</kbd>Bajar en modo caza · freno</li>
       <li><kbd>Clic izq.</kbd>Ráfaga</li>
       <li><kbd>Clic der.</kbd>Cañón pesado</li>
       <li><kbd>F</kbd>Espada (combo)</li>
@@ -91,21 +137,15 @@ body.touch .keys,body.touch .desk-only{display:none}
       <li><kbd>Esc</kbd>Liberar el mouse</li>
     </ul>
     <ul class="tkeys touch-only">
-      <li><b>Pulgar izquierdo:</b> joystick (aparece donde toques) y TRANSFORMAR (mantener = elegir forma).</li>
-      <li><b>ATAQUE:</b> mantener = ráfaga · cerca: toque = espada, mantener = golpe pesado.</li>
-      <li><b>BOOST:</b> mantener = correr · dos toques = dash. Arrastra CAÑÓN o SALVA para apuntar; a la X para cancelar.</li>
+      <li><b>Pulgar izquierdo:</b> joystick (aparece donde toques). <b>FORMA:</b> toque = transformar, mantener = elegir.</li>
+      <li><b>ATAQUE:</b> mantener = ráfaga · toque cerca de un enemigo = espada.</li>
+      <li><b>ESPADA:</b> toque = combo · mantener = golpe pesado.</li>
+      <li><b>BOOST:</b> mantener = correr · dos toques = dash. <b>En vuelo:</b> SUBIR y BAJAR. Arrastra CAÑÓN o SALVA para apuntar; a la X para cancelar.</li>
     </ul>
-    <div class="bar"><i id="fill"></i></div>
-    <div class="row">
-      <span id="state">Descargando motor…</span>
-      <button id="play" disabled>Jugar</button>
-    </div>
-    <p class="note desk-only">En computador: teclado y mouse. Si el mouse no gira la cámara, haz clic sobre el juego o usa las flechas.</p>
-    <p class="note touch-only">Gira el teléfono en horizontal. Al tocar Jugar se abre en pantalla completa.</p>
-    <div id="prev"><span></span><button class="alt" type="button">Copiar informe</button></div>
-    <div id="err"></div>
-  </div>
-</div>
+    <p class="note desk-only">Si el mouse no gira la cámara, haz clic sobre el juego o usa las flechas.</p>
+    <p class="note touch-only">Gira el teléfono en horizontal. Al desplegar se abre en pantalla completa.</p>
+    <form method="dialog"><button>Volver</button></form>
+</dialog>
 <div id="crash" role="alertdialog" aria-labelledby="crashTitle">
   <div class="card">
     <h1 id="crashTitle">Se perdió la conexión con la GPU</h1>
@@ -210,7 +250,7 @@ window.GavGuard = (() => {
       const ext = gl.getExtension('WEBGL_debug_renderer_info');
       gpu = gl.getParameter(ext ? ext.UNMASKED_RENDERER_WEBGL : gl.RENDERER);
     } catch (e) { gpu = 'sin WebGL'; }
-    return ['Escuadrón Gaviota · build 2026-12-24 08:42', navigator.userAgent, 'GPU: ' + gpu,
+    return ['Escuadrón Gaviota · build 2026-12-24 10:21', navigator.userAgent, 'GPU: ' + gpu,
       `Pantalla: ${innerWidth}×${innerHeight} @${devicePixelRatio} · memoria: ${navigator.deviceMemory || '?'} GB`,
       'Cierres seguidos: ' + st.crashes, ...st.lines].join('\n');
   };
@@ -232,6 +272,11 @@ window.GavGuard = (() => {
   const fatal = (m) => /RuntimeError|memory access|unreachable|out of memory|table index|null function|Aborted/i.test(m);
   addEventListener('error', (e) => { const m = e.message || ''; log('ERROR ' + m); if (playing && fatal(m)) crash('MOTOR DETENIDO ' + m); });
   addEventListener('unhandledrejection', (e) => { const m = String((e.reason && e.reason.message) || e.reason); log('ERROR ' + m); if (playing && fatal(m)) crash('MOTOR DETENIDO ' + m); });
+  // PC: Ctrl + W, cerrar o recargar en plena partida pide confirmación. El navegador no deja
+  // bloquear Ctrl + W, solo preguntar. Tras un cierre del motor (playing = false) no molesta.
+  if (!matchMedia('(pointer: coarse)').matches) {
+    addEventListener('beforeunload', (e) => { if (playing) { e.preventDefault(); e.returnValue = ''; } });
+  }
   return {
     start() { playing = true; t0 = Date.now(); beat(); setInterval(beat, 5000); },
     log, copy, crash,
@@ -246,22 +291,25 @@ document.getElementById('canvas').addEventListener('webglcontextlost', (e) => {
   window.GavGuard.crash('GPU PERDIDA (webglcontextlost)');
 });
 </script>
-<script src="index.pck.js"></script>
 <script src="index.js"></script>
 <script>
 {
   // El motor (index.wasm) supera el límite de 32 MB por archivo del hosting:
   // se publica en partes y aquí se reensambla antes de entregarlo a Godot.
   const PARTS = [{"file": "index.wasm", "size": 39514754}];
-  const TOTAL = PARTS.reduce((a, p) => a + p.size, 0);
+  // El juego (index.pck.js) se descarga a la vez que el motor y cuenta en la misma barra.
+  const PCK = { file: 'index.pck.js', size: 17096543 };
+  const FILES = PARTS.concat(PCK);
+  const TOTAL = FILES.reduce((a, p) => a + p.size, 0);
   const fill = document.getElementById('fill');
   const state = document.getElementById('state');
+  const pct = document.getElementById('pct');
   const play = document.getElementById('play');
   const err = document.getElementById('err');
   const boot = document.getElementById('boot');
   const hint = document.getElementById('hint');
   const isTouch = matchMedia('(pointer: coarse)').matches || 'ontouchstart' in window;
-  const loaded = new Array(PARTS.length).fill(0);
+  const loaded = new Array(FILES.length).fill(0);
   const nativeFetch = window.fetch.bind(window);
 
   let ready = false;
@@ -269,9 +317,11 @@ document.getElementById('canvas').addEventListener('webglcontextlost', (e) => {
 
   const showProgress = () => {
     const done = loaded.reduce((a, b) => a + b, 0);
-    fill.style.width = Math.min(100, done / TOTAL * 100).toFixed(1) + '%';
-    state.textContent = done < TOTAL ? `Descargando motor… ${(done / 1048576).toFixed(1)} / ${(TOTAL / 1048576).toFixed(1)} MB`
-      : ready ? 'Listo para despegar' : `Preparando gráficos (solo la primera vez)… ${warm}`;
+    const k = Math.min(1, done / TOTAL);
+    fill.style.transform = `scaleX(${k.toFixed(4)})`;
+    pct.textContent = Math.floor(k * 100) + ' %';
+    state.textContent = k < 1 ? `Descargando ${(done / 1048576).toFixed(0)} de ${(TOTAL / 1048576).toFixed(0)} MB`
+      : ready ? 'Listo para desplegar' : `Preparando gráficos (solo la primera vez) ${warm}`;
   };
 
   const fetchPart = async (part, i) => {
@@ -289,7 +339,14 @@ document.getElementById('canvas').addEventListener('webglcontextlost', (e) => {
     return new Blob(chunks);
   };
 
-  let wasmPromise = Promise.all(PARTS.map(fetchPart)).then((blobs) => new Blob(blobs, { type: 'application/wasm' }));
+  // La primera imagen va antes que el motor (1,5 s como máximo): así nunca se ve una pantalla vacía.
+  const firstImg = document.querySelector('#art img');
+  const artReady = !firstImg || firstImg.complete ? Promise.resolve()
+    : new Promise((r) => { firstImg.onload = firstImg.onerror = r; setTimeout(r, 1500); });
+  let wasmPromise = artReady.then(() => Promise.all(PARTS.map(fetchPart))).then((blobs) => new Blob(blobs, { type: 'application/wasm' }));
+  const pckPromise = artReady.then(() => fetchPart(PCK, PARTS.length)).then((b) => b.text()).then((js) => {
+    window.GV3_PCK_B64 = js.slice(js.indexOf('"') + 1, js.lastIndexOf('"'));
+  });
 
   const pckBlob = () => {
     const bin = atob(window.GV3_PCK_B64);
@@ -377,7 +434,7 @@ document.getElementById('canvas').addEventListener('webglcontextlost', (e) => {
     state.textContent = 'Error';
   };
 
-  const config = {"args": [], "canvasResizePolicy": 2, "emscriptenPoolSize": 8, "ensureCrossOriginIsolationHeaders": false, "executable": "index", "experimentalVK": false, "fileSizes": {"index.pck": 6747536, "index.wasm": 39514754}, "focusCanvas": true, "gdextensionLibs": [], "godotPoolSize": 4, "serviceWorker": "index.service.worker.js"};
+  const config = {"args": [], "canvasResizePolicy": 2, "emscriptenPoolSize": 8, "ensureCrossOriginIsolationHeaders": false, "executable": "index", "experimentalVK": false, "fileSizes": {"index.pck": 12822388, "index.wasm": 39514754}, "focusCanvas": true, "gdextensionLibs": [], "godotPoolSize": 4, "serviceWorker": "index.service.worker.js"};
   config.onPrintError = (...a) => { console.error(...a); window.GavGuard.engineError(a.join(' ')); };
   const engine = new Engine(config);
   document.getElementById('crashReload').addEventListener('click', () => location.reload());
@@ -393,10 +450,133 @@ document.getElementById('canvas').addEventListener('webglcontextlost', (e) => {
     fail(new Error('Al navegador le faltan funciones: ' + missing.join(', ') + '. Prueba con Chrome, Edge o Firefox actualizados.'));
   } else {
     const warmed = warmShaders().catch((e) => { console.warn('Precompilación omitida:', e); });
-    Promise.all([wasmPromise, warmed]).then(() => { ready = true; showProgress(); play.disabled = false; play.focus(); }, fail);
+    Promise.all([wasmPromise, pckPromise, warmed]).then(() => { ready = true; showProgress(); play.disabled = false; if (!controls.open && !isTouch) play.focus(); }, fail);
   }
 
   if (isTouch) document.body.classList.add('touch');
+  const controls = document.getElementById('controls');
+  document.getElementById('openControls').addEventListener('click', () => controls.showModal());
+
+  // --- Arte de la pantalla de carga -------------------------------------------------------
+  // Imágenes desde el primer segundo; el video entra cuando ya está completo, sin frenar el
+  // motor. Con ahorro de datos, movimiento reducido o tras un cierre inesperado: solo imágenes.
+  const showcase = (() => {
+    const SHOTS = [{"img": "loading/desliza.webp?v=2e4f5d9cd0", "name": "GV-3 Gaviota", "role": "Robot, caza y guardián aéreo", "x": 50, "t": 0.0}, {"img": "loading/transforma.webp?v=aa7e9de376", "name": "GV-3 Gaviota", "role": "Modo caza", "x": 50, "t": 2.067}, {"img": "loading/firelord.webp?v=38053ed989", "name": "Firelord", "role": "Samurái ígneo: fuego y velocidad", "x": 36, "t": 4.533}, {"img": "loading/titan.webp?v=905c31072e", "name": "TITÁN-01", "role": "Coloso naval", "x": 48, "t": 7.4}, {"img": "loading/m9.webp?v=cf151ca0ab", "name": "M-9 Valkyr", "role": "Militar pesado: miniguns y artillería", "x": 36, "t": 9.733}, {"img": "loading/horda.webp?v=47227f1526", "name": "La horda", "role": "Aguanta, mejora y sigue", "x": 50, "t": 12.2}, {"img": "loading/coloso.webp?v=5d2340a20e", "name": "El Coloso", "role": "Jefe cada 5 oleadas", "x": 45, "t": 13.733}];
+    const VIDEO = {"big": {"webm": "loading/video-big.webm?v=f03e78ab60", "mp4": "loading/video-big.mp4?v=15df7d53e0"}, "small": {"webm": "loading/video-small.webm?v=bf9cac8861", "mp4": "loading/video-small.mp4?v=79de9eeaf3"}};
+    const TIPS = isTouch ? [
+      'BOOST: mantén para correr, dos toques para un dash. En vuelo usa SUBIR y BAJAR.',
+      'ATAQUE: mantén para ráfaga. Cerca del enemigo, un toque es espada. Mantén ESPADA para el golpe pesado.',
+      'Arrastra CAÑÓN o SALVA para apuntar. Llévalo a la X para cancelar.',
+      'TRANSFORMAR: un toque cambia de forma. Mantén para elegirla.',
+      'Toca a un enemigo para fijarlo como blanco.',
+      'Cada 5 oleadas llega el Coloso. Rompe su maza, su garra, su saco y su casco para quitarle ataques.',
+      'La partida se guarda al superar cada oleada.',
+    ] : [
+      'Mantén Shift para deslizarte a máxima velocidad. C es un dash para esquivar.',
+      'Q transforma a tu mecha. En caza, Espacio sube y Z baja.',
+      'F encadena golpes de espada. R lanza el especial de tu mecha.',
+      'E fija un blanco para que no se te escape entre la horda.',
+      'Pulsa H para abrir el hangar y cambiar de mecha.',
+      'Cada 5 oleadas llega el Coloso. Rompe su maza, su garra, su saco y su casco para quitarle ataques.',
+      'La partida se guarda al superar cada oleada.',
+    ];
+    const art = document.getElementById('art');
+    const who = document.getElementById('who');
+    const tip = document.getElementById('tip');
+    const calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
+    const net = navigator.connection || {};
+    const slow = net.saveData || /(^|-)(2g|3g)$/.test(net.effectiveType || '');
+    let video = null;
+    let current = 0;
+    let stopped = false;
+    let img = firstImg;
+    const caption = (i) => {
+      current = i;
+      who.classList.remove('swap');
+      void who.offsetWidth;
+      who.firstElementChild.textContent = SHOTS[i].name;
+      who.lastElementChild.textContent = SHOTS[i].role;
+      who.classList.add('swap');
+    };
+    const nextImage = () => {
+      if (stopped || video) return;
+      const i = (current + 1) % SHOTS.length;
+      const el = new Image();
+      el.alt = '';
+      el.style.objectPosition = SHOTS[i].x + '% 50%';
+      el.onload = () => {
+        if (stopped || video) return;
+        art.appendChild(el);
+        void el.offsetWidth;
+        el.classList.add('on');
+        const old = img;
+        img = el;
+        setTimeout(() => old && old.remove(), 900);
+        caption(i);
+        setTimeout(nextImage, 5000);
+      };
+      el.onerror = () => { current = i; setTimeout(nextImage, 5000); };
+      el.src = SHOTS[i].img;
+    };
+    // El video cambia de toma en estos segundos: el nombre y el encuadre lo siguen.
+    const follow = () => {
+      if (stopped || !video) return;
+      let i = 0;
+      while (i + 1 < SHOTS.length && video.currentTime >= SHOTS[i + 1].t) i++;
+      if (i !== current) { caption(i); video.style.objectPosition = SHOTS[i].x + '% 50%'; }
+      requestAnimationFrame(follow);
+    };
+    const loadVideo = async () => {
+      if (stopped || calm || slow || !VIDEO || window.__gavCrashes) return;
+      const small = isTouch || Math.max(innerWidth, innerHeight) * devicePixelRatio < 1000;
+      const v = document.createElement('video');
+      const kind = v.canPlayType('video/webm; codecs="vp9"') ? 'webm' : 'mp4';
+      v.muted = v.loop = v.playsInline = true;
+      v.setAttribute('muted', '');
+      v.setAttribute('playsinline', '');
+      v.preload = 'auto';
+      try {
+        const res = await nativeFetch(VIDEO[small ? 'small' : 'big'][kind]);
+        if (!res.ok) return;
+        const url = URL.createObjectURL(await res.blob());
+        if (stopped) { URL.revokeObjectURL(url); return; }
+        v.src = url;
+        art.appendChild(v);
+        await v.play();
+      } catch (e) { v.remove(); return; }   // reproducción bloqueada: siguen las imágenes
+      if (stopped) return;
+      video = v;
+      v.style.objectPosition = SHOTS[0].x + '% 50%';
+      caption(0);
+      v.classList.add('on');
+      setTimeout(() => { art.querySelectorAll('img').forEach((e) => e.remove()); }, 900);
+      follow();
+    };
+    let t = Math.floor(Math.random() * TIPS.length);
+    const nextTip = () => { tip.textContent = TIPS[t++ % TIPS.length]; };
+    nextTip();
+    const tipTimer = setInterval(nextTip, 7000);
+    if (SHOTS.length) { caption(0); setTimeout(nextImage, 5000); }
+    // Conexión rápida: el video cabe en pocos segundos, se pide ya. Si no, al terminar el motor.
+    let asked = false;
+    const ask = () => { if (!asked) { asked = true; loadVideo(); } };
+    artReady.then(() => {
+      const t0 = performance.now();
+      setTimeout(() => {
+        const mbps = loaded.reduce((a, b) => a + b, 0) / 1048576 / ((performance.now() - t0) / 1000);
+        if (mbps > 4) ask();
+      }, 1500);
+    });
+    Promise.all([wasmPromise, pckPromise]).then(ask, () => {});
+    return {
+      stop() {
+        stopped = true;
+        clearInterval(tipTimer);
+        if (video) { video.pause(); URL.revokeObjectURL(video.src); video.removeAttribute('src'); video.load(); }
+        art.replaceChildren();
+      },
+    };
+  })();
   const fsBtn = document.getElementById('fs');
   const fsElement = () => document.fullscreenElement || document.webkitFullscreenElement;
   // Pantalla completa + horizontal. Debe llamarse dentro de un toque/clic;
@@ -444,8 +624,9 @@ document.getElementById('canvas').addEventListener('webglcontextlost', (e) => {
     started = true;
     goFullscreen();
     play.disabled = true;
+    if (controls.open) controls.close();
     state.textContent = 'Iniciando sistemas…';
-    engine.startGame().then(() => {
+    engine.startGame().then(async () => {
       // App instalable (GitHub Pages): registra el service worker para jugar sin conexión.
       if (config.serviceWorker && 'serviceWorker' in navigator) {
         try { engine.installServiceWorker(); } catch (e) { /* no disponible aquí */ }
@@ -454,7 +635,10 @@ document.getElementById('canvas').addEventListener('webglcontextlost', (e) => {
       // El motor ya copió ambos: soltar ~43 MB (en el celular la memoria es lo que cierra la pestaña).
       window.GV3_PCK_B64 = null;
       wasmPromise = null;
+      // El arte tapa el congelamiento del arranque: se retira cuando el juego ya dibujó.
+      for (let i = 0; i < 3; i++) await new Promise((r) => { requestAnimationFrame(r); });
       boot.classList.add('gone');
+      setTimeout(() => { showcase.stop(); boot.style.display = 'none'; }, 600);
       document.body.classList.add('started');
       updateFsButton();
       if (!isTouch) hint.style.display = 'block';
