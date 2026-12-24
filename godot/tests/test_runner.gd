@@ -139,6 +139,7 @@ func _run() -> void:
 	await _test_moba_form_selector()
 	await _test_moba_purge_lock_indicator()
 	await _test_sprint_dash_keys()
+	await _test_slash_key()
 	await _test_moba_jump_button()
 	# --- Etapa 4.9a: vuelo con inercia, postura y cámara ---
 	await _run_only("vuelo")
@@ -300,7 +301,10 @@ func _run_only(group: String) -> void:
 			await _test_moba_form_selector()
 			await _test_moba_purge_lock_indicator()
 			await _test_sprint_dash_keys()
+			await _test_slash_key()
 			await _test_moba_jump_button()
+		"tecla_f":
+			await _test_slash_key()
 		"vuelo":
 			await _test_flight_inertia()
 			await _test_boost_momentum()
@@ -3991,6 +3995,52 @@ func _count_lights(n: Node) -> int:
 	for ch: Node in n.get_children():
 		c += _count_lights(ch)
 	return c
+
+func _key_event(code: Key, down: bool) -> void:
+	var ev := InputEventKey.new()
+	ev.physical_keycode = code
+	ev.keycode = code
+	ev.pressed = down
+	Input.parse_input_event(ev)
+	Input.flush_buffered_events()
+
+## Mantiene una tecla real y devuelve los golpes que empezaron hasta 0,3 s después de soltarla.
+func _key_attacks(code: Key, hold: float) -> Array[String]:
+	var got: Array[String] = []
+	var rec := func(label: String) -> void: got.append(label)
+	_melee().attack_started.connect(rec)
+	_key_event(code, true)
+	await _seconds(hold)
+	_key_event(code, false)
+	await _seconds(0.3)
+	_melee().attack_started.disconnect(rec)
+	return got
+
+## PC: F toque = ligero; F mantenida = pesado (sin ligero antes) o cargado; G no ataca.
+func _test_slash_key() -> void:
+	await _reset_gv3()
+	var tap: Array[String] = await _key_attacks(KEY_F, 0.06)
+	# F y luego F mantenida, dentro de la ventana del combo = lanzador.
+	var launcher: Array[String] = await _key_attacks(KEY_F, 0.4)
+	await _seconds(2.0)
+	await _reset_gv3()
+	var heavy: Array[String] = await _key_attacks(KEY_F, 0.4)
+	await _seconds(2.0)
+	await _reset_gv3()
+	var charged: Array[String] = await _key_attacks(KEY_F, 0.9)
+	await _seconds(2.0)
+	await _reset_gv3()
+	var g: Array[String] = await _key_attacks(KEY_G, 0.5)
+	await _tap(IN.JUMP_ASCEND)
+	await _seconds(0.25)
+	var air: Array[String] = await _key_attacks(KEY_F, 0.3)
+	await _seconds(2.0)
+	await _reset_gv3()
+	var clean: bool = not Input.is_action_pressed(IN.HEAVY) and not Input.is_action_pressed(IN.MELEE)
+	_check("PC: F toque = ligero, F mantenida = pesado (o carga), G ya no ataca",
+		tap == ["combo"] and launcher == ["launcher"] and heavy == ["heavy"] and charged == ["charged"]
+			and g.is_empty() and air == ["plunge"] and clean,
+		"toque %s · F, F mantenida %s · mantener %s · más tiempo %s · G %s · aire %s" % [tap, launcher, heavy, charged, g, air])
 
 ## PC / mando: Shift (o B) mantenido = correr rápido; dos toques = dash (Quick Boost).
 func _test_sprint_dash_keys() -> void:

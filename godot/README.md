@@ -11,8 +11,8 @@ oleadas y base lista para cooperativo. Plan, mapa de portado y diseño cooperati
   barreras jersey, edificios en ruinas con ventanas, plataformas de acero con franjas, contenedores,
   horizonte, escombros y farolas. Shaders procedurales sin texturas, iluminación de atardecer con ACES.
 - **Mechas biselados**: todas las piezas con bisel real; el desgaste aparece en las aristas.
-- **Combate GB4**: G pesado · F→G lanzador (malabares) · F F F→G remate en área · en el aire F combo
-  aéreo y G picado · mantener G = carga de nivel 1 y 2. Cancelar en boost, especial o disparo.
+- **Combate GB4**: mantener F = pesado · F y mantener F = lanzador (malabares) · F F F y mantener F = remate en
+  área · en el aire F combo aéreo y mantener F picado · seguir manteniendo = carga de nivel 1 y 2. Cancelar en boost, especial o disparo.
   Arquetipos: sable de haz, hojas gemelas, mandoble y alabarda.
 - **Ruptura (BREAK!)**: barra por zombi. Al romperse queda aturdido, recibe ×daño y explota sobre la
   horda; suelta **piezas** o núcleos.
@@ -74,6 +74,7 @@ de páginas no sirve archivos de más de 32 MB ni la extensión `.pck`; `tools/w
 | Ráfaga (brazo derecho) | Clic izquierdo | RT |
 | Cañón pesado (brazo izquierdo) | Clic derecho | LT |
 | **Espada** (combo) | F · botón lateral 1 | X |
+| **Golpe pesado** (seguir manteniendo = carga) | Mantener F · botón lateral 1 | Y |
 | **Especial** del mecha | R · botón lateral 2 | RB |
 | Hangar · elegir carta | H · 1 2 3 4 | Back · cruceta |
 | Fijar / soltar blanco | E · clic central | R3 |

@@ -27,6 +27,8 @@ const PAUSE: StringName = &"pause"                  # menú de pausa (Esc / Star
 const MELEE: StringName = &"melee"                  # espada: combo
 const SPECIAL: StringName = &"special"              # habilidad de firma del chasis
 const HEAVY: StringName = &"heavy"                  # golpe pesado (mantener = cargado)
+## Tecla de espada en PC (F): toque = MELEE, mantener = HEAVY. Nadie más la lee: _update_slash la traduce.
+const SLASH: StringName = &"slash"
 const BURST: StringName = &"burst"                  # Full Burst (barra llena)
 const GUARDIAN: StringName = &"guardian"            # GV-3: modo Guardián (también LB + transformar)
 const HANGAR: StringName = &"hangar"                # abrir el hangar (cambiar de chasis)
@@ -59,8 +61,17 @@ const JOY_MAP: Dictionary = {
 
 const STICK_DEADZONE: float = 0.2
 const TRIGGER_DEADZONE: float = 0.3
+## Mantener F este tiempo (s) = golpe pesado; soltar antes = golpe ligero.
+const SLASH_HOLD_S: float = 0.22
+## Ticks que queda pulsado el golpe ligero tras un toque.
+const SLASH_TAP_TICKS: int = 2
+
+var _slash_t: float = -1.0      # s con F mantenida (-1 = sin pulsar)
+var _slash_heavy: bool = false  # F ya se convirtió en golpe pesado
+var _slash_tap: int = 0         # ticks que faltan para soltar el ligero
 
 func _enter_tree() -> void:
+	process_physics_priority = -100   # antes que la red (-20) y los mechas (0)
 	# Movimiento: WASD + stick izquierdo
 	_define(MOVE_FORWARD, STICK_DEADZONE, [_key(KEY_W), _axis(JOY_AXIS_LEFT_Y, -1.0)])
 	_define(MOVE_BACK, STICK_DEADZONE, [_key(KEY_S), _axis(JOY_AXIS_LEFT_Y, 1.0)])
@@ -89,9 +100,10 @@ func _enter_tree() -> void:
 	_define(FIRE_PRIMARY, TRIGGER_DEADZONE, [_mouse(MOUSE_BUTTON_LEFT), _axis(JOY_AXIS_TRIGGER_RIGHT, 1.0)])
 	_define(FIRE_SECONDARY, TRIGGER_DEADZONE, [_mouse(MOUSE_BUTTON_RIGHT), _axis(JOY_AXIS_TRIGGER_LEFT, 1.0)])
 	_define(LOCK_ON, 0.5, [_mouse(MOUSE_BUTTON_MIDDLE), _key(KEY_E), _button(JOY_BUTTON_RIGHT_STICK)])
-	_define(MELEE, 0.5, [_key(KEY_F), _mouse(MOUSE_BUTTON_XBUTTON1), _button(JOY_BUTTON_X)])
+	_define(SLASH, 0.5, [_key(KEY_F), _mouse(MOUSE_BUTTON_XBUTTON1)])
+	_define(MELEE, 0.5, [_button(JOY_BUTTON_X)])
 	_define(SPECIAL, 0.5, [_key(KEY_R), _mouse(MOUSE_BUTTON_XBUTTON2), _button(JOY_BUTTON_RIGHT_SHOULDER)])
-	_define(HEAVY, 0.5, [_key(KEY_G), _button(JOY_BUTTON_Y)])
+	_define(HEAVY, 0.5, [_button(JOY_BUTTON_Y)])
 	_define(BURST, 0.5, [_key(KEY_V), _button(JOY_BUTTON_BACK)])
 	_define(GUARDIAN, 0.5, [_key(KEY_T)])
 	# Sistema
@@ -105,6 +117,46 @@ func _enter_tree() -> void:
 	_define(PICK_4, 0.5, [_key(KEY_4), _button(JOY_BUTTON_DPAD_DOWN)])
 	_define(PICK_5, 0.5, [_key(KEY_5)])
 	_define(SALVO, 0.5, [_key(KEY_X), _button(JOY_BUTTON_DPAD_UP)])
+
+func _physics_process(delta: float) -> void:
+	_update_slash(delta)
+
+## F: el ligero sale al soltar y el pesado al cumplirse SLASH_HOLD_S; seguir
+## manteniendo lo carga y soltar lo ejecuta (igual que Y en el mando).
+func _update_slash(delta: float) -> void:
+	if _slash_tap > 0:
+		_slash_tap -= 1
+		if _slash_tap == 0:
+			Input.action_release(MELEE)
+	if Input.is_action_just_pressed(SLASH):
+		_slash_t = 0.0
+	if _slash_t < 0.0:
+		return
+	if Input.is_action_pressed(SLASH):
+		_slash_t += delta
+		if not _slash_heavy and _slash_t >= SLASH_HOLD_S:
+			_slash_heavy = true
+			Input.action_press(HEAVY)
+		return
+	if _slash_heavy:
+		Input.action_release(HEAVY)
+	else:
+		Input.action_press(MELEE)
+		_slash_tap = SLASH_TAP_TICKS
+	_slash_t = -1.0
+	_slash_heavy = false
+
+## Al pausar se olvida la pulsación: no debe salir un golpe al volver.
+func _notification(what: int) -> void:
+	if what != NOTIFICATION_PAUSED:
+		return
+	if _slash_heavy:
+		Input.action_release(HEAVY)
+	if _slash_tap > 0:
+		Input.action_release(MELEE)
+	_slash_t = -1.0
+	_slash_heavy = false
+	_slash_tap = 0
 
 ## Crea (o reemplaza) una acción con sus eventos. Reemplazar garantiza que
 ## este archivo sea la única fuente de verdad aunque el editor tenga otra config.

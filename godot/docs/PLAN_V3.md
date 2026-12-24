@@ -65,7 +65,7 @@ MechaController.rebuild_modifiers()  ÚNICA vía: clear → Upgrades.contribute 
 
 | Acción | Teclado | Mando | Táctil |
 |---|---|---|---|
-| Golpe pesado (mantener = carga) | G | Y | PESADO |
+| Golpe pesado (seguir manteniendo = carga) | Mantener F | Y | PESADO |
 | Full Burst | V | Back/Select | BURST (aparece con la barra llena) |
 | Transformar | Q | L3 (antes Y) | TRANSF. |
 | Hangar | H | Start (antes Back) | HANGAR |
@@ -75,12 +75,12 @@ MechaController.rebuild_modifiers()  ÚNICA vía: clear → Upgrades.contribute 
 | Entrada | Golpe | Efecto |
 |---|---|---|
 | F ×N | combo | Combo base de cada arma (se conserva de v2) |
-| G | pesado | Ruptura alta |
-| F → G | lanzador | Eleva al zombi (malabares) y el mecha sube detrás |
-| F F F → G | remate | Golpe en área, gran ruptura |
+| Mantener F | pesado | Ruptura alta |
+| F → mantener F | lanzador | Eleva al zombi (malabares) y el mecha sube detrás |
+| F F F → mantener F | remate | Golpe en área, gran ruptura |
 | En el aire: F | aéreo I-II-III | El mecha queda suspendido |
-| En el aire: G | picado | Caída vertical con explosión en área |
-| Mantener G | cargado | Nivel 1 a 0,45 s, nivel 2 a 1,0 s: ×1,6 / ×2,5 de daño, giro, onda de tajo e invulnerabilidad en el nivel 2 |
+| En el aire: mantener F | picado | Caída vertical con explosión en área |
+| Seguir manteniendo F | cargado | Nivel 1 a 0,45 s, nivel 2 a 1,0 s: ×1,6 / ×2,5 de daño, giro, onda de tajo e invulnerabilidad en el nivel 2 |
 
 Arquetipos:
 - GV-3: sable de haz (equilibrado).
@@ -322,7 +322,7 @@ Sin chasis, modos ni sistemas nuevos. Sin luces dinámicas nuevas; el `.pck` sol
 
 **Cómo probar en `Main.tscn` (F6):**
 - Combo: machaca el ligero; el combo de 3 debe reiniciarse sin cortes.
-- Golpes: compara un ligero, un pesado (G) y un cargado (mantén G). Cada uno debe congelar y sacudir distinto.
+- Golpes: compara un ligero, un pesado (mantén F 0,3 s) y un cargado (mantén F 1 s). Cada uno debe congelar y sacudir distinto.
 - Cámara: pégate de espaldas a un edificio y gira. La cámara no entra en el muro y vuelve suave al salir.
 - Arena: los bordes de cobertura llevan franja amarilla. Los zombis a punto de romperse parpadean.
 - Pruebas: `res://tests/TestRunner.tscn` (F6) debe terminar con «Fallos: 0 de 42».
