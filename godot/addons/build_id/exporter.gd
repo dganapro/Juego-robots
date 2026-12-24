@@ -18,8 +18,11 @@ static func fingerprint() -> String:
 	var ctx := HashingContext.new()
 	ctx.start(HashingContext.HASH_SHA256)
 	for f: String in files:
+		# De los .tres solo cuenta el nombre: Godot los reescribe al compilar (0.50 → 0.5) y el
+		# .exe y la web del mismo commit saldrían distintos. Los valores los aplica el anfitrión.
 		# Sin fin de línea de Windows: el mismo commit da la misma huella en cualquier equipo.
-		ctx.update((f + "\n" + FileAccess.get_file_as_string(f).replace("\r", "")).to_utf8_buffer())
+		var body: String = FileAccess.get_file_as_string(f).replace("\r", "") if f.ends_with(".gd") else ""
+		ctx.update((f + "\n" + body).to_utf8_buffer())
 	return ctx.finish().hex_encode().left(10)
 
 static func _collect(dir: String, out: PackedStringArray) -> void:
