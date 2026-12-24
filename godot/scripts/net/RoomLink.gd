@@ -11,8 +11,8 @@ signal opened                      ## Anfitrión: sala lista · Invitado: ya neg
 signal failed(reason: String)
 
 ## Dirección pública del servidor de salas. La clave es "publicable": puede ir en el juego.
-const URL: String = ""
-const KEY: String = ""
+const URL: String = "https://csgjptlbzzqdiifyviui.supabase.co"
+const KEY: String = "sb_publishable_IEgYnSOpIXpEG6C09Nxs_w_67hwN4Jt"
 const ICE: Array[Dictionary] = [{"urls": ["stun:stun.l.google.com:19302", "stun:stun.cloudflare.com:3478"]}]
 const CODE_LEN: int = 6
 const JOIN_TIMEOUT_S: float = 30.0
