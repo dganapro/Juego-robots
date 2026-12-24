@@ -20,6 +20,8 @@ extends CanvasLayer
 ## mecha, los estados y las armas no cambian.
 
 signal edit_finished
+## Se cerró la guía de botones (begin_guide).
+signal guide_finished
 
 @export var force_enabled: bool = false
 @export var look_sensitivity: float = 0.0055     # rad por píxel (antes de ajustes)
@@ -238,8 +240,8 @@ func layout_for(s: Vector2) -> void:
 		{"id": &"lock", "action": &"lock_on", "label": "FIJAR"},
 		{"id": &"transform", "action": &"transform", "label": _transform_label(),
 			"when": func() -> bool: return mecha != null and mecha.can_transform},
-		{"id": &"descend", "action": &"descend", "label": "BAJAR", "hold": true,
-			"when": func() -> bool: return mecha != null and mecha.is_flying_form()},
+		{"id": &"descend", "action": &"descend", "label": "FRENO" if _ground_vehicle() else "BAJAR", "hold": true,
+			"when": func() -> bool: return mecha != null and (mecha.is_flying_form() or mecha.is_ground_vehicle())},
 		{"id": &"guardian", "action": &"guardian", "label": _guardian_label(),
 			"when": func() -> bool: return mecha != null and ((mecha.has_guardian() and mecha.mode != MechaController.Mode.GUARDIAN)
 				or (_has_fusion() and mecha.mode == MechaController.Mode.ROBOT))},
@@ -264,11 +266,7 @@ func layout_for(s: Vector2) -> void:
 func _special_short() -> String:
 	if mecha == null or mecha.chassis == null:
 		return "ESPECIAL"
-	var n: String = mecha.chassis.vehicle_special_name if mecha.mode == MechaController.Mode.JET else ""
-	if n == "":
-		var m := mecha.get_node_or_null("MeleeSystem") as MeleeSystem
-		n = m.data.special_name if m != null and m.data != null else "ESPECIAL"
-	return n.get_slice(" ", n.get_slice_count(" ") - 1).to_upper().left(10)
+	return MoveList.special_short(mecha.chassis, int(mecha.mode))
 
 ## Tercer modo con su nombre (M-9: HELI).
 func _guardian_label() -> String:
@@ -277,8 +275,7 @@ func _guardian_label() -> String:
 	if mecha.chassis.fusion_blade:   # Kage-Pyro: el botón del tercer modo es la fusión
 		var m := mecha.get_node_or_null("MeleeSystem") as MeleeSystem
 		return "FUSIÓN ON" if m != null and m.fusion_active else "FUSIÓN"
-	var n: String = mecha.chassis.guardian_name
-	return "HELI" if n == "HELICÓPTERO" else n.left(9)
+	return MoveList.third_short(mecha.chassis)
 
 func _has_fusion() -> bool:
 	return mecha != null and mecha.chassis != null and mecha.chassis.fusion_blade
@@ -341,6 +338,9 @@ func _px(v: float) -> float:
 # Entrada táctil
 # =====================================================================
 func _input(event: InputEvent) -> void:
+	if guide_open:
+		_guide_input(event)
+		return
 	if edit_mode:
 		_edit_input(event)
 		return
@@ -678,7 +678,7 @@ func _process(delta: float) -> void:
 	if edit_mode:
 		_draw_layer.queue_redraw()
 		return
-	if get_tree().paused or not enabled:
+	if get_tree().paused or not enabled or guide_open:
 		return
 	var real_dt: float = minf(delta / maxf(Engine.time_scale, 0.001), 0.1)
 	# Mantener ESPADA = pesado cargado.
@@ -902,6 +902,9 @@ func _on_draw() -> void:
 		return
 	_layout()
 	var ci := _draw_layer
+	if guide_open:
+		_draw_guide(ci)
+		return
 	var op: float = _layout_cfg().opacity
 	if _joy_index >= 0:
 		var travel: float = joystick_radius / clampf(_layout_cfg().joy_sensitivity, 0.5, 2.0)
@@ -926,6 +929,103 @@ func _on_draw() -> void:
 			_draw_button(ci, b, held.has(b.id), op)
 	if _layout_cfg().is_moba():
 		_draw_moba_overlay(ci, op)
+
+# =====================================================================
+# Guía de botones: juego en pausa, cada botón con un número y su explicación
+# =====================================================================
+var guide_open: bool = false
+var _guide_ms: int = 0
+var _guide_end_frame: int = -1
+var _guide_paused: bool = false
+
+func begin_guide() -> void:
+	if guide_open:
+		return
+	_release_everything()
+	guide_open = true
+	_guide_ms = _now_ms()
+	_guide_paused = get_tree().paused
+	if not NetSession.blocks_pause():
+		get_tree().paused = true
+	_draw_layer.queue_redraw()
+
+func end_guide() -> void:
+	if not guide_open:
+		return
+	guide_open = false
+	_guide_end_frame = Engine.get_process_frames()
+	get_tree().paused = _guide_paused
+	_draw_layer.queue_redraw()
+	guide_finished.emit()
+
+## La pausa no debe reaccionar a la pulsación que cierra la guía.
+func guide_blocks_input() -> bool:
+	return guide_open or Engine.get_process_frames() - _guide_end_frame <= 1
+
+func _guide_input(event: InputEvent) -> void:
+	get_viewport().set_input_as_handled()
+	if event.is_pressed() and not event.is_echo() and not (event is InputEventMouseMotion) \
+			and _now_ms() - _guide_ms > 400:   # el toque que la abrió no la cierra
+		end_guide()
+
+## Filas de la guía: [número, posición del botón, nombre, qué hace].
+func guide_rows() -> Array:
+	_layout()
+	var c: ChassisData = mecha.chassis if mecha != null else null
+	var form: int = int(mecha.mode) if mecha != null else 0
+	var out: Array = [[1, _layout_cfg().joystick_hint(get_viewport().get_visible_rect().size), "JOYSTICK", MoveList.touch_help(&"joystick", c, form)]]
+	for b: Dictionary in _buttons:
+		if _button_visible(b):
+			out.append([out.size() + 1, b.pos + Vector2(-0.72, -0.72) * float(b.r), "PAUSA" if b.id == &"pause" else String(b.label), MoveList.touch_help(b.id, c, form)])
+	return out
+
+func _draw_guide(ci: Control) -> void:
+	var s: Vector2 = get_viewport().get_visible_rect().size
+	ci.draw_rect(Rect2(Vector2.ZERO, s), Color(0.0, 0.02, 0.05, 0.62))
+	ci.draw_arc(_layout_cfg().joystick_hint(s), joystick_radius, 0.0, TAU, 48, Color(0.5, 0.91, 1.0, 0.7), 3.0, true)
+	for b: Dictionary in _buttons:
+		if _button_visible(b):
+			_draw_button(ci, b, false, 1.0)
+	var rows: Array = guide_rows()
+	var box: Rect2 = guide_box(rows.size())
+	var u: float = box.size.x / GUIDE_W
+	var row_h: float = 50.0 * u
+	ci.draw_rect(box, Color(0.02, 0.06, 0.09, 0.94))
+	ci.draw_rect(Rect2(box.position, Vector2(box.size.x, 3.0)), Color(0.5, 0.91, 1.0))
+	_text(ci, box.position + Vector2(box.size.x * 0.5, 34.0 * u), "QUÉ HACE CADA BOTÓN", int(28 * u), Color(0.5, 0.91, 1.0))
+	for r: Array in rows:
+		var y: float = box.position.y + 70.0 * u + (int(r[0]) - 1) * row_h
+		_badge(ci, Vector2(box.position.x + 40.0 * u, y + row_h * 0.5), r[0], u)
+		var base: float = y + row_h * 0.5 + 8.0 * u
+		ci.draw_string(_font, Vector2(box.position.x + 76.0 * u, base), r[2], HORIZONTAL_ALIGNMENT_LEFT, 160.0 * u, int(21 * u), Color(1.0, 0.86, 0.45))
+		ci.draw_string(_font, Vector2(box.position.x + 240.0 * u, base), r[3], HORIZONTAL_ALIGNMENT_LEFT, box.size.x - 250.0 * u, int(20 * u), Color(0.92, 0.97, 1.0))
+		_badge(ci, r[1], r[0], _px(1.0))
+	_text(ci, Vector2(box.get_center().x, box.end.y - 30.0 * u), "Toca la pantalla para jugar", int(22 * u), Color(0.5, 0.91, 1.0))
+
+## Cuadro de la guía: pegado al grupo de botones por el lado libre, sin tapar ninguno.
+## En pantallas casi cuadradas (tablet) el cuadro y sus letras se encogen juntos.
+const GUIDE_W: float = 790.0
+
+func guide_box(n: int) -> Rect2:
+	var s: Vector2 = get_viewport().get_visible_rect().size
+	var lefty: bool = _layout_cfg().is_lefty()
+	var edge: float = 0.0 if lefty else s.x
+	for b: Dictionary in _buttons:
+		if b.id == &"pause" or not _button_visible(b) or (b.pos as Vector2).y + float(b.r) < _px(150.0):
+			continue
+		edge = maxf(edge, b.pos.x + float(b.r) + _px(34.0)) if lefty else minf(edge, b.pos.x - float(b.r) - _px(34.0))
+	var room: float = (s.x - edge if lefty else edge) - 16.0
+	var tall: float = n * 50.0 + 130.0
+	var k: float = minf(minf(_px(1.0), room / GUIDE_W), (s.y - _px(140.0)) / tall)
+	var box := Vector2(GUIDE_W, tall) * k
+	return Rect2(Vector2(edge if lefty else edge - box.x, maxf((s.y - box.y) * 0.5, _px(120.0))), box)
+
+func _badge(ci: Control, c: Vector2, n: int, u: float) -> void:
+	ci.draw_circle(c, 18.0 * u, Color(1.0, 0.82, 0.35))
+	var t: String = str(n)
+	var fs: int = int(21 * u)
+	var w: float = _font.get_string_size(t, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x
+	ci.draw_string(_font, c + Vector2(-w * 0.5, fs * 0.36), t, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, Color(0.05, 0.07, 0.1))
 
 func _draw_editor() -> void:
 	_layout()
@@ -1113,6 +1213,9 @@ func _moba_defs() -> Array[Dictionary]:
 	]
 	if fly:
 		defs.append({"id": &"descend", "action": &"descend", "label": "BAJAR", "hold": true, "look": true})
+	elif _ground_vehicle() and not edit_mode:
+		# Moto, camión, jeep, acorazado: freno de mano donde a pie está ESPADA.
+		defs.append({"id": &"descend", "action": &"descend", "label": "FRENO", "hold": true, "look": true})
 	return defs
 
 ## Contexto del abanico según la forma: etiquetas y acción de la DEFINITIVA.
@@ -1253,6 +1356,9 @@ func _stop_boost_sprint() -> void:
 
 func _flying() -> bool:
 	return mecha != null and mecha.is_flying_form()
+
+func _ground_vehicle() -> bool:
+	return mecha != null and mecha.is_ground_vehicle()
 
 ## Soltar en MOBA. true = gestionado.
 func _moba_release(index: int, id: StringName, pos: Vector2) -> bool:

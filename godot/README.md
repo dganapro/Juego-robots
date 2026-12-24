@@ -79,7 +79,7 @@ de páginas no sirve archivos de más de 32 MB ni la extensión `.pck`; `tools/w
 | Hangar · elegir carta | H · 1 2 3 4 | Back · cruceta |
 | Fijar / soltar blanco | E · clic central | R3 |
 | Liberar mouse | Esc | Start |
-| Ayuda / depuración | F1 / F3 | — |
+| Combos y comandos / depuración | F1 / F3 | Start → Combos y comandos |
 
 Las teclas son **físicas** (funcionan igual en teclado español o inglés). Todas viven en
 `autoloads/InputSetup.gd`; en código usa siempre sus constantes (`InputSetup.QUICK_BOOST`).

@@ -100,7 +100,7 @@ body.touch .tkeys{display:grid}
   <div id="art" aria-hidden="true"><img class="on" src="loading/desliza.webp?v=2e4f5d9cd0" alt="" fetchpriority="high" style="object-position:50% 50%"></div>
   <div class="ui">
     <div class="top">
-      <h1>Escuadrón Gaviota<span>Horda · build 2026-12-24 10:46</span></h1>
+      <h1>Escuadrón Gaviota<span>Horda · build 2026-12-24 11:33</span></h1>
       <button class="alt" id="openControls" type="button">Controles</button>
     </div>
     <div class="foot">
@@ -250,7 +250,7 @@ window.GavGuard = (() => {
       const ext = gl.getExtension('WEBGL_debug_renderer_info');
       gpu = gl.getParameter(ext ? ext.UNMASKED_RENDERER_WEBGL : gl.RENDERER);
     } catch (e) { gpu = 'sin WebGL'; }
-    return ['Escuadrón Gaviota · build 2026-12-24 10:46', navigator.userAgent, 'GPU: ' + gpu,
+    return ['Escuadrón Gaviota · build 2026-12-24 11:33', navigator.userAgent, 'GPU: ' + gpu,
       `Pantalla: ${innerWidth}×${innerHeight} @${devicePixelRatio} · memoria: ${navigator.deviceMemory || '?'} GB`,
       'Cierres seguidos: ' + st.crashes, ...st.lines].join('\n');
   };
@@ -298,7 +298,7 @@ document.getElementById('canvas').addEventListener('webglcontextlost', (e) => {
   // se publica en partes y aquí se reensambla antes de entregarlo a Godot.
   const PARTS = [{"file": "index.wasm", "size": 39514754}];
   // El juego (index.pck.js) se descarga a la vez que el motor y cuenta en la misma barra.
-  const PCK = { file: 'index.pck.js', size: 17097779 };
+  const PCK = { file: 'index.pck.js', size: 17151671 };
   const FILES = PARTS.concat(PCK);
   const TOTAL = FILES.reduce((a, p) => a + p.size, 0);
   const fill = document.getElementById('fill');
@@ -434,7 +434,7 @@ document.getElementById('canvas').addEventListener('webglcontextlost', (e) => {
     state.textContent = 'Error';
   };
 
-  const config = {"args": [], "canvasResizePolicy": 2, "emscriptenPoolSize": 8, "ensureCrossOriginIsolationHeaders": false, "executable": "index", "experimentalVK": false, "fileSizes": {"index.pck": 12823316, "index.wasm": 39514754}, "focusCanvas": true, "gdextensionLibs": [], "godotPoolSize": 4, "serviceWorker": "index.service.worker.js"};
+  const config = {"args": [], "canvasResizePolicy": 2, "emscriptenPoolSize": 8, "ensureCrossOriginIsolationHeaders": false, "executable": "index", "experimentalVK": false, "fileSizes": {"index.pck": 12863736, "index.wasm": 39514754}, "focusCanvas": true, "gdextensionLibs": [], "godotPoolSize": 4, "serviceWorker": "index.service.worker.js"};
   config.onPrintError = (...a) => { console.error(...a); window.GavGuard.engineError(a.join(' ')); };
   const engine = new Engine(config);
   document.getElementById('crashReload').addEventListener('click', () => location.reload());

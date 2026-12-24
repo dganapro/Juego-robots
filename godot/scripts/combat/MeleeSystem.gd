@@ -40,6 +40,8 @@ var overheated: float = 0.0
 
 var _mecha: MechaController
 var _last_index: int = -1
+## El combo volvió a empezar sin pausa (TITÁN-01 solo tiene 2 ligeros: el 3.º ya es otra vuelta).
+var _looped: bool = false
 var _combo_timer: float = 0.0
 var _hit_this_swing: Dictionary = {}
 var _contact_this_swing: bool = false
@@ -368,7 +370,9 @@ func resolve(kind: StringName, index: int = 0) -> Array:
 			return [data.charged_step if data.charged_step != null else data.heavy_step, "charged"]
 		&"heavy":
 			var ctx: int = combo_context()
-			if ctx >= 2 and data.finisher_step != null:
+			# Tercer ligero seguido → remate, también en combos de solo 2 golpes.
+			var third: bool = ctx >= 2 or (ctx >= 0 and _looped and ctx + data.combo.size() >= 2 and data.combo.size() < 3)
+			if third and data.finisher_step != null:
 				return [data.finisher_step, "finisher"]
 			if ctx >= 0 and data.launcher_step != null:
 				return [data.launcher_step, "launcher"]
@@ -384,6 +388,8 @@ func next_aerial_index() -> int:
 # Ciclo de un golpe
 # =====================================================================
 func begin_swing(step: MeleeStep, index: int, special: bool, charge_level: int = 0) -> void:
+	if index <= 0:
+		_looped = index == 0 and not special and _combo_timer > 0.0 and _last_index == data.combo.size() - 1
 	_charge_mult = data.charge_damage[clampi(charge_level, 0, data.charge_damage.size() - 1)] if charge_level > 0 else 1.0
 	_hit_this_swing.clear()
 	_contact_this_swing = false

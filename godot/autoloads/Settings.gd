@@ -119,6 +119,8 @@ var mouse_sensitivity: float = 1.0      # multiplicador sobre el valor base de C
 var pad_sensitivity: float = 1.0
 var invert_y: bool = false
 var show_hints: bool = true
+## Celular: la guía de botones ya salió sola una vez (se repite desde Pausa).
+var touch_guide_seen: bool = false
 var touch_controls: bool = true
 # --- Táctil pro (Etapa 4.5): distribución, joystick, cámara, gestos, vibración ---
 var touch_layout: TouchLayout = TouchLayout.new()
@@ -198,6 +200,7 @@ func save_settings() -> Error:
 	cf.set_value("controls", "pad_sensitivity", pad_sensitivity)
 	cf.set_value("controls", "invert_y", invert_y)
 	cf.set_value("controls", "show_hints", show_hints)
+	cf.set_value("controls", "touch_guide_seen", touch_guide_seen)
 	cf.set_value("controls", "touch_controls", touch_controls)
 	save_touch_layout()
 	return cf.save(file_path)
@@ -232,6 +235,7 @@ func load_settings() -> bool:
 	pad_sensitivity = clampf(float(cf.get_value("controls", "pad_sensitivity", pad_sensitivity)), 0.2, 3.0)
 	invert_y = cf.get_value("controls", "invert_y", invert_y)
 	show_hints = cf.get_value("controls", "show_hints", show_hints)
+	touch_guide_seen = bool(cf.get_value("controls", "touch_guide_seen", touch_guide_seen))
 	touch_controls = cf.get_value("controls", "touch_controls", touch_controls)
 	return true
 

@@ -1,0 +1,116 @@
+class_name KeyRow
+extends Control
+## Dibuja una secuencia de botones (fichas de MoveList) como teclas, botones de
+## mando con su color o símbolo de PlayStation, o botones redondeados del celular.
+## Un solo CanvasItem por fila; las funciones estáticas las usa CommandPanel.
+
+const C_KEY := Color(0.90, 0.96, 1.0)
+const C_INK := Color(0.03, 0.08, 0.12)
+const C_NOTE := Color(1.0, 0.82, 0.42)
+const FACE: Dictionary = {
+	"A": Color(0.45, 0.85, 0.4), "B": Color(0.95, 0.38, 0.35), "X": Color(0.38, 0.62, 1.0), "Y": Color(1.0, 0.82, 0.3),
+}
+
+var tokens: Array[Dictionary] = []:
+	set(v):
+		tokens = v
+		_resize()
+var device: MoveList.Device = MoveList.Device.PC:
+	set(v):
+		device = v
+		_resize()
+var key_h: float = 34.0:
+	set(v):
+		key_h = v
+		_resize()
+
+func _init() -> void:
+	mouse_filter = Control.MOUSE_FILTER_IGNORE
+
+func _resize() -> void:
+	custom_minimum_size = Vector2(measure(tokens, device, key_h), key_h)
+	queue_redraw()
+
+func _draw() -> void:
+	paint(self, Vector2(0.0, (size.y - key_h) * 0.5), tokens, device, key_h)
+
+static func measure(list: Array[Dictionary], dev: MoveList.Device, h: float) -> float:
+	return _run(null, Vector2.ZERO, list, dev, h)
+
+static func paint(ci: CanvasItem, pos: Vector2, list: Array[Dictionary], dev: MoveList.Device, h: float) -> float:
+	return _run(ci, pos, list, dev, h)
+
+## Recorre las fichas; con ci = null solo mide.
+static func _run(ci: CanvasItem, pos: Vector2, list: Array[Dictionary], dev: MoveList.Device, h: float) -> float:
+	var font: Font = ThemeDB.fallback_font
+	var fs: int = int(h * 0.5)
+	var ns: int = int(maxf(h * 0.36, 10.0))
+	var x: float = 0.0
+	for i: int in list.size():
+		var t: Dictionary = list[i]
+		if i > 0:
+			if t.get("join", false):
+				x += h * 0.14
+				if ci != null:
+					_string(ci, font, pos + Vector2(x, h * 0.5), "+", fs, C_KEY)
+				x += _w(font, "+", fs) + h * 0.14
+			else:
+				x += h * (0.08 if t.get("tight", false) else 0.24)
+		if t.has("pre"):
+			if ci != null:
+				_string(ci, font, pos + Vector2(x, h * 0.5), t.pre, ns, C_NOTE)
+			x += _w(font, t.pre, ns) + h * 0.16
+		x += _key(ci, font, pos + Vector2(x, 0.0), String(t.t), dev, h, fs)
+		if t.has("post"):
+			x += h * 0.14
+			if ci != null:
+				_string(ci, font, pos + Vector2(x, h * 0.5), t.post, int(ns * 1.15), C_NOTE)
+			x += _w(font, t.post, int(ns * 1.15))
+	return x
+
+static func _w(font: Font, s: String, fs: int) -> float:
+	return font.get_string_size(s, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x
+
+static func _string(ci: CanvasItem, font: Font, left_mid: Vector2, s: String, fs: int, col: Color) -> void:
+	ci.draw_string(font, left_mid + Vector2(0.0, fs * 0.36), s, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, col)
+
+static func _key(ci: CanvasItem, font: Font, p: Vector2, s: String, dev: MoveList.Device, h: float, fs: int) -> float:
+	if dev == MoveList.Device.PAD and FACE.has(s):
+		if ci != null:
+			var c: Vector2 = p + Vector2(h, h) * 0.5
+			if PadGlyphs.style() == PadGlyphs.Style.PLAYSTATION:
+				ci.draw_circle(c, h * 0.5, Color(0.05, 0.09, 0.13))
+				ci.draw_texture_rect(PadGlyphs.texture(PadGlyphs.PS_FACE[s]), Rect2(p, Vector2(h, h)), false)
+			else:
+				ci.draw_circle(c, h * 0.5, Color(0.05, 0.09, 0.13))
+				ci.draw_arc(c, h * 0.46, 0.0, TAU, 32, FACE[s], maxf(h * 0.07, 1.5), true)
+				_string(ci, font, c - Vector2(_w(font, s, fs) * 0.5, 0.0), s, fs, FACE[s])
+		return h
+	var w: float = maxf(_w(font, s, fs) + h * 0.5, h)
+	if ci == null:
+		return w
+	var r := Rect2(p, Vector2(w, h))
+	var sb := StyleBoxFlat.new()
+	sb.anti_aliasing = true
+	var ink: Color = C_INK
+	match dev:
+		MoveList.Device.PC:   # tecla con canto inferior
+			sb.bg_color = C_KEY
+			sb.border_color = Color(0.52, 0.64, 0.72)
+			sb.border_width_bottom = int(maxf(h * 0.1, 2.0))
+			sb.set_corner_radius_all(int(h * 0.16))
+		MoveList.Device.PAD:
+			sb.bg_color = Color(0.20, 0.27, 0.34)
+			sb.border_color = Color(0.62, 0.74, 0.84)
+			sb.set_border_width_all(1)
+			sb.set_corner_radius_all(int(h * 0.3))
+			ink = C_KEY
+		_:
+			sb.bg_color = Color(0.03, 0.12, 0.17)
+			sb.border_color = Color(0.50, 0.91, 1.0)
+			sb.set_border_width_all(2)
+			sb.set_corner_radius_all(int(h * 0.5))
+			ink = Color(0.72, 0.95, 1.0)
+	ci.draw_style_box(sb, r)
+	_string(ci, font, p + Vector2((w - _w(font, s, fs)) * 0.5, h * (0.46 if dev == MoveList.Device.PC else 0.5)), s, fs, ink)
+	return w

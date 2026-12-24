@@ -5,12 +5,13 @@ extends CanvasLayer
 ## Escucha señales del mecha, WeaponSystem, MeleeSystem, WaveDirector y
 ## GameFeelManager. Un HUD por jugador: en cooperativo cada uno se asocia a su
 ## mecha con player_index (y a su SubViewport en pantalla dividida).
-## F1 ayuda · F3 depuración · H hangar (entre oleadas) · 1-4 elegir.
+## F1 combos y comandos (PauseMenu) · F3 depuración · H hangar (entre oleadas) · 1-4 elegir.
 ## v3.2 · jerarquía limpia (nada tapa el centro de la acción):
 ##   arriba-izq. forma/estado · arriba-der. horda · abajo-izq. AP/EN/BURST ·
 ##   abajo-der. ARSENAL (ráfaga, cañón y habilidad R de la forma actual, con barras) ·
 ##   derecha-centro combo + cadena BREAK ×N · izquierda-centro botín (máx. 3 avisos) ·
-##   abajo-centro UNA línea de ayuda contextual (se desvanece; F1 = panel completo).
+##   derecha, bajo la horda: panel de comandos de la forma actual (CommandPanel; en celular no) ·
+##   abajo-centro UNA línea de ayuda si el panel no cabe (pantalla dividida).
 
 const C_HUD := Color(0.50, 0.91, 1.0)
 const C_HUD_DIM := Color(0.50, 0.91, 1.0, 0.35)
@@ -53,7 +54,6 @@ var _score_label: Label
 var _warning: Label
 var _center_msg: Label
 var _banner: Label
-var _help: Label
 var _debug: Label
 var _damage_flash: ColorRect
 var _numbers: Array[Dictionary] = []
@@ -71,7 +71,8 @@ var _feed: Array[Dictionary] = []      # avisos de botín: {panel, title, desc, 
 var _hint_panel: Panel
 var _hint: Label
 var _hint_t: float = 0.0
-var _help_panel: Panel
+## Comandos de la forma actual, siempre a la vista (Ajustes → Controles los apaga).
+var command_panel: CommandPanel
 var _heat_bar: HudBar
 var _cannon_bar: HudBar
 var _special_bar: HudBar
@@ -295,7 +296,7 @@ func _build() -> void:
 	var arms := _panel(_root, Vector2(-404, -186), Vector2(380, ARMS_H), true, true)
 	_arms_panel = arms
 	_fire_key = _key_chip(arms, "CLIC", Vector2(12, 10))
-	_heat_label = _label(arms, "TEMPERATURA", 17, C_HUD, Vector2(78, 6))
+	_heat_label = _label(arms, "RÁFAGA · TEMP 0%", 17, C_HUD, Vector2(78, 6))
 	_heat_bar = _bar(arms, Vector2(80, 30), Vector2(284, 6), C_WARN)
 	_heat_bar.value = 0.0
 	_heat_bar.marker = 0.75  # desde aquí la tecla de salva hace la PURGA
@@ -317,7 +318,12 @@ func _build() -> void:
 	_centered(_banner, 0.28, Rect2(-500, -30, 1000, 60))
 	_banner.add_theme_constant_override(&"outline_size", 8)
 
-	_build_help_panel()
+	command_panel = CommandPanel.new()
+	command_panel.name = "CommandPanel"
+	command_panel.anchor_left = 1.0
+	command_panel.anchor_right = 1.0
+	command_panel.visible = false
+	_root.add_child(command_panel)
 
 	_debug = _label(_root, "", 13, C_HUD_DIM, Vector2(24, 124))
 	_debug.visible = false
@@ -340,27 +346,6 @@ func _key_chip(parent: Control, text: String, pos: Vector2) -> Label:
 	l.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	parent.add_child(l)
 	return l
-
-## Panel de ayuda completo (F1): controles por sección, letra legible.
-func _build_help_panel() -> void:
-	_help_panel = _panel(_root, Vector2(-430, -230), Vector2(860, 420))
-	_help_panel.anchor_left = 0.5
-	_help_panel.anchor_right = 0.5
-	_help_panel.anchor_top = 0.5
-	_help_panel.anchor_bottom = 0.5
-	(_help_panel.get_theme_stylebox(&"panel") as StyleBoxFlat).bg_color = Color(0.02, 0.05, 0.08, 0.9)
-	_label(_help_panel, "CONTROLES · F1 para cerrar", 22, C_HUD, Vector2(24, 14))
-	var cols: Array = [
-		["MOVIMIENTO", "WASD · mover", "Mouse · mirar", "Shift mantener · correr / turbo", "C (o Shift ×2) · dash", "Espacio · saltar / subir", "Z · bajar / freno de mano"],
-		["COMBATE", "Clic · ráfaga", "Clic der. · cañón", "F · golpe ligero", "F mantener · pesado / carga", "F, F mantener · lanzador", "F ×3, F mantener · remate", "En el aire: F mantener · picado"],
-		["FORMAS", "Q · robot ↔ vehículo", "T · Guardián (GV-3)", "R · habilidad de la forma", "V · Full Burst (barra llena)", "E · fijar blanco", "H · hangar · F3 depuración"],
-	]
-	for c: int in cols.size():
-		var lines: Array = cols[c]
-		for i: int in lines.size():
-			_label(_help_panel, lines[i], 17 if i == 0 else 15, C_HUD if i == 0 else Color(0.88, 0.95, 1.0), Vector2(24 + c * 280, 60 + i * 30))
-	_help_panel.visible = false
-	_help = _label(_help_panel, "", 1, C_HUD, Vector2.ZERO)  # compatibilidad con código que alterna _help
 
 func _build_picker() -> void:
 	_picker = Control.new()
@@ -637,7 +622,7 @@ func _on_heat_changed(heat: float, overheated: bool) -> void:
 	elif purge:
 		_heat_label.text = "TEMP %d%% · PURGA LISTA%s" % [int(heat), fusion]
 	else:
-		_heat_label.text = ("TEMP %d%%%s" if fusion != "" else "TEMPERATURA %d%%%s") % [int(heat), fusion]
+		_heat_label.text = ("TEMP %d%%%s" if fusion != "" else ("TEMPERATURA %d%%%s" if _touch_layout_on else "RÁFAGA · TEMP %d%%%s")) % [int(heat), fusion]
 	_heat_label.add_theme_color_override(&"font_color", C_DANGER if overheated else (C_WARN if purge else C_HUD))
 	_heat_bar.value = heat / 100.0
 	_heat_bar.fill_color = C_DANGER if overheated else (Color(1.0, 0.45, 0.15) if purge else C_WARN)
@@ -961,6 +946,7 @@ func _on_hangar_closed() -> void:
 	elif _first_hangar_done and mecha.chassis != null:
 		_show_banner(mecha.chassis.display_name.to_upper(), C_OK)
 	refresh_squad()
+	_maybe_touch_guide()
 
 func _show_picker() -> void:
 	_picker.visible = true
@@ -1010,10 +996,11 @@ func set_touch_layout(on: bool) -> void:
 			_salvo_key, _salvo_label, _salvo_bar]:
 		n.visible = not on
 	_heat_label.position.x = 16.0 if on else 78.0
+	if weapons != null:
+		_on_heat_changed(weapons.heat, weapons.overheated)
 	_heat_bar.position.x = 16.0 if on else 80.0
 	_heat_bar.size.x = 348.0 if on else 284.0
 	if on:
-		_help_panel.visible = false
 		_hint_t = 0.0
 		_hint_panel.visible = false
 
@@ -1048,6 +1035,10 @@ func pick(i: int) -> void:
 
 func is_picker_open() -> bool:
 	return _picker.visible or is_hangar_screen_open()
+
+## Robots elegibles, en el orden del hangar.
+func chassis_options() -> Array[ChassisData]:
+	return _chassis_list
 
 func picker_mode() -> String:
 	return _picker_mode
@@ -1091,10 +1082,7 @@ func _set_hint(text: String, pad: bool) -> void:
 func _unhandled_input(event: InputEvent) -> void:
 	if event is InputEventKey and event.pressed and not event.echo:
 		var key := event as InputEventKey
-		if key.physical_keycode == KEY_F1:
-			_help_panel.visible = not _help_panel.visible
-			_help.visible = _help_panel.visible
-		elif key.physical_keycode == KEY_F3:
+		if key.physical_keycode == KEY_F3:
 			_debug.visible = not _debug.visible
 		elif _picker.visible and key.physical_keycode >= KEY_1 and key.physical_keycode <= KEY_9 \
 				and (mecha == null or mecha.input.uses_mouse()):
@@ -1204,8 +1192,40 @@ func _update_hint(dt: float) -> void:
 		if _hint_t > 0.0:
 			_set_hint(_hint_text(pad), pad)
 	_hint_t -= dt
-	_hint_panel.visible = _hint_t > 0.0 and not _picker.visible and not _help_panel.visible
+	_update_command_panel()
+	# La línea de abajo solo hace falta donde el panel de comandos no cabe.
+	_hint_panel.visible = _hint_t > 0.0 and not _picker.visible and not command_panel.visible
 	_hint_panel.modulate.a = clampf(_hint_t / 1.0, 0.0, 1.0) * combat_focus()
+
+## Dispositivo que se está usando: decide qué botones se dibujan.
+func input_device() -> MoveList.Device:
+	if _touch_layout_on:
+		return MoveList.Device.TOUCH
+	return MoveList.Device.PAD if uses_pad() else MoveList.Device.PC
+
+func _update_command_panel() -> void:
+	var dev: MoveList.Device = input_device()
+	var room: Vector2 = _root.size
+	# Pantalla dividida o muy estrecha: se queda la línea de ayuda de siempre.
+	var on: bool = Settings.show_hints and dev != MoveList.Device.TOUCH and not is_picker_open() \
+		and room.x >= 1300.0 and room.y >= 900.0
+	command_panel.visible = on
+	if not on:
+		return
+	command_panel.refresh(mecha, dev)
+	command_panel.position = Vector2(room.x - CommandPanel.W - 24.0, 126.0)
+	command_panel.modulate.a = combat_focus()
+
+## Primera vez en celular: la guía dice qué hace cada botón antes de la primera oleada.
+func _maybe_touch_guide() -> void:
+	if not _touch_layout_on or Settings.touch_guide_seen or not Settings.show_hints \
+			or DisplayServer.get_name() == "headless":
+		return
+	var tc := get_tree().root.find_child("TouchControls", true, false) as TouchControls
+	if tc != null:
+		Settings.touch_guide_seen = true
+		Settings.save_settings()
+		tc.begin_guide()
 
 ## Jerarquía en combate: con un combo vivo la ayuda y el feed de botín bajan a
 ## segundo plano (el ojo va al blanco, al combo y a BREAK, no al texto).

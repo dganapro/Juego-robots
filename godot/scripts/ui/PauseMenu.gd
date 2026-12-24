@@ -54,6 +54,12 @@ var _build_box: VBoxContainer
 var _was_captured: bool = false
 var _glb_was: bool = true
 var _editing_touch: bool = false
+## Pantalla COMBOS: pestaña de Ajustes con acceso directo desde la pausa y con F1.
+var moves_view: MovesView
+var _tabs: TabContainer
+var _area: Control
+var _moves_btn: Button
+var _guide_btn: Button
 var _edit_end_frame: int = -1
 
 func _ready() -> void:
@@ -81,10 +87,47 @@ func _bind() -> void:
 func _process(_delta: float) -> void:
 	if _editing_touch or Engine.get_process_frames() == _edit_end_frame:
 		return
+	var tc := _touch_controls()
+	if tc != null and tc.guide_blocks_input():
+		return   # la guía de botones se cierra sola con cualquier pulsación
 	if hud != null and hud.is_hangar_screen_open():
 		return   # el hangar usa Esc para volver; la pausa no se abre encima
 	if Input.is_action_just_pressed(InputSetup.PAUSE):
 		toggle()
+
+## F1: abre los combos del robot actual; otra vez, vuelve al juego.
+func _unhandled_input(event: InputEvent) -> void:
+	var key := event as InputEventKey
+	if key == null or not key.pressed or key.echo or key.physical_keycode != KEY_F1 or _editing_touch:
+		return
+	if hud != null and hud.is_picker_open():
+		return
+	if visible and moves_view.is_visible_in_tree():
+		close()
+	else:
+		open_moves()
+	get_viewport().set_input_as_handled()
+
+func open_moves() -> void:
+	open()
+	_show_page("settings")
+	_tabs.current_tab = _tabs.get_tab_count() - 1
+	moves_view.focus_first()
+
+## La pestaña COMBOS usa casi toda la pantalla; el resto del menú, el tamaño de siempre.
+func _on_tab_changed(_i: int) -> void:
+	var combos: bool = moves_view != null and (_pages["settings"] as Control).visible and _tabs.current_tab == _tabs.get_tab_count() - 1
+	var half := Vector2(620, 470) if combos else Vector2(470, 340)
+	_panel.offset_left = -half.x
+	_panel.offset_right = half.x
+	_panel.offset_top = -half.y
+	_panel.offset_bottom = half.y
+	_area.size = half * 2.0 - Vector2(64, 100)
+	_tabs.custom_minimum_size = _area.size - Vector2(0, 62)
+	if (_pages["settings"] as Control).visible:
+		_title.text = "COMBOS Y COMANDOS" if combos else "AJUSTES"
+	if combos and hud != null and mecha != null:
+		moves_view.open_for(hud.chassis_options(), mecha.chassis, hud.input_device())
 
 func is_open() -> bool:
 	return visible
@@ -171,6 +214,15 @@ func start_touch_edit() -> void:
 	tc.edit_finished.connect(_on_touch_edit_done, CONNECT_ONE_SHOT)
 	tc.begin_edit()
 
+## Celular: la misma guía que sale la primera vez. Al cerrarla vuelve la pausa.
+func start_touch_guide() -> void:
+	var tc := _touch_controls()
+	if tc == null:
+		return
+	visible = false
+	tc.guide_finished.connect(func() -> void: visible = true, CONNECT_ONE_SHOT)
+	tc.begin_guide()
+
 func is_editing_touch() -> bool:
 	return _editing_touch
 
@@ -218,6 +270,7 @@ func _build() -> void:
 	area.position = Vector2(32, 76)
 	area.size = Vector2(876, 580)
 	_panel.add_child(area)
+	_area = area
 	_pages["main"] = _build_main(area)
 	_pages["settings"] = _build_settings(area)
 	_pages["build"] = _build_build(area)
@@ -230,6 +283,7 @@ func _show_page(page: String) -> void:
 		(_pages[k] as Control).visible = k == page
 	_title.text = {"main": "PAUSA", "settings": "AJUSTES", "build": "BUILD", "stats": "ESTADÍSTICAS DE LA PARTIDA",
 		"net": "MULTIJUGADOR"}[page]
+	_on_tab_changed(0)
 	if page == "net":
 		_refresh_net()
 	if page == "build":
@@ -247,11 +301,14 @@ func _build_main(area: Control) -> Control:
 	area.add_child(page)
 	var col := VBoxContainer.new()
 	col.custom_minimum_size = Vector2(330, 0)
-	col.add_theme_constant_override(&"separation", 12)
+	col.add_theme_constant_override(&"separation", 6)
 	page.add_child(col)
 	var resume := _button(col, "Reanudar  (Esc)", close)
 	_first_focus["main"] = resume
-	_button(col, "Ajustes", func() -> void: _show_page("settings"))
+	_moves_btn = _button(col, "Combos y comandos  (F1)", open_moves)
+	_button(col, "Ajustes", func() -> void:
+		_tabs.current_tab = 0
+		_show_page("settings"))
 	_button(col, "Build y piezas", func() -> void: _show_page("build"))
 	_button(col, "Estadísticas", func() -> void: _show_page("stats"))
 	_button(col, "Multijugador", func() -> void: _show_page("net"))
@@ -266,6 +323,9 @@ func _build_main(area: Control) -> Control:
 		Settings.squad_size = (Settings.squad_size + 1) % (SquadController.MAX_ALLIES + 1)
 		squad_text.call()
 		Settings.apply())
+	_guide_btn = _button(col, "Ver botones en pantalla", start_touch_guide)
+	for b: Node in col.get_children():   # 11 botones: todos dentro del panel
+		(b as Button).custom_minimum_size.y = 46.0
 	_summary = _label(page, "", 18, Color(0.88, 0.95, 1.0))
 	_summary.custom_minimum_size = Vector2(500, 0)
 	_summary.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
@@ -281,6 +341,9 @@ func _refresh() -> void:
 	lines.append("")
 	lines.append("Esc / Start: reanudar · flechas o stick: navegar")
 	_summary.text = "\n".join(lines)
+	var touch: bool = hud != null and hud.input_device() == MoveList.Device.TOUCH
+	_guide_btn.visible = touch
+	_moves_btn.text = "Combos y comandos" + ("  (F1)" if hud != null and hud.input_device() == MoveList.Device.PC else "")
 	_restart_btn.disabled = director == null or not director.is_running() or NetSession.is_client()
 	_hangar_btn.disabled = not _hangar_allowed()
 	_hangar_btn.text = "Hangar" if _hangar_allowed() else "Hangar (entre oleadas)"
@@ -295,6 +358,7 @@ func _build_settings(area: Control) -> Control:
 	tabs.custom_minimum_size = Vector2(876, 500)
 	tabs.add_theme_font_size_override(&"font_size", 18)
 	page.add_child(tabs)
+	_tabs = tabs
 	# --- Pantalla ---
 	var disp := _tab(tabs, "Pantalla")
 	var desktop: bool = not OS.has_feature("web") and not OS.has_feature("mobile")
@@ -372,7 +436,7 @@ func _build_settings(area: Control) -> Control:
 	_check(ctl, "Invertir eje Y", Settings.invert_y, func(v: bool) -> void:
 		Settings.invert_y = v
 		Settings.apply())
-	_check(ctl, "Mostrar ayudas de teclas", Settings.show_hints, func(v: bool) -> void:
+	_check(ctl, "Mostrar los comandos durante la partida", Settings.show_hints, func(v: bool) -> void:
 		Settings.show_hints = v
 		Settings.apply())
 	_check(ctl, "Controles táctiles en pantalla", Settings.touch_controls, func(v: bool) -> void:
@@ -413,6 +477,11 @@ func _build_settings(area: Control) -> Control:
 		Settings.apply(), true)
 	_check(tac, "Gestos: deslizar = boost · doble toque = fijar · mantener ESPADA = carga", tl.gestures, func(v: bool) -> void:
 		Settings.touch_layout.gestures = v)
+	# --- Combos (última pestaña) ---
+	moves_view = MovesView.new()
+	moves_view.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	_tab(tabs, "Combos").add_child(moves_view)
+	tabs.tab_changed.connect(_on_tab_changed)
 	_button(page, "Volver", func() -> void: _show_page("main"))
 	return page
 

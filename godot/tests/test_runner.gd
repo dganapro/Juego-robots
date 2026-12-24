@@ -194,6 +194,7 @@ func _run() -> void:
 	await _run_only("deslizar")
 	await _run_only("sonido")
 	await _run_only("cuerpo")
+	await _run_only("comandos")
 
 	_finish()
 
@@ -206,6 +207,14 @@ func _finish() -> void:
 
 func _run_only(group: String) -> void:
 	match group:
+		"comandos":
+			_test_cmd_lists()
+			_test_cmd_from_input_map()
+			await _test_cmd_panel()
+			await _test_cmd_moves_screen()
+			await _test_cmd_touch_guide()
+			await _test_cmd_touch_brake()
+			await _test_cmd_titan_finisher()
 		"cuerpo":
 			_test_e8_same_figure()
 			_test_e8_no_shrink()
@@ -1295,7 +1304,9 @@ func _test_hud_readability() -> void:
 	await _tap(IN.TRANSFORM)
 	await _seconds(gv3.transform_duration + 0.2)
 	await _frames(2)
-	var hint_ok: bool = hud._hint_panel.visible and hud._hint.text.contains("Q robot")
+	var hint_ok: bool = hud.command_panel.visible and not hud._hint_panel.visible \
+		and hud.command_panel.row_text(&"transform").contains("Q") and hud.command_panel.row_text(&"transform").contains("robot") \
+		and hud.command_panel.row_text(&"special").contains(gv3.chassis.vehicle_special_name)
 	var special_ok: bool = hud._special_label.text.begins_with(gv3.chassis.vehicle_special_name.to_upper())
 	await _tap(IN.TRANSFORM)
 	await _seconds(gv3.transform_duration + 0.2)
@@ -1313,7 +1324,7 @@ func _test_hud_readability() -> void:
 	_check("HUD v3.2: botín apilado (3 máx.), BREAK ×N junto al combo sin cartel central, ayuda contextual, fila R por forma y tope de columnas",
 		visible_feed == 3 and newest_top and chain_ok and hint_ok and special_ok and pillars_ok,
 		"avisos %d (nuevo arriba %s) · cadena «%s» · ayuda %s «%s» · R «%s» · columnas %d" % [
-			visible_feed, newest_top, hud._break_label.text, hud._hint_panel.visible, hud._hint.text, hud._special_label.text, PartPickup._pillars_alive])
+			visible_feed, newest_top, hud._break_label.text, hud.command_panel.visible, hud.command_panel.row_text(&"transform"), hud._special_label.text, PartPickup._pillars_alive])
 
 # =====================================================================
 # v3.3 · Modelos .glb: piloto GV-3 (cabeza + mochila), sockets, materiales
@@ -6873,3 +6884,220 @@ func _test_e8_ingame() -> void:
 	gv3.apply_chassis(_chassis("gv3"))
 	await _reset_gv3()
 	_check("E8: en partida los 5 pasan a vehículo y vuelven, con una boca de fuego a cada lado", ok, " · ".join(detail))
+
+
+# =====================================================================
+# Comandos: una sola lista (MoveList) para panel, COMBOS y guía táctil
+# =====================================================================
+const PCD := MoveList.Device.PC
+const PAD := MoveList.Device.PAD
+const TCH := MoveList.Device.TOUCH
+
+func _all_chassis() -> Array[ChassisData]:
+	return (main.get_node("HUD") as HUD).chassis_options()
+
+func _find_move(c: ChassisData, name: String) -> Dictionary:
+	for m: Dictionary in MoveList.moves(c):
+		if m.name == name:
+			return m
+	return {}
+
+## Los 7 robots tienen las 4 categorías y ningún movimiento queda sin botón o sin texto en ningún control.
+func _test_cmd_lists() -> void:
+	var bad: PackedStringArray = []
+	var total: int = 0
+	for preset: int in [TouchLayout.Preset.CLASSIC, TouchLayout.Preset.MOBA]:
+		Settings.touch_layout.apply_preset(preset as TouchLayout.Preset)
+		for c: ChassisData in _all_chassis():
+			var cats: Dictionary = {}
+			for m: Dictionary in MoveList.moves(c):
+				total += 1
+				cats[m.cat] = true
+				if String(m.name) == "" or String(m.desc) == "":
+					bad.append("%s/%s sin texto" % [c.id, m.name])
+				for d: int in 3:
+					for t: Dictionary in MoveList.tokens(m.seq, d as MoveList.Device, c):
+						if String(t.t).strip_edges() == "" or String(t.t) == "?":
+							bad.append("%s/%s/%d sin botón" % [c.id, m.name, d])
+			if cats.size() != 4:
+				bad.append("%s: %d categorías" % [c.id, cats.size()])
+			for f: int in 3:
+				for r: Array in MoveList.live_rows(c, f):
+					if String(r[1]) == "":
+						bad.append("%s fila vacía" % c.id)
+	Settings.touch_layout.apply_preset(TouchLayout.Preset.CLASSIC)
+	_check("Comandos: los 7 robots tienen básicos, combos, especiales y transformación, con botón y explicación en PC, mando y celular",
+		bad.is_empty() and _all_chassis().size() == 7, "%d movimientos · problemas %s" % [total, bad])
+
+## Las teclas salen del Input Map: al cambiar una, cambia en la lista.
+func _test_cmd_from_input_map() -> void:
+	PadGlyphs.force_style = PadGlyphs.Style.XBOX
+	var c := load("res://data/chassis/gv3.tres") as ChassisData
+	var fin: Array = _find_move(c, "Remate").seq
+	var pc: String = MoveList.tokens_text(fin, PCD, c)
+	var pad: String = MoveList.tokens_text(fin, PAD, c)
+	var third: String = MoveList.tokens_text([[IN.GUARDIAN, MoveList.TAP]], PAD, c)
+	var dash: String = MoveList.tokens_text([[IN.QUICK_BOOST, MoveList.TAP]], PAD, c)
+	var old: Array[InputEvent] = InputMap.action_get_events(IN.SPECIAL)
+	InputMap.action_erase_events(IN.SPECIAL)
+	var ev := InputEventKey.new()
+	ev.physical_keycode = KEY_K
+	InputMap.action_add_event(IN.SPECIAL, ev)
+	var moved: String = MoveList.tokens_text([[IN.SPECIAL, MoveList.TAP]], PCD, c)
+	InputMap.action_erase_events(IN.SPECIAL)
+	for e: InputEvent in old:
+		InputMap.action_add_event(IN.SPECIAL, e)
+	PadGlyphs.force_style = -1
+	_check("Comandos: se leen del mapa de teclas (F, F, F, mantener F · X, X, X, Y · LB + L3 · B ×2) y siguen un cambio de tecla",
+		pc == "F, F, F, MANTENER F" and pad == "X, X, X, Y" and third == "LB + L3" and dash == "B ×2" and moved == "K",
+		"%s · %s · %s · %s · %s" % [pc, pad, third, dash, moved])
+
+func _test_cmd_panel() -> void:
+	await _reset_gv3(Vector3(20.0, 0.0, 100.0))
+	var hud := main.get_node("HUD") as HUD
+	if hud.is_picker_open():
+		hud._close_picker()
+	await _frames(3)
+	var p: CommandPanel = hud.command_panel
+	var robot: String = p.row_text(&"special")
+	gv3.complete_transform(MechaController.Mode.JET)
+	await _frames(3)
+	var jet: String = p.row_text(&"special")
+	hud._pad_active = true
+	await _frames(3)
+	var pad: bool = p.device == PAD and p.row_text(&"special").contains("RB")
+	hud._pad_active = false
+	Settings.show_hints = false
+	await _frames(3)
+	var off: bool = not p.visible
+	Settings.show_hints = true
+	await _frames(3)
+	# No tapa ni se sale: entre el panel de horda y el contador de combo.
+	var fits: bool = p.visible
+	for c: ChassisData in _all_chassis():
+		for f: int in 3:
+			var rows: int = MoveList.live_rows(c, f).size()
+			fits = fits and 126.0 + CommandPanel.TITLE_H + rows * CommandPanel.ROW + 8.0 <= 1080.0 * 0.42 + 26.0
+	gv3.complete_transform(MechaController.Mode.ROBOT)
+	await _frames(3)
+	_check("Comandos en partida: el panel cambia con la forma y con el mando, se apaga en Ajustes y cabe en pantalla",
+		robot.contains("Barrena") and jet.contains("Cañón de riel") and pad and off and fits,
+		"robot «%s» · caza «%s» · mando %s · apagado %s · cabe %s" % [robot, jet, pad, off, fits])
+
+func _test_cmd_moves_screen() -> void:
+	await _reset_gv3(Vector3(20.0, 0.0, 100.0))
+	var pm := main.get_node("PauseMenu") as PauseMenu
+	var ev := InputEventKey.new()
+	ev.physical_keycode = KEY_F1
+	ev.pressed = true
+	pm._unhandled_input(ev)
+	await get_tree().process_frame
+	await get_tree().process_frame
+	var v: MovesView = pm.moves_view
+	var opened: bool = pm.is_open() and v.is_visible_in_tree() and v.chassis_list[v.index].id == gv3.chassis.id
+	var n_combo: int = v._list.get_child_count()
+	v.set_cat(MoveList.Cat.SPECIAL)
+	var n_special: int = v._list.get_child_count()
+	v.step_robot(1)
+	var next: bool = v.chassis_list[v.index].id != gv3.chassis.id
+	v.set_device(PAD)
+	await get_tree().process_frame
+	await get_tree().process_frame
+	# Ningún botón ni fila se sale del ancho de la lista.
+	var inside: bool = true
+	for c: int in v.chassis_list.size():
+		v.step_robot(1)
+		for k: int in 4:
+			v.set_cat(k as MoveList.Cat)
+			for d: int in 3:
+				v.set_device(d as MoveList.Device)
+				await get_tree().process_frame
+				var lim: Rect2 = v._scroll.get_global_rect()
+				for row: Node in v._list.get_children():
+					var r: Rect2 = (row as Control).get_global_rect()
+					inside = inside and r.position.x >= lim.position.x - 1.0 and r.end.x <= lim.end.x + 1.0
+	pm._unhandled_input(ev)
+	await get_tree().process_frame
+	var closed: bool = not pm.is_open() and not get_tree().paused
+	_check("COMBOS: F1 la abre en el robot actual y la cierra; categorías, robot y control cambian la lista y nada se corta",
+		opened and n_combo == 7 and n_special >= 4 and next and inside and closed,
+		"abre %s · combos %d · especiales %d · otro robot %s · dentro %s · cierra %s" % [opened, n_combo, n_special, next, inside, closed])
+
+func _test_cmd_touch_guide() -> void:
+	Settings.touch_layout.apply_preset(TouchLayout.Preset.MOBA)
+	var tc := _tc_on()
+	await _frames(3)
+	tc.begin_guide()
+	var paused: bool = get_tree().paused and tc.guide_open
+	var rows: Array = tc.guide_rows()
+	var all_text: bool = rows.size() >= 10
+	for r: Array in rows:
+		all_text = all_text and String(r[2]) != "" and String(r[3]) != ""
+	# El cuadro no tapa botones y ningún texto se corta (20:9 y 16:9 usan la misma cuenta).
+	var why: PackedStringArray = []
+	var box: Rect2 = tc.guide_box(rows.size())
+	var u: float = box.size.x / TouchControls.GUIDE_W
+	for b: Dictionary in tc._buttons:
+		if tc._button_visible(b):
+			if box.grow(float(b.r) - 2.0).has_point(b.pos):
+				why.append("tapa %s" % b.id)
+	for r: Array in rows:
+		if ThemeDB.fallback_font.get_string_size(r[3], HORIZONTAL_ALIGNMENT_LEFT, -1, int(20 * u)).x > box.size.x - 250.0 * u:
+			why.append("corta «%s»" % r[3])
+	var col: Control = (main.get_node("PauseMenu") as PauseMenu)._moves_btn.get_parent()
+	if col.get_combined_minimum_size().y > 580.0:
+		why.append("la columna de pausa mide %d" % int(col.get_combined_minimum_size().y))
+	all_text = all_text and why.is_empty()
+	tc._guide_ms -= 1000
+	_touch(0, Vector2(900, 500), true)
+	_touch(0, Vector2(900, 500), false)
+	var closed: bool = not tc.guide_open and not get_tree().paused
+	_tc_off()
+	Settings.touch_layout.apply_preset(TouchLayout.Preset.CLASSIC)
+	await _frames(3)
+	_check("Guía del celular: pausa el juego, explica cada botón visible y se cierra al tocar",
+		paused and all_text and closed, "pausa %s · filas %d con texto %s · cierra %s · %s" % [paused, rows.size(), all_text, closed, ", ".join(why)])
+
+func _test_cmd_touch_brake() -> void:
+	var seen: Dictionary = {}
+	for preset: int in [TouchLayout.Preset.CLASSIC, TouchLayout.Preset.MOBA]:
+		await _ground_vehicle("m9_valkyr")
+		Settings.touch_layout.apply_preset(preset as TouchLayout.Preset)
+		var tc := _tc_on()
+		await _frames(3)
+		tc._layout()
+		var label: String = ""
+		for b: Dictionary in tc._buttons:
+			if b.id == &"descend" and tc._button_visible(b):
+				label = b.label
+		var p: Vector2 = _btn_pos(tc, &"descend")
+		_touch(3, p, true)
+		await _frames(2)
+		var on: bool = Input.is_action_pressed(IN.DESCEND)
+		_touch(3, p, false)
+		await _frames(2)
+		seen[preset] = label == "FRENO" and on and not Input.is_action_pressed(IN.DESCEND)
+		_tc_off()
+		await _end_ground_vehicle()
+	Settings.touch_layout.apply_preset(TouchLayout.Preset.CLASSIC)
+	_check("Celular: los vehículos de tierra tienen botón FRENO (Clásico y MOBA)", not seen.values().has(false) and seen.size() == 2, str(seen))
+
+## TITÁN-01 solo tiene 2 ligeros: el remate sale igual tras el tercero seguido.
+func _test_cmd_titan_finisher() -> void:
+	await _reset_gv3(Vector3(20.0, 0.0, 100.0))
+	var before: ChassisData = gv3.chassis
+	gv3.apply_chassis(load("res://data/chassis/titan01.tres") as ChassisData)
+	await _frames(20)
+	var m := gv3.get_node("MeleeSystem") as MeleeSystem
+	var labels: PackedStringArray = []
+	for hits: int in [1, 2, 3]:
+		gv3.state_machine.transition_to(&"Idle")
+		await _seconds(1.0)
+		for i: int in hits:
+			m.begin_swing(m.combo_step(m.next_combo_index()), m.next_combo_index(), false)
+			m.end_swing(m.next_combo_index(), true)
+		labels.append(m.resolve(&"heavy")[1])
+	gv3.apply_chassis(before)
+	await _reset_gv3()
+	_check("TITÁN-01: un ligero o dos + pesado = lanzador; tres + pesado = remate, como en los demás",
+		labels == PackedStringArray(["launcher", "launcher", "finisher"]), str(labels))

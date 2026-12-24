@@ -907,3 +907,14 @@ Rama `etapa-controles-pc-tactil`. Puntos 1 a 4 del plan aprobado.
 - **Vuelo táctil**: SUBIR (el mismo sitio de SALTO) y BAJAR justo debajo, en caza, guardián y helicóptero; arrastrar desde ellos gira la cámara. BOOST ya no sube: en vuelo solo hace dash. En guardián, ESPADA pasa a `melee_air`.
 - Pruebas: 172. Se actualizaron tres que fijaban la conducta anterior: `_test_moba_auto_melee_priority`, `_test_sprint_dash_keys` y `_test_e4_touch_rail`.
 - Captura: `tools/snap_touch.tscn -- <prefijo> [chasis]`.
+
+## Comandos en pantalla y COMBOS (2026-12-24)
+Una sola fuente, `scripts/ui/MoveList.gd`: lee las teclas y el mando del Input Map y los golpes, daños y costes de los `.tres`. Para cambiar una tecla se toca solo `InputSetup`; la ayuda se actualiza sola.
+
+- **Partida (PC y mando)**: `CommandPanel` bajo el panel de horda, siempre visible, a la mitad de opacidad durante un combo. Cambia con la forma, el robot y el último control usado (teclado, Xbox, PlayStation). Se apaga en Ajustes → Controles. Sin sitio (pantalla dividida) queda la línea de ayuda de antes.
+- **Celular**: `TouchControls.begin_guide()` numera los botones y dice qué hace cada uno. Sale sola la primera vez (`touch_guide_seen`) y se repite desde Pausa → Ver botones en pantalla.
+- **COMBOS** (`MovesView`): última pestaña de Ajustes, botón en Pausa y **F1**. Robot, control y categoría. Con mando, LB/RB cambian de robot.
+- **FRENO** táctil en moto, transporte, acorazado y jeep (Clásico y MOBA).
+- **TITÁN-01**: su combo tiene 2 ligeros, así que «tres ligeros + pesado» daba lanzador y nunca remate. `MeleeSystem._looped` cuenta el tercero seguido. Los otros 6 no cambian.
+- Pruebas: 183 (`GODOT_TEST_ONLY=comandos`). `_test_hud_readability` comprueba ahora el panel en lugar de la línea de ayuda.
+- Capturas: `tools/snap_commands.tscn -- <carpeta>`.
