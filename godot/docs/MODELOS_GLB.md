@@ -145,3 +145,22 @@ Nombre visible: **Firelord** (antes Kage-Pyro Shinobi-07). Avión: **Jet ígneo*
 - Las ruedas y las armas de mano siguen sueltas (giran, doblan, retroceden).
 - Sin modelos (`merge_enabled = false` o archivos ausentes) quedan los vehículos por código como respaldo.
 - Ver poses y etapas: `tools/pose_lab.tscn -- <carpeta> <id,id[:heli]> [form|fold]`. En partida: `tools/snap_vehicles.tscn -- <prefijo>`.
+
+## 11. Cañones que apuntan (E9)
+Regla: **cada disparo sale por la punta de un cañón o tubo visible y en su dirección**. Lo que el soporte no alcanza, no se dispara.
+
+| Pieza | Qué hace |
+|---|---|
+| `scripts/mecha/GunAim.gd` | Soportes con topes de guiñada y cabeceo, velocidad de giro y riel opcional (`slide`). Datos en la meta `gun_aim` del pivote. |
+| `WeaponSystem.BATTERIES` | Bocas por forma (robot, vehículo, helicóptero), primaria y secundaria. Dispara la siguiente que alcanza el blanco. |
+| `WeaponSystem.barrel_axis / along_barrel` | Eje real del cañón (meta `axis` de la boca) y recorte del tiro a `MAX_OFF_AXIS`. |
+| `VehicleMorph.SPECS … "live"` | Armas del robot que siguen vivas en el vehículo, fuera de la malla horneada. |
+| `VehicleMorph.SPECS … "turret"` | Centro de la torreta de 360° (TITÁN-V). |
+| `ChassisBuilder._apply_gun_design` | Bocas en la punta del modelo, torretas del TITÁN-01 separadas de la hombrera y lanzadores de mochila. |
+| `ChassisBuilder.JET_GIMBAL` | Topes de las armas colgadas de `JetWeaponMount_*`. |
+| `WeaponSystem.launch_tube(i)` | Salida de misiles: lanzador modelado → torretas de hombro → cañones. |
+
+- Tras tocar `live`, un lanzador o la hombrera del TITÁN-01: hornear con `tools/bake_vehicles.tscn`.
+- Auditoría: `godot --headless --fixed-fps 60 --path . res://tools/audit_guns.tscn` (con pantalla y `-- <prefijo> [chasis,…]` guarda fotos con las bocas marcadas). `dist` ≈ 0, `tapa` = 0 y `desv` < 8° es lo correcto.
+- Pruebas: filtro `canones`.
+

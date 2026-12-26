@@ -400,7 +400,7 @@ func _solve_leg(y: float, z: float) -> Vector2:
 
 func _update_torso(delta: float, sm: float, speed: float, melee: Dictionary) -> void:
 	var want_aim: bool = m.aim_hold_time > 0.0 and not melee.active
-	_aim = move_toward(_aim, 1.0 if want_aim else 0.0, delta * (7.0 / sm if want_aim else 2.6))
+	_aim = move_toward(_aim, 1.0 if want_aim else 0.0, delta * (12.0 / sm if want_aim else 2.6))
 	var k: float = 1.0 - exp(-(40.0 if melee.active else 13.0 / sm) * delta)
 	# El torso adelanta al cuerpo hacia la mira; al andar contrarrota con la zancada.
 	var lead: float = clampf(angle_difference(m.facing_yaw, m.camera_rig.yaw), -TORSO_LIMIT, TORSO_LIMIT) * _aim

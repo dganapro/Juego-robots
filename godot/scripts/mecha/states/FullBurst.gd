@@ -17,8 +17,14 @@ var _next_volley: int = 0
 var _finale_done: bool = false
 var _targets: Array[Node3D] = []
 var _hover_y: float = 0.0
+var _ws: WeaponSystem
+
+func _aim_of(e: Node3D) -> Vector3:
+	return e.call(&"get_aim_point") if e.has_method(&"get_aim_point") else e.global_position
 
 func enter(_data: Dictionary) -> void:
+	_ws = mecha.get_node_or_null("WeaponSystem") as WeaponSystem
+	mecha.guns.elevate_t = DURATION   # torretas de hombro arriba para la andanada
 	mecha.consume_burst()
 	mecha.invulnerable_time = maxf(mecha.invulnerable_time, DURATION + 0.2)
 	mecha.velocity = Vector3(mecha.velocity.x * 0.2, 14.0, mecha.velocity.z * 0.2)
@@ -42,6 +48,8 @@ func physics_update(delta: float) -> void:
 		var to: Vector3 = _targets[0].global_position - mecha.global_position
 		mecha.facing_yaw = atan2(-to.x, -to.z)
 	mecha.set_melee_pose(false)
+	if _ws != null and not _targets.is_empty() and is_instance_valid(_targets[0]):
+		_ws.force_aim(_aim_of(_targets[0]), 0.3)   # el cañón sigue al blanco principal toda la secuencia
 	if _next_volley < VOLLEYS.size() and t >= VOLLEYS[_next_volley]:
 		_volley(_next_volley)
 		_next_volley += 1
@@ -74,20 +82,20 @@ func _volley(index: int) -> void:
 		return is_instance_valid(e) and (not e.has_method(&"is_targetable") or e.call(&"is_targetable")))
 	if _targets.size() < 3:
 		_refresh_targets()
-	var origin: Vector3 = mecha.global_position + Vector3.UP * mecha.chassis.height * 0.8 if mecha.chassis else mecha.global_position + Vector3.UP * 6.0
 	var count: int = 6 + mecha.burst_missiles
 	for i: int in count:
 		var target: Node3D = _targets[i % _targets.size()] if not _targets.is_empty() else null
-		var spread := Vector3(randf_range(-1.0, 1.0), randf_range(0.4, 1.2), randf_range(-1.0, 1.0)).normalized()
-		Projectile.fire(mecha, origin + spread * 2.0, spread, 70.0, {
+		var tube: Array = _ws.launch_tube(i)
+		var spread: Vector3 = ((tube[1] as Vector3) + Vector3(randf_range(-0.2, 0.2), randf_range(0.0, 0.2), randf_range(-0.2, 0.2))).normalized()
+		Projectile.fire(mecha, tube[0], spread, 70.0, {
 			"damage": 45.0, "knockback": 10.0, "splash_radius": 4.0, "mask": CollisionLayers.PLAYER_PROJECTILE_MASK,
 			"color": Color(1.0, 0.75, 0.35), "size": 0.4, "length": 2.2, "lifetime": 3.5,
 			"homing": target, "turn_rate": 7.0, "poise": 1.5})
 	# Rayo pesado al blanco principal
 	if not _targets.is_empty():
-		var main: Node3D = _targets[0]
-		var aim: Vector3 = main.call(&"get_aim_point") if main.has_method(&"get_aim_point") else main.global_position
-		var dir: Vector3 = (aim - origin).normalized()
+		var shot: Dictionary = _ws.ability_shot(_aim_of(_targets[0]))
+		var origin: Vector3 = shot.origin
+		var dir: Vector3 = shot.dir
 		Projectile.fire(mecha, origin, dir, 260.0, {
 			"damage": 120.0, "heavy": true, "knockback": 26.0, "splash_radius": 8.0,
 			"mask": CollisionLayers.PLAYER_PROJECTILE_MASK, "color": Color(0.5, 0.9, 1.0), "size": 0.9, "length": 7.0,
