@@ -7426,8 +7426,10 @@ func _test_loadout_swap() -> void:
 	await _tap(IN.SWAP_ARMS)
 	await _frames(3)
 	await _tap(IN.FIRE_PRIMARY)
-	await _frames(2)
-	var shoots: bool = ws.heat > 0.0
+	var shoots: bool = false
+	for i: int in 40:   # el brazo sube y apunta antes de disparar (WeaponSystem.ARM_WAIT)
+		await _frames(1)
+		shoots = shoots or ws.heat > 0.0
 	var codec: Dictionary = NetCodec.decode(NetCodec.encode({"mechas": [{"blade": true, "shield": true}, {"overheated": true}]}))
 	var net_ok: bool = codec.mechas[0].blade and codec.mechas[0].shield and not codec.mechas[1].blade and codec.mechas[1].overheated \
 		and NetInput.BUTTONS.has(IN.SWAP_ARMS)
