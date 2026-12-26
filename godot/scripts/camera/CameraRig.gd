@@ -22,8 +22,8 @@ extends Node3D
 @export var shoulder_offset: float = 2.4
 
 @export_group("Velocidad")
-@export var base_spring_length: float = 16.0
-@export var speed_spring_bonus: float = 7.0
+@export var base_spring_length: float = 13.5
+@export var speed_spring_bonus: float = 5.5
 @export var base_fov: float = 70.0
 @export var speed_fov_bonus: float = 14.0
 @export var speed_for_max_effect: float = 60.0
@@ -33,7 +33,7 @@ extends Node3D
 
 @export_group("Vuelo")
 ## En vuelo/aire rápido la cámara se relaja (más retraso = sensación de velocidad)…
-@export var flight_follow_sharpness: float = 9.0
+@export var flight_follow_sharpness: float = 11.0
 ## …con un retraso máximo mayor, pero con tope SUAVE (sin tirón al llegar al límite).
 @export var flight_max_lag: float = 7.5
 ## Vibración fina por empuje real (grados): propulsores a plena potencia en vuelo.
@@ -110,6 +110,9 @@ var obstruction: float = 0.0
 ## Red (N1): cámara de un jugador remoto en el anfitrión. yaw/pitch llegan por red
 ## (NetInput); no lee ratón ni mando de este equipo ni captura el puntero.
 var remote_control: bool = false
+## Vista de cabina (null en cámaras de jugadores remotos y aliados).
+var cockpit: CockpitView
+var _fp: float = 0.0
 
 func _ready() -> void:
 	_body = get_parent() as CharacterBody3D
@@ -152,6 +155,19 @@ func _ready() -> void:
 	Settings.changed.connect(_apply_settings)
 	_apply_settings()
 	_capture_mouse(true)
+	if _mecha != null:
+		_mecha.ready.connect(_make_cockpit, CONNECT_ONE_SHOT)
+
+func _make_cockpit() -> void:
+	if remote_control or _mecha.is_ai:
+		return
+	cockpit = CockpitView.new()
+	camera.add_child(cockpit)
+	cockpit.setup(self, _mecha)
+
+## 0 = tercera persona … 1 = dentro de la cabina.
+func fp_blend() -> float:
+	return _fp
 
 ## Sensibilidad e inversión desde el menú de pausa (multiplicadores sobre la base).
 func _apply_settings() -> void:
@@ -218,6 +234,10 @@ func _process(delta: float) -> void:
 		max_lag_step = maxf(max_lag_step, absf(lag_len - _prev_lag_len))
 	_prev_lag_len = lag_len
 	max_lag_seen = maxf(max_lag_seen, lag_len)
+	_fp = move_toward(_fp, 1.0 if cockpit != null and cockpit.active() else 0.0, real_dt * 3.2)
+	var fps: float = smoothstep(0.0, 1.0, _fp)
+	if _fp > 0.0:
+		new_pos = new_pos.lerp(cockpit.eye_position(_body.get_global_transform_interpolated().origin), fps)
 	global_position = new_pos
 	rotation = Vector3(0.0, yaw, 0.0)
 	pitch_node.rotation = Vector3(pitch, 0.0, 0.0)
@@ -238,8 +258,11 @@ func _process(delta: float) -> void:
 	var speed: float = _body.velocity.length()
 	var s: float = clampf(speed / speed_for_max_effect, 0.0, 1.0)
 	var dyn_k: float = 1.0 - exp(-dynamic_sharpness * real_dt)
-	_desired_len = lerpf(_desired_len, base_spring_length + speed_spring_bonus * s, dyn_k)
+	_desired_len = lerpf(_desired_len, (base_spring_length + speed_spring_bonus * s) * distance_factor(), dyn_k)
 	_resolve_collision(real_dt)
+	if _fp > 0.0:   # el ojo va en la cabeza: ni brazo ni hombro
+		spring.spring_length = lerpf(spring.spring_length, 0.0, fps)
+		spring.position.x = lerpf(spring.position.x, 0.0, fps)
 	_fov_kick = lerpf(_fov_kick, 0.0, 1.0 - exp(-7.0 * real_dt))
 	var skate: float = skate_fov_bonus if _mecha != null and _mecha.is_skating() and _mecha.sprint_factor() > 1.0 else 0.0
 	_dynamic_fov = lerpf(_dynamic_fov, base_fov + speed_fov_bonus * s + skate, dyn_k)
@@ -269,6 +292,11 @@ func _process(delta: float) -> void:
 			var ra: float = deg_to_rad(thrust_rumble_deg) * rumble
 			camera.rotation.x += ra * _noise.get_noise_2d(_rumble_t, 500.0)
 			camera.rotation.y += ra * 0.6 * _noise.get_noise_2d(_rumble_t, 600.0)
+
+## Distancia elegida en Ajustes y corregida por la estatura del robot (los colosos piden más sitio).
+func distance_factor() -> float:
+	var h: float = _mecha.chassis.height if _mecha != null and _mecha.chassis != null else 8.0
+	return Settings.camera_distance * clampf(h / 8.0, 0.92, 1.35)
 
 ## Reinicia las métricas de seguimiento (pruebas de suavidad).
 func reset_flight_metrics() -> void:

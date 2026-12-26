@@ -3,7 +3,8 @@ extends Resource
 ## Tipo de zombi mutado. Escala de mechas: los zombis son bio-masas mutadas de
 ## 3 a 9 m para que se lean bien frente a un robot de 8 m.
 
-enum Role { RUNNER, BRUTE, SPITTER }
+## DRONE: vuela alrededor y dispara ráfagas. GUARD: muro andante, hay que flanquearlo.
+enum Role { RUNNER, BRUTE, SPITTER, DRONE, GUARD }
 
 @export var id: StringName = &"runner"
 @export var display_name: String = "Enjambre"

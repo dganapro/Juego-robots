@@ -39,6 +39,9 @@ const PICK_4: StringName = &"pick_4"
 const PICK_5: StringName = &"pick_5"
 const SALVO: StringName = &"salvo"                  # salva aérea · con Temperatura ≥ 75 % = purga térmica
 
+const SWAP_ARMS: StringName = &"swap_arms"          # dos armas ↔ espada y escudo
+const VIEW: StringName = &"view"                    # tercera persona ↔ cabina
+
 ## Mapa de joystick por acción para los jugadores con mando propio (cooperativo).
 ## MechaInput lo usa para leer SOLO el mando de cada jugador (Input.* mezcla todos).
 ## Botón: ["b", JoyButton] · Eje: ["a", JoyAxis, dirección]
@@ -57,6 +60,7 @@ const JOY_MAP: Dictionary = {
 	&"pick_3": ["b", JOY_BUTTON_DPAD_RIGHT], &"pick_4": ["b", JOY_BUTTON_DPAD_DOWN],
 	# Cruceta ↑ = salva en combate (entre oleadas, con el hangar abierto, elige carta 2).
 	&"salvo": ["b", JOY_BUTTON_DPAD_UP],
+	&"swap_arms": ["b", JOY_BUTTON_DPAD_DOWN], &"view": ["b", JOY_BUTTON_DPAD_RIGHT],
 }
 
 const STICK_DEADZONE: float = 0.2
@@ -117,6 +121,8 @@ func _enter_tree() -> void:
 	_define(PICK_4, 0.5, [_key(KEY_4), _button(JOY_BUTTON_DPAD_DOWN)])
 	_define(PICK_5, 0.5, [_key(KEY_5)])
 	_define(SALVO, 0.5, [_key(KEY_X), _button(JOY_BUTTON_DPAD_UP)])
+	_define(SWAP_ARMS, 0.5, [_key(KEY_G), _button(JOY_BUTTON_DPAD_DOWN)])
+	_define(VIEW, 0.5, [_key(KEY_B), _button(JOY_BUTTON_DPAD_RIGHT)])
 	_bind_menu_pad()
 
 ## Godot no asigna A ni B a los menús: sin esto, con mando no se podía elegir

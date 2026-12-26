@@ -12,7 +12,7 @@ extends MechaInput
 ## Botones que viajan por red (orden fijo: índice de bit y de contador).
 const BUTTONS: Array[StringName] = [&"fire_primary", &"fire_secondary", &"jump_ascend", &"descend",
 	&"quick_boost", &"sprint", &"transform", &"lock_on", &"melee", &"special", &"heavy",
-	&"burst", &"guardian", &"salvo"]
+	&"burst", &"guardian", &"salvo", &"swap_arms"]
 const FLAG_TOUCH_SPRINT: int = 1
 
 var move: Vector2 = Vector2.ZERO

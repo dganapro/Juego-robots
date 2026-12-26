@@ -29,6 +29,11 @@ func thrust(level: float) -> void:
 	mecha.request_thrust(StringName(name), level)
 
 func pressed(action: StringName) -> bool:
+	# Espada y escudo: el clic mantenido vale como golpe pesado y no dispara.
+	if action == InputSetup.HEAVY and mecha.virtual_heavy:
+		return true
+	if (action == InputSetup.FIRE_PRIMARY or action == InputSetup.FIRE_SECONDARY) and mecha.loadout.blade_active():
+		return false
 	return mecha.input.pressed(action)
 
 ## Acciones disponibles en los estados de robot (tierra y aire).

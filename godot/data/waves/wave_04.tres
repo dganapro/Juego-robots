@@ -6,9 +6,10 @@
 script = ExtResource("1_bni2j")
 budget = 26
 mix = {
-&"brute": 0.15,
-&"runner": 0.7,
-&"spitter": 0.15
+&"brute": 0.12,
+&"drone": 0.16,
+&"runner": 0.6,
+&"spitter": 0.12
 }
 spawn_interval = 0.45
 max_alive = 22

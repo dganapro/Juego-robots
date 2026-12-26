@@ -265,10 +265,15 @@ func _spawn_one() -> void:
 		id = &"runner"
 		data = _types.get(id, data)
 	var z: Zombie = _take_from_pool(id)
+	z.skill = skill_for(wave)
 	z.activate(_pick_spawn_point() + Vector3(randf_range(-4.0, 4.0), 0.0, randf_range(-4.0, 4.0)))
 	_alive.append(z)
 	_budget -= data.threat_cost
 	alive_changed.emit(_alive.size(), _budget)
+
+## Dificultad de los enemigos (0..1): plana en las dos primeras oleadas, al máximo en la 14.
+static func skill_for(n: int) -> float:
+	return clampf((n - 2) / 12.0, 0.0, 1.0)
 
 func is_boss_wave(n: int) -> bool:
 	return n > 0 and n % BOSS_EVERY == 0 and _types.has(BOSS_ID) and not NetSession.is_online()

@@ -6,9 +6,11 @@
 script = ExtResource("1_u1lev")
 budget = 46
 mix = {
-&"brute": 0.25,
-&"runner": 0.5,
-&"spitter": 0.25
+&"brute": 0.15,
+&"drone": 0.17,
+&"guard": 0.13,
+&"runner": 0.4,
+&"spitter": 0.15
 }
 spawn_interval = 0.35
 max_alive = 32

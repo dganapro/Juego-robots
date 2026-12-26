@@ -119,6 +119,10 @@ var _picker_cards: HBoxContainer
 var _picker_mode: String = ""      # "", "hangar", "upgrade"
 var _picker_items: Array = []
 var _zone_hud: ZoneHUD
+## Visor: formas, oleada y puntaje, radar y mira.
+var visor: VisorHUD
+var _visor_filter: ColorRect
+var _boss_bar: BossBar
 var _chassis_list: Array[ChassisData] = []
 var _first_hangar_done: bool = false
 ## Etapa 4.6: hangar estilo GB4 (modelo 3D, ficha y carga).
@@ -140,9 +144,9 @@ func _ready() -> void:
 				_chassis_list.append(c)
 	_chassis_list.sort_custom(func(a: ChassisData, b: ChassisData) -> bool: return int(a.style) < int(b.style))
 	_build()
-	var boss_bar := BossBar.new()
-	boss_bar.name = "BossBar"
-	_root.add_child(boss_bar)
+	_boss_bar = BossBar.new()
+	_boss_bar.name = "BossBar"
+	_root.add_child(_boss_bar)
 	hangar_screen = HangarScreen.new()
 	hangar_screen.name = "HangarScreen"
 	hangar_screen.hud = self
@@ -170,25 +174,43 @@ func _build() -> void:
 	_damage_flash.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_root.add_child(_damage_flash)
 
+	_visor_filter = ColorRect.new()
+	_visor_filter.name = "VisorFilter"
+	_visor_filter.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_visor_filter.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var fm := ShaderMaterial.new()
+	fm.shader = load("res://art/ui/visor_filter.gdshader")
+	_visor_filter.material = fm
+	_root.add_child(_visor_filter)
+	_sync_visor_filter()
+	Settings.changed.connect(_sync_visor_filter)
+
 	_overlay = HudOverlay.new()
 	_overlay.hud = self
 	_overlay.set_anchors_preset(Control.PRESET_FULL_RECT)
 	_overlay.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_root.add_child(_overlay)
 
+	visor = VisorHUD.new()
+	visor.hud = self
+	_root.add_child(visor)
+
+	# Estos dos paneles los dibuja el visor; sus textos siguen aquí como fuente única.
 	var top := _panel(_root, Vector2(24, 24), Vector2(330, 92))
 	_mode_label = _label(top, "GV-3 · ROBOT", 24, C_HUD, Vector2(14, 6))
 	_state_label = _label(top, "EN ESPERA", 15, C_SOFT, Vector2(16, 40))
 	_speed_label = _label(top, "0 km/h", 15, C_HUD, Vector2(16, 62))
+	top.visible = false
 
 	_zone_hud = ZoneHUD.new()
-	_zone_hud.position = Vector2(24, 126)
+	_zone_hud.position = Vector2(24, 164)
 	_root.add_child(_zone_hud)
 
 	var horde := _panel(_root, Vector2(-304, 24), Vector2(280, 92), false, true)
 	_wave_label = _label(horde, "HANGAR", 24, C_HUD, Vector2(14, 6))
 	_horde_label = _label(horde, "", 15, C_HUD, Vector2(16, 40))
 	_score_label = _label(horde, "", 14, C_SOFT, Vector2(16, 62))
+	horde.visible = false
 
 	var vitals := _panel(_root, Vector2(24, -186), Vector2(420, VITALS_H), true)
 	_label(vitals, "AP", 16, C_HUD, Vector2(14, 12))
@@ -325,7 +347,7 @@ func _build() -> void:
 	command_panel.visible = false
 	_root.add_child(command_panel)
 
-	_debug = _label(_root, "", 13, C_HUD_DIM, Vector2(24, 124))
+	_debug = _label(_root, "", 13, C_HUD_DIM, Vector2(24, 304))
 	_debug.visible = false
 	_build_picker()
 
@@ -482,6 +504,7 @@ func _bind() -> void:
 	director = scene_root.find_child("WaveDirector", true, false) as WaveDirector
 	if director == null and get_parent() != null:
 		director = get_parent().find_child("WaveDirector", true, false) as WaveDirector
+	mecha.loadout.input_blocked = is_picker_open
 	mecha.health_changed.connect(_on_health_changed)
 	if mecha.zones != null:
 		_zone_hud.bind(mecha.zones)
@@ -566,11 +589,8 @@ func _on_health_changed(current: float, maximum: float) -> void:
 	_hp_label.add_theme_color_override(&"font_color", col)
 	_hp_bar.fill_color = col
 
-## Fila R del arsenal: habilidad de la forma ACTUAL (robot/guardián → espada;
-## vehículo → habilidad del vehículo). Solo toca los nodos si el texto cambió.
-func _refresh_special() -> void:
-	if mecha == null:
-		return
+## Habilidad de la forma actual: {name, ratio 0..1, enough = hay energía}.
+func ability_state() -> Dictionary:
 	var sname: String = ""
 	var ratio: float = 1.0
 	var cost: float = 0.0
@@ -584,7 +604,17 @@ func _refresh_special() -> void:
 		sname = melee.data.special_name
 		ratio = 1.0 - clampf(melee.special_cooldown / maxf(melee.data.special_cooldown * melee.special_cooldown_mult, 0.01), 0.0, 1.0)
 		cost = melee.data.special_energy
-	var enough: bool = mecha.energy >= cost
+	return {"name": sname, "ratio": ratio, "enough": mecha.energy >= cost}
+
+## Fila R del arsenal: habilidad de la forma ACTUAL (robot/guardián → espada;
+## vehículo → habilidad del vehículo). Solo toca los nodos si el texto cambió.
+func _refresh_special() -> void:
+	if mecha == null:
+		return
+	var a: Dictionary = ability_state()
+	var sname: String = a.name
+	var ratio: float = a.ratio
+	var enough: bool = a.enough
 	var txt: String
 	var col: Color
 	if melee != null and mecha.mode != MechaController.Mode.JET and melee.is_berserk():
@@ -643,6 +673,25 @@ func _refresh_salvo() -> void:
 		_salvo_label.add_theme_color_override(&"font_color", C_HUD if r >= 1.0 and not weapons.overheated else C_HUD_DIM)
 		_salvo_bar.value = r
 		_salvo_bar.fill_color = Color(1.0, 0.62, 0.25)
+
+var _blade_shown: bool = false
+
+## Con espada y escudo, las filas de los clics dicen lo que hacen ahora.
+func _refresh_loadout() -> void:
+	var l: Loadout = mecha.loadout
+	var on: bool = l.blade_active()
+	if not on:
+		if _blade_shown:
+			_blade_shown = false
+			_on_heat_changed(weapons.heat, weapons.overheated)
+			_on_secondary_changed(weapons.secondary_ready_ratio())
+		return
+	_blade_shown = true
+	if not _touch_layout_on:
+		_heat_label.text = "ESPADA · TEMP %d%%" % int(weapons.heat)
+	_cannon_label.text = "ESCUDO ROTO · %d s" % ceili(l.broken_t) if l.is_broken() else "ESCUDO · %d%%" % int(l.shield * 100.0)
+	_cannon_label.add_theme_color_override(&"font_color", C_DANGER if l.is_broken() else (C_WARN if l.shield < 0.35 else C_HUD))
+	_cannon_bar.value = l.shield
 
 func _on_secondary_changed(ratio: float) -> void:
 	_cannon_label.text = "CAÑÓN · LISTO" if ratio >= 1.0 else "CAÑÓN · %d%%" % int(ratio * 100.0)
@@ -928,6 +977,29 @@ func save_run(starting: bool = false) -> void:
 func is_hangar_screen_open() -> bool:
 	return hangar_screen != null and hangar_screen.is_open()
 
+func in_cockpit() -> bool:
+	return mecha != null and mecha.camera_rig.fp_blend() > 0.75
+
+func boss_bar_visible() -> bool:
+	return _boss_bar != null and _boss_bar.visible
+
+func state_text() -> String:
+	return _state_label.text
+
+func speed_text() -> String:
+	return _speed_label.text
+
+## Línea bajo el puntaje: cuenta atrás o enemigos vivos, y bajas.
+func horde_text() -> String:
+	return "%s · Bajas %d" % [_horde_label.text, director.kills] if director != null else ""
+
+## Tecla o botón de una acción según el dispositivo en uso.
+func action_key(action: StringName) -> String:
+	return MoveList.pad_key(action) if uses_pad() else MoveList.pc_key(action)
+
+func _sync_visor_filter() -> void:
+	_visor_filter.visible = Settings.visor_filter
+
 func touch_layout_active() -> bool:
 	return _touch_layout_on
 
@@ -1116,6 +1188,7 @@ func _process(delta: float) -> void:
 	_warning.visible = warn != "" and fmod(_time, 0.6) < 0.4
 	_refresh_special()
 	_refresh_salvo()
+	_refresh_loadout()
 	if _debug.visible:
 		_debug.text = "FPS %d · estado %s · vel %s · energía %.0f · time_scale %.2f\n%s" % [
 			Engine.get_frames_per_second(), mecha.state_machine.current_name(), mecha.velocity.snapped(Vector3.ONE * 0.1),
@@ -1203,6 +1276,19 @@ func input_device() -> MoveList.Device:
 		return MoveList.Device.TOUCH
 	return MoveList.Device.PAD if uses_pad() else MoveList.Device.PC
 
+## Combo y BREAK: con el panel de comandos a la vista bajan para no pisarlo.
+func _place_combo() -> void:
+	var a: float = 0.605 if command_panel.visible else 0.42
+	if is_equal_approx(_combo_label.anchor_top, a):
+		return
+	for l: Label in [_combo_label, _combo_sub, _break_label, _break_bonus]:
+		var top: float = l.offset_top
+		var bottom: float = l.offset_bottom
+		l.anchor_top = a
+		l.anchor_bottom = a
+		l.offset_top = top
+		l.offset_bottom = bottom
+
 func _update_command_panel() -> void:
 	var dev: MoveList.Device = input_device()
 	var room: Vector2 = _root.size
@@ -1210,10 +1296,11 @@ func _update_command_panel() -> void:
 	var on: bool = Settings.show_hints and dev != MoveList.Device.TOUCH and not is_picker_open() \
 		and room.x >= 1300.0 and room.y >= 900.0
 	command_panel.visible = on
+	_place_combo()
 	if not on:
 		return
 	command_panel.refresh(mecha, dev)
-	command_panel.position = Vector2(room.x - CommandPanel.W - 24.0, 126.0)
+	command_panel.position = Vector2(room.x - CommandPanel.W - 24.0, 232.0)
 	command_panel.modulate.a = combat_focus()
 
 ## Primera vez en celular: la guía dice qué hace cada botón antes de la primera oleada.
@@ -1353,12 +1440,6 @@ class HudOverlay extends Control:
 			draw_arc(center, 46.0, deg_to_rad(140.0), deg_to_rad(220.0), 24, HUD.C_HUD_DIM, 2.0, true)
 			draw_arc(center, 46.0, deg_to_rad(220.0 - 80.0 * cd), deg_to_rad(220.0), 24, HUD.C_HUD if cd >= 1.0 else HUD.C_HUD_DIM, 4.0, true)
 			_draw_target(w)
-		var m: MeleeSystem = hud.melee
-		if m != null and m.data != null:
-			var full: float = maxf(m.data.special_cooldown * m.special_cooldown_mult, 0.01)
-			var sp: float = 1.0 - clampf(m.special_cooldown / full, 0.0, 1.0)
-			draw_arc(center, 56.0, deg_to_rad(60.0), deg_to_rad(120.0), 16, HUD.C_HUD_DIM, 2.0, true)
-			draw_arc(center, 56.0, deg_to_rad(120.0 - 60.0 * sp), deg_to_rad(120.0), 16, HUD.C_OK if sp >= 1.0 else HUD.C_HUD_DIM, 4.0, true)
 		if hud._charge_ratio >= 0.0:
 			var cc: Color = [HUD.C_HUD, Color(1.0, 0.8, 0.3), Color(1.0, 0.45, 0.2)][clampi(hud._charge_level, 0, 2)]
 			draw_arc(center, 70.0, 0.0, TAU, 48, Color(cc, 0.25), 3.0, true)
@@ -1385,7 +1466,7 @@ class HudOverlay extends Control:
 		var fs: int = 20
 		var tw: float = font.get_string_size(txt, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x
 		# Sobre la mira (debajo suele estar el propio mecha/caza).
-		var pos: Vector2 = center + Vector2(-tw * 0.5, -78.0)
+		var pos: Vector2 = center + Vector2(-tw * 0.5, -62.0)
 		draw_string_outline(font, pos, txt, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, 5, Color(0, 0, 0, 0.75))
 		draw_string(font, pos, txt, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, Color(col, 0.6 + 0.4 * pulse))
 

@@ -31,6 +31,14 @@ signal ability_event(kind: StringName, value: float)
 @export var break_mult: float = 1.0
 @export var overheat_time: float = 3.0
 @export var sheathe_delay: float = 0.8
+## Espada y escudo en las manos (Loadout): la hoja queda siempre a la vista.
+var keep_drawn: bool = false:
+	set(v):
+		keep_drawn = v
+		if v:
+			_draw_blades()
+		elif _sheathe_t <= 0.0:
+			_sheathe_t = 0.05
 
 var data: MeleeData
 ## Último tipo de golpe resuelto ("combo", "launcher", "finisher", "aerial", "plunge", "charged"…).
@@ -189,7 +197,7 @@ func _physics_process(delta: float) -> void:
 			_mecha.move_speed_multiplier = 1.0
 	if _sheathe_t > 0.0:
 		_sheathe_t -= delta
-		if _sheathe_t <= 0.0 and _blade_root != null and not fusion_active and not _held:
+		if _sheathe_t <= 0.0 and _blade_root != null and not fusion_active and not _held and not keep_drawn:
 			_blade_root.visible = false
 			if _blade_root_r != null:
 				_blade_root_r.visible = false
@@ -219,6 +227,11 @@ func reach(step: MeleeStep) -> float:
 # =====================================================================
 # Kage-Pyro · Fusión ígnea
 # =====================================================================
+func _draw_blades() -> void:
+	for b: Node3D in [_blade_root, _blade_root_r]:
+		if b != null and is_instance_valid(b):
+			b.visible = true
+
 func has_fusion() -> bool:
 	return _mecha.chassis != null and _mecha.chassis.fusion_blade
 
@@ -692,6 +705,8 @@ func _build_blade() -> void:
 			_blade_root_r = _make_blade(elbow_r, false)
 	_trail_color = data.blade_color
 	_apply_blade_look()
+	if keep_drawn:
+		_draw_blades()
 
 func _make_blade(elbow: Node3D, main: bool) -> Node3D:
 	var k: float = _mecha.chassis.height / 8.0 if _mecha.chassis else 1.0

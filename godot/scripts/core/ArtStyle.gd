@@ -37,6 +37,47 @@ const CEL_TARGETS: Dictionary = {
 	ROUGHNESS = 1.0; SPECULAR = 0.0;"""],
 }
 
+## Añadido por shader en la noche de neón. Solo emisión y tono: ninguna luz nueva.
+const NEON_COMMON: String = """
+	vec3 nz_c = vec3(0.05, 0.75, 1.0); vec3 nz_m = vec3(1.0, 0.10, 0.62); vec3 nz_a = vec3(1.0, 0.55, 0.10);"""
+const NEON_EXTRA: Dictionary = {
+	"res://art/env/concrete.gdshader": """
+	ALBEDO = mix(vec3(dot(ALBEDO, vec3(0.33))), ALBEDO, 0.35) * vec3(0.34, 0.42, 0.72);
+	float nz_h = hash13(vec3(floor(wpos.xz / 26.0), 5.0));
+	vec3 nz_t = nz_h < 0.45 ? nz_c : (nz_h < 0.85 ? nz_m : nz_a);
+	float nz_up = smoothstep(2.4, 3.2, wpos.y);
+	EMISSION += nz_t * edge * nz_up * 1.5;
+	if (windows > 0.0 && abs(wnorm.y) < 0.5) {
+		vec2 nw = (abs(wnorm.x) > abs(wnorm.z) ? wpos.zy : wpos.xy) / vec2(3.2, 3.6);
+		vec2 nf = fract(nw); vec2 ni = floor(nw);
+		float nl = step(0.18, nf.x) * step(nf.x, 0.82) * step(0.22, nf.y) * step(nf.y, 0.78);
+		float nr = hash13(vec3(ni, 3.0));
+		vec3 nc = nr > 0.93 ? nz_m : (nr > 0.80 ? nz_c : vec3(1.0, 0.70, 0.36));
+		EMISSION = mix(EMISSION, nc * (0.75 + 0.5 * nr), nl * step(0.52, nr));
+	}""",
+	"res://art/env/steel.gdshader": """
+	ALBEDO *= vec3(0.55, 0.62, 0.95);
+	EMISSION += mix(nz_c, nz_a, step(0.01, hazard)) * edge * smoothstep(0.6, 1.2, wpos.y) * 0.9;""",
+	"res://art/env/asphalt.gdshader": """
+	ALBEDO = mix(vec3(dot(ALBEDO, vec3(0.33))), ALBEDO, 0.4) * vec3(0.32, 0.38, 0.66);
+	float nz_v = -(VIEW_MATRIX * vec4(wpos, 1.0)).z;
+	vec2 nz_g = abs(fract(wpos.xz / 12.0 + 0.5) - 0.5) * 12.0;
+	float nz_w = 0.055 + nz_v * 0.0016;
+	float nz_l = 1.0 - smoothstep(nz_w * 0.5, nz_w * 1.5, min(nz_g.x, nz_g.y));
+	float nz_b = 1.0 - smoothstep(0.16, 0.30 + nz_v * 0.002, abs(abs(wpos.x) - road_half_width));
+	float nz_p = 0.72 + 0.28 * sin(wpos.z * 0.10 - TIME * 2.2);
+	float nz_f = exp(-nz_v * 0.011);
+	EMISSION += (nz_c * nz_l * 0.42 * nz_f + nz_m * nz_b * 1.25 * nz_p) * step(0.6, wnorm.y);""",
+	"res://art/mecha/mecha_hull.gdshader": "\n\tEMISSION += ALBEDO * vec3(0.24, 0.25, 0.30);",
+	"res://art/zombie/zombie_skin.gdshader": "\n\tEMISSION += ALBEDO * vec3(0.16, 0.22, 0.20);",
+}
+
+## Noche de neón (solo CEL). La fija Ajustes antes de set_style.
+static var neon: bool = false
+
+static func is_neon() -> bool:
+	return neon and current == Style.CEL
+
 static var current: int = Style.CLASSIC
 static var _orig: Dictionary = {}
 static var _keep: Array = []
@@ -57,7 +98,14 @@ static func set_style(s: int, tool: bool = true) -> void:
 		if not _orig.has(path):
 			_orig[path] = sh.code
 			_keep.append(sh)
-		sh.code = _painted_code(_orig[path], (CEL_TARGETS if current == Style.CEL else TARGETS)[path]) if is_painted() else String(_orig[path])
+		var recipe: Array = (CEL_TARGETS if current == Style.CEL else TARGETS)[path]
+		if is_neon():
+			recipe = recipe.duplicate()
+			# La arena ocre del atardecer no aplica de noche: el tono base queda neutro.
+			if path.contains("/env/"):
+				recipe[3] = "ROUGHNESS = 0.9; SPECULAR = 0.0;" + ("METALLIC = 0.0;" if path.contains("steel") else "")
+			recipe[3] = String(recipe[3]) + NEON_COMMON + String(NEON_EXTRA[path])
+		sh.code = _painted_code(_orig[path], recipe) if is_painted() else String(_orig[path])
 
 static func _painted_code(src: String, p: Array) -> String:
 	var end: int = src.rfind("}")
@@ -74,11 +122,12 @@ static func apply_scene(scene: Node, ink: bool) -> void:
 	if not we.has_meta(&"gav_orig"):
 		we.set_meta(&"gav_orig", {"env": we.environment, "color": sun.light_color, "energy": sun.light_energy, "style": Style.CLASSIC})
 	var orig: Dictionary = we.get_meta(&"gav_orig")
-	if int(orig.style) != current:
+	var key: int = current + (100 if is_neon() else 0)
+	if int(orig.style) != key:
 		we.environment = orig.env
 		sun.light_color = orig.color
 		sun.light_energy = orig.energy
-		orig.style = current
+		orig.style = key
 		if is_painted():
 			apply_environment(we.get_parent())
 			# El perfil de calidad multiplica estas bases (ver Settings.apply_to_scene).
@@ -100,7 +149,7 @@ static func apply_environment(arena: Node) -> void:
 	var to_sun: Vector3 = sun.global_basis.z
 	var flat := Vector3(to_sun.x, 0.0, to_sun.z).normalized()
 	var m := ShaderMaterial.new()
-	m.shader = load("res://art/style/sky_cel.gdshader" if current == Style.CEL else "res://art/style/sky_painted.gdshader")
+	m.shader = load("res://art/style/sky_neon.gdshader" if is_neon() else "res://art/style/sky_cel.gdshader" if current == Style.CEL else "res://art/style/sky_painted.gdshader")
 	m.set_shader_parameter(&"sun_dir", (flat + Vector3.UP * 0.27).normalized())
 	var env := we.environment.duplicate() as Environment  # el de la escena queda intacto para CLASSIC
 	we.environment = env
@@ -132,6 +181,14 @@ static func apply_environment(arena: Node) -> void:
 		sun.light_color = Color(1.0, 0.90, 0.72)
 		sun.light_energy = 2.0
 		sun.shadow_blur = 0.25
+	if is_neon():
+		env.ambient_light_color = Color(0.40, 0.44, 0.86)
+		env.ambient_light_energy = 0.62
+		env.fog_light_color = Color(0.17, 0.12, 0.42)
+		env.fog_density = 0.0030
+		env.fog_sun_scatter = 0.0
+		sun.light_color = Color(0.72, 0.84, 1.0)
+		sun.light_energy = 1.35
 
 ## Contorno de tinta: un paso extra en los materiales de casco y piel bajo `root`.
 static func outline(root: Node) -> void:

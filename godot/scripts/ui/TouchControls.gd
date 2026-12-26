@@ -247,9 +247,15 @@ func layout_for(s: Vector2) -> void:
 				or (_has_fusion() and mecha.mode == MechaController.Mode.ROBOT))},
 		# Etapa 3: salva aérea (con Temperatura ≥ 75 % el mismo botón purga).
 		{"id": &"salvo", "action": &"salvo", "label": "SALVA"},
+		{"id": &"swap", "action": &"swap_arms", "label": _swap_label(), "when": _can_swap},
+		{"id": &"view", "action": &"view", "label": "CABINA"},
 		{"id": &"hangar", "action": &"hangar", "label": "HANGAR",
 			"when": func() -> bool: return _hangar_available()},
 	]
+	if _blade_mode():
+		for d: Dictionary in defs:
+			if d.id == &"cannon":
+				d.label = "ESCUDO"
 	if _layout_cfg().is_moba():
 		defs = _moba_defs()
 		defs.append({"id": &"pause", "action": &"pause", "label": "II"})
@@ -261,6 +267,16 @@ func layout_for(s: Vector2) -> void:
 		d["pos"] = p.pos
 		d["r"] = p.r
 		_buttons.append(d)
+
+func _blade_mode() -> bool:
+	return mecha != null and mecha.loadout != null and mecha.loadout.blade_active() and not edit_mode
+
+## El botón dice a qué equipo pasa.
+func _swap_label() -> String:
+	return "ARMAS" if _blade_mode() else "ESCUDO"
+
+func _can_swap() -> bool:
+	return mecha != null and mecha.loadout != null and mecha.loadout.form_ok()
 
 ## Etiqueta corta de la habilidad de la forma actual (el botón dice QUÉ hace).
 func _special_short() -> String:
@@ -291,7 +307,7 @@ func _hangar_available() -> bool:
 	return hud.director.phase == WaveDirector.Phase.INTERMISSION and not hud.is_picker_open()
 
 ## Opacidad base por prioridad (1 = acción de combate, 0.6 = secundaria).
-const SECONDARY_BUTTONS: Array[StringName] = [&"lock", &"pause", &"hangar", &"transform"]
+const SECONDARY_BUTTONS: Array[StringName] = [&"lock", &"pause", &"hangar", &"transform", &"view"]
 static func button_emphasis(id: StringName) -> float:
 	return 0.6 if SECONDARY_BUTTONS.has(id) else 1.0
 
@@ -624,6 +640,7 @@ func _set_sprint(on: bool) -> void:
 	_sprinting = on
 	if mecha != null:
 		mecha.touch_sprint = on or _boost_sprint_index >= 0
+		mecha.touch_turbo = _boost_sprint_index >= 0
 
 func _set_axis(neg: StringName, pos: StringName, value: float) -> void:
 	if value > 0.0:
@@ -1203,7 +1220,10 @@ func _moba_defs() -> Array[Dictionary]:
 		{"id": &"fire", "action": &"fire_primary", "label": "ATAQUE", "hold": true, "look": true},
 		{"id": &"melee", "slot": melee_slot, "action": &"melee", "label": "ESPADA",
 			"when": func() -> bool: return not no_blade.call()},
-		{"id": &"cannon", "action": &"fire_secondary", "label": ctx.cannon, "wheel": true},
+		{"id": &"shield", "slot": &"cannon", "action": &"fire_secondary", "label": "ESCUDO", "hold": true, "look": true} if _blade_mode()
+			else {"id": &"cannon", "action": &"fire_secondary", "label": ctx.cannon, "wheel": true},
+		{"id": &"swap", "action": &"swap_arms", "label": _swap_label(), "when": _can_swap},
+		{"id": &"view", "action": &"view", "label": "CABINA"},
 		{"id": &"salvo", "action": &"salvo", "label": ctx.salvo, "wheel": true},
 		{"id": &"boost", "action": &"quick_boost", "label": ctx.boost, "wheel": true},
 		{"id": &"special", "action": ctx.ult_action, "label": ctx.ult, "wheel": true},
@@ -1342,7 +1362,11 @@ func _moba_process() -> void:
 		if now - int(_fire_pending[idx]) >= int(FIRE_HOLD_S * 1000.0):
 			_commit_fire(idx)
 	var bw: SkillWheelButton = _wheels.get(&"boost")
-	if bw != null and bw.is_held_long(now) and _boost_sprint_index < 0 and not _flying():
+	if bw != null and bw.is_held_long(now) and _boost_sprint_index < 0 and mecha != null and mecha.mode == MechaController.Mode.JET and _flying():
+		_boost_sprint_index = bw.touch_index   # caza: IMPULSO mantenido = turbo
+		mecha.touch_turbo = true
+		_count(&"hold_turbo")
+	elif bw != null and bw.is_held_long(now) and _boost_sprint_index < 0 and not _flying():
 		# Robot o vehículo: mantener BOOST = correr rápido (en un salto, al caer sigue corriendo).
 		# En vuelo BOOST solo hace dash: la altura va en SUBIR y BAJAR.
 		_boost_sprint_index = bw.touch_index
@@ -1358,6 +1382,7 @@ func _stop_boost_sprint() -> void:
 	_boost_sprint_index = -1
 	if mecha != null:
 		mecha.touch_sprint = _sprinting
+		mecha.touch_turbo = false
 
 func _flying() -> bool:
 	return mecha != null and mecha.is_flying_form()

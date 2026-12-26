@@ -6,9 +6,11 @@
 script = ExtResource("1_fd8hr")
 budget = 38
 mix = {
-&"brute": 0.2,
-&"runner": 0.55,
-&"spitter": 0.25
+&"brute": 0.12,
+&"drone": 0.16,
+&"guard": 0.12,
+&"runner": 0.46,
+&"spitter": 0.14
 }
 spawn_interval = 0.4
 max_alive = 28

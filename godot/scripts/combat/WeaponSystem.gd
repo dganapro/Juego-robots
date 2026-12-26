@@ -208,9 +208,11 @@ func _physics_process(delta: float) -> void:
 			_set_target(target, true)
 	if not _can_fire():
 		return
-	if _mecha.input.pressed(InputSetup.FIRE_PRIMARY) and _primary_cd <= 0.0 and not overheated:
+	# Con espada y escudo los clics son del Loadout; la salva y la purga siguen disponibles.
+	var armed: bool = not _mecha.loadout.blade_active()
+	if armed and _mecha.input.pressed(InputSetup.FIRE_PRIMARY) and _primary_cd <= 0.0 and not overheated:
 		_fire_primary()
-	if _mecha.input.pressed(InputSetup.FIRE_SECONDARY) and _secondary_cd <= 0.0 and not overheated:
+	if armed and _mecha.input.pressed(InputSetup.FIRE_SECONDARY) and _secondary_cd <= 0.0 and not overheated:
 		_fire_secondary()
 	if _mecha.input.just_pressed(InputSetup.SALVO) and not (salvo_blocked.is_valid() and salvo_blocked.call()):
 		use_salvo()

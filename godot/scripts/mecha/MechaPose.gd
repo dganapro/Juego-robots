@@ -186,6 +186,10 @@ func collapse(t: float, delta: float) -> void:
 		_sho[i].rotation = _sho[i].rotation.lerp(Vector3(-0.3, 0.0, side * 0.55), k)
 		_elb[i].rotation.x = lerpf(_elb[i].rotation.x, 0.25, k)
 
+## Brazo de la espada: 0 izquierdo, 1 derecho.
+func sword_arm() -> int:
+	return _sword_arm
+
 func leg_length() -> float:
 	return _l1 + _l2
 
@@ -443,6 +447,19 @@ func _update_arms(delta: float, sm: float, speed: float, ground: bool, melee: Di
 			ex = lerpf(ex, AIM_ELBOW + kick * 0.1, w)
 			sy = yaw * w
 			sz *= 1.0 - w
+		# Guardia de espada y escudo: el brazo del escudo va al frente; el de la espada, atrás y listo.
+		if m.loadout != null and m.loadout.blade_active():
+			var g: float = smoothstep(0.0, 1.0, m.loadout.guard_k)
+			if i == m.loadout.shield_arm():
+				sx = lerpf(sx, 1.05, g)
+				ex = lerpf(ex, 0.75, g)
+				sy = lerpf(sy, side * -0.45, g)
+				sz = lerpf(sz, 0.0, g)
+			else:
+				sx = lerpf(0.10, -0.35, g)
+				ex = lerpf(0.95, 1.15, g)
+				sy = 0.0
+				sz = side * lerpf(0.16, 0.34, g)
 		# Brazo roto: cuelga suelto y tiembla al apuntar.
 		var slack: float = m.zones.arm_slack(i) if m.zones != null else 0.0
 		if slack > 0.0:

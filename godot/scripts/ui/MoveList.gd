@@ -171,6 +171,10 @@ static func _touch(action: StringName, mode: StringName, c: ChassisData, form: i
 			return [_token("FUSIÓN" if c != null and c.fusion_blade else third_short(c), TAP)]
 		InputSetup.HANGAR:
 			return [_token("HANGAR", mode)]
+		InputSetup.VIEW:
+			return [_token("CABINA", mode)]
+		InputSetup.SWAP_ARMS:
+			return [_token("EQUIPO", mode)]
 		InputSetup.PAUSE:
 			return [_token("II", mode)]
 	return [_token(String(action).to_upper(), mode)]
@@ -219,6 +223,8 @@ static func live_rows(c: ChassisData, form: int) -> Array:
 	var fly: bool = flies(c, form)
 	var heli: bool = is_heli(c, form)
 	var out: Array = [[[[&"move", TAP]], "Volar" if fly else ("Conducir" if form == VEHICLE else "Moverse"), &"move"]]
+	if fly and form == VEHICLE:
+		out.append([[[InputSetup.SPRINT, HOLD]], "Turbo", &"turbo"])
 	if fly:
 		out.append([[[InputSetup.JUMP_ASCEND, HOLD]], "Subir", &"up"])
 		out.append([[[InputSetup.DESCEND, HOLD]], "Bajar", &"down"])
@@ -233,6 +239,8 @@ static func live_rows(c: ChassisData, form: int) -> Array:
 		out.append([[[InputSetup.HEAVY, TAP]], "Picado" if fly else "Golpe pesado", &"heavy"])
 	if not heli:
 		out.append([[[InputSetup.SPECIAL, TAP]], special_name(c, form), &"special"])
+	if form != VEHICLE and not heli:
+		out.append([[[InputSetup.SWAP_ARMS, TAP]], "Armas / espada y escudo", &"swap"])
 	if c != null and c.can_transform:
 		out.append([[[InputSetup.TRANSFORM, TAP]], "Pasar a " + _lower(form_name(c, VEHICLE if form == ROBOT else ROBOT)), &"transform"])
 	if c != null and c.guardian_mode and form != THIRD:
@@ -241,6 +249,7 @@ static func live_rows(c: ChassisData, form: int) -> Array:
 		out.append([[[InputSetup.GUARDIAN, TAP]], "Fusión ígnea", &"guardian"])
 	out.append([[[InputSetup.BURST, TAP]], "Full Burst (barra llena)", &"burst"])
 	out.append([[[InputSetup.LOCK_ON, TAP]], "Fijar enemigo", &"lock"])
+	out.append([[[InputSetup.VIEW, TAP]], "Vista de cabina", &"view"])
 	out.append([[[InputSetup.PAUSE, TAP]], "Pausa y combos", &"pause"])
 	return out
 
@@ -277,6 +286,11 @@ static func _basics(out: Array[Dictionary], c: ChassisData) -> void:
 	else:
 		_add(out, b, "Salva de misiles", "", [[InputSetup.SALVO, TAP]],
 			"%d misiles que caen sobre el enemigo fijado o la zona que miras." % int(c.stats.get("salvo_count", 8)))
+	_add(out, b, "Cambiar de equipo", "", [[InputSetup.SWAP_ARMS, TAP]], "Alterna entre un arma en cada brazo y espada con escudo.")
+	_add(out, b, "Cortar", "ESPADA Y ESCUDO", [[InputSetup.FIRE_PRIMARY, TAP]], "Golpe ligero. Mantenido, golpe pesado que se carga.")
+	_add(out, b, "Cubrirse", "ESPADA Y ESCUDO", [[InputSetup.FIRE_SECONDARY, HOLD]],
+		"Para lo que viene de frente. Súbelo justo antes del impacto para devolver el disparo. Al bajarlo suelta lo absorbido.")
+	_add(out, b, "Vista de cabina", "", [[InputSetup.VIEW, TAP]], "Alterna entre la cámara exterior y la cabina del piloto.")
 	_add(out, b, "Purga térmica", "TEMPERATURA 75 %", [[InputSetup.SALVO, TAP]],
 		"Con el arma caliente, la salva suelta todo el calor en una onda que daña alrededor.")
 	_add(out, b, "Fijar enemigo", "", [[InputSetup.LOCK_ON, TAP]], "La cámara y los misiles lo siguen. Pulsa otra vez para soltarlo.")
@@ -384,6 +398,12 @@ static func touch_help(id: StringName, c: ChassisData, form: int) -> String:
 			return "Toque: combo. Mantener: golpe pesado"
 		&"heavy":
 			return "Golpe pesado. Mantener: lo carga"
+		&"view":
+			return "Entra y sale de la cabina"
+		&"swap":
+			return "Cambia entre armas y espada con escudo"
+		&"shield":
+			return "Mantén para cubrirte de frente"
 		&"cannon":
 			return "Disparo pesado. Arrastra para apuntar" if Settings.touch_layout.is_moba() else "Disparo pesado"
 		&"salvo":
@@ -391,7 +411,7 @@ static func touch_help(id: StringName, c: ChassisData, form: int) -> String:
 		&"boost":
 			if not Settings.touch_layout.is_moba():
 				return "Impulso para esquivar"
-			return "Dos toques: impulso" if fly else "Dos toques: esquivar. Mantener: correr"
+			return "Dos toques: impulso. Mantener en caza: turbo" if fly else "Dos toques: esquivar. Mantener: correr"
 		&"special":
 			return special_name(c, form) + (". Mantener con la barra llena: Full Burst" if Settings.touch_layout.is_moba() else "")
 		&"burst":

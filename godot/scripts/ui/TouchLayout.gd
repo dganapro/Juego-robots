@@ -22,7 +22,8 @@ const CLASSIC: Dictionary = {
 	&"burst": [240, 330, 60, "t"], &"boost": [395, 345, 74, "b"], &"jump": [175, 440, 70, "b"],
 	&"cannon": [590, 110, 64, "b"], &"special": [590, 285, 64, "b"], &"lock": [520, 470, 54, "b"],
 	&"transform": [360, 540, 54, "b"], &"descend": [700, 380, 54, "b"], &"guardian": [520, 620, 50, "b"],
-	&"salvo": [800, 300, 58, "b"], &"hangar": [100, 330, 48, "t"],
+	&"salvo": [800, 300, 58, "b"], &"hangar": [100, 330, 48, "t"], &"swap": [660, 500, 48, "b"],
+	&"view": [-226, 88, 42, "t", "c"],
 }
 ## Garra: el índice derecho cubre la fila de arriba (BOOST grande, SALTO, FIJAR…)
 ## y el pulgar solo dispara, golpea y usa habilidades abajo.
@@ -31,7 +32,8 @@ const PRO: Dictionary = {
 	&"special": [440, 330, 64, "b"], &"cannon": [640, 290, 60, "b"], &"salvo": [820, 200, 58, "b"],
 	&"boost": [150, 170, 80, "t"], &"jump": [330, 150, 70, "t"], &"lock": [500, 140, 56, "t"],
 	&"transform": [160, 330, 54, "t"], &"descend": [330, 320, 54, "t"], &"guardian": [650, 290, 50, "t"],
-	&"burst": [500, 300, 60, "t"], &"hangar": [500, 450, 48, "t"],
+	&"burst": [500, 300, 60, "t"], &"hangar": [500, 450, 48, "t"], &"swap": [820, 350, 48, "b"],
+	&"view": [-226, 88, 42, "t", "c"],
 }
 ## MOBA (estilo Wild Rift). Pulgar derecho: ATAQUE grande abajo a la derecha y,
 ## en arco a su alrededor, H1 CAÑÓN (izquierda), H2 SALVA (diagonal), H3 BOOST
@@ -48,7 +50,8 @@ const MOBA: Dictionary = {
 	# En vuelo: BAJAR justo debajo de SUBIR (el sitio de ESPADA, que el caza no usa); en
 	# guardián la espada pasa a un hueco propio.
 	&"descend": [108, 384, 58, "b"], &"melee_air": [253, 585, 56, "b"],
-	&"transform": [560, 415, 62, "b"], &"hangar": [-124, 88, 42, "t", "c"],
+	&"transform": [560, 415, 62, "b"], &"swap": [574, 114, 54, "b"], &"hangar": [-124, 88, 42, "t", "c"],
+	&"view": [-226, 88, 42, "t", "c"],
 }
 ## Ids del abanico de habilidades (arrastrar para apuntar) en MOBA.
 const MOBA_WHEEL: Array[StringName] = [&"cannon", &"salvo", &"boost", &"special"]

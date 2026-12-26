@@ -66,6 +66,8 @@ var net_target: Dictionary = {}
 var _net_hp: float = 1.0
 ## La baja fue de un aliado: no cuenta en las métricas del jugador (MatchStats).
 var killed_by_ally: bool = false
+## Dificultad 0..1 que fija WaveDirector: puntería, cadencia y rodeos. 0 = primeras oleadas.
+var skill: float = 0.0
 static var _halo_mesh: TorusMesh
 static var _halo_mats: Dictionary = {}
 
@@ -74,7 +76,7 @@ static var _mat_cache: Dictionary = {}
 static var _streams: Dictionary = {}
 
 static func create(p_data: ZombieData) -> Zombie:
-	var z: Zombie = BossZombie.new() if p_data.boss else Zombie.new()
+	var z: Zombie = BossZombie.new() if p_data.boss else (DroneZombie.new() if p_data.role == ZombieData.Role.DRONE else Zombie.new())
 	z.data = p_data
 	z.name = "Zombie_%s" % p_data.id
 	return z
@@ -188,10 +190,7 @@ func _physics_process(delta: float) -> void:
 	if _retarget_t <= 0.0 or not _target_valid():
 		_target = _nearest_player()
 		_retarget_t = 0.5
-	if state == Z.AIRBORNE:
-		velocity.y -= _gravity * 0.45 * delta  # malabares: cae lento para el combo aéreo
-	elif not is_on_floor() or state == Z.LEAP:
-		velocity.y -= _gravity * delta
+	_fall(delta)
 
 	match state:
 		Z.CHASE:
@@ -230,6 +229,12 @@ func _physics_process(delta: float) -> void:
 		_animate(delta * every)
 	_update_halo(delta)
 
+func _fall(delta: float) -> void:
+	if state == Z.AIRBORNE:
+		velocity.y -= _gravity * 0.45 * delta  # malabares: cae lento para el combo aéreo
+	elif not is_on_floor() or state == Z.LEAP:
+		velocity.y -= _gravity * delta
+
 const ANIM_HALF_DIST: float = 60.0
 const ANIM_QUARTER_DIST: float = 110.0
 func _anim_interval() -> int:
@@ -263,7 +268,10 @@ func _chase(delta: float) -> void:
 			if dist <= data.leap_range and dist > data.attack_range * 1.5 and _leap_cd <= 0.0 and is_on_floor():
 				_leap(dir, dist)
 				return
-		ZombieData.Role.BRUTE:
+			# Oleadas altas: no vienen en fila, abren en arco para rodearte.
+			if skill > 0.0 and dist > 13.0 and dist < 60.0:
+				desired = desired.rotated(Vector3.UP, _strafe_sign * (0.35 + 0.45 * skill))
+		ZombieData.Role.BRUTE, ZombieData.Role.GUARD:
 			if dist <= data.attack_range * 0.9 and _attack_cd <= 0.0:
 				_set_state(Z.WINDUP)
 				return
@@ -302,17 +310,20 @@ func _leap(dir: Vector3, dist: float) -> void:
 	_play(&"groan", 1.3)
 
 func _strike() -> void:
-	_attack_cd = data.attack_cooldown
+	_attack_cd = data.attack_cooldown * lerpf(1.0, 0.7, skill)
 	if data.role == ZombieData.Role.SPITTER:
 		_spit()
 		_set_state(Z.RECOVER)
 		return
-	if data.role == ZombieData.Role.BRUTE:
+	if data.role == ZombieData.Role.BRUTE or data.role == ZombieData.Role.GUARD:
 		# Golpe en área: afecta a todos los mechas dentro del alcance.
 		FX.shockwave(global_position + Vector3.UP * 0.5, data.attack_range, Color(1.0, 0.5, 0.25))
 		FX.dust(global_position + -global_basis.z * 4.0, 1.6)
 		GameFeelManager.add_trauma(0.5, global_position, true)
 		for pl: Node3D in Zombie.victims(get_tree()):
+			# El embate de escudo solo alcanza al frente: por la espalda estás a salvo.
+			if data.role == ZombieData.Role.GUARD and not _from_front(pl.global_position):
+				continue
 			if pl.global_position.distance_to(global_position) <= data.attack_range + 2.0:
 				_hit_player(pl, true)
 	elif _target_valid() and _flat_dist() <= data.attack_range * 1.3 and absf(_target_pos().y - global_position.y) < data.height + 6.0:
@@ -337,13 +348,20 @@ func _spit() -> void:
 	var g: float = 25.0
 	var flight: float = clampf(mouth.distance_to(tp) / data.projectile_speed, 0.6, 2.4)
 	if tv != null:
-		tp += (tv as Vector3) * flight * 0.5
+		tp += (tv as Vector3) * flight * lerpf(0.5, 0.95, skill)
 	var v: Vector3 = (tp - mouth) / flight
 	v.y += 0.5 * g * flight
 	Projectile.fire(self, mouth, v.normalized(), v.length(), {
 		"damage": data.projectile_damage, "heavy": false, "knockback": 8.0,
 		"mask": CollisionLayers.ENEMY_PROJECTILE_MASK, "color": data.color_glow,
 		"size": 0.8, "length": 0.8, "lifetime": 6.0, "gravity": g, "splash_radius": 5.0})
+	# Oleadas altas: un segundo escupitajo corta la salida hacia un lado.
+	if skill > 0.45:
+		var v2: Vector3 = v + v.cross(Vector3.UP).normalized() * 9.0 * _strafe_sign / flight
+		Projectile.fire(self, mouth, v2.normalized(), v2.length(), {
+			"damage": data.projectile_damage * 0.7, "heavy": false, "knockback": 6.0,
+			"mask": CollisionLayers.ENEMY_PROJECTILE_MASK, "color": data.color_glow,
+			"size": 0.6, "length": 0.6, "lifetime": 6.0, "gravity": g, "splash_radius": 4.0})
 	_play(&"groan", 1.6)
 
 # =====================================================================
@@ -361,7 +379,7 @@ func take_damage(amount: float, hit_position: Vector3, knockback: Vector3 = Vect
 	var melee: bool = poise_multiplier >= 1.5
 	if plates > 0.0 and state != Z.STAGGER and state != Z.AIRBORNE and _from_front(source_position):
 		# Las placas absorben: la espada y los golpes pesados las rompen rápido.
-		plates -= amount * (2.0 if (melee or heavy) else 0.5)
+		plates -= amount * (2.0 if (melee or heavy) else (0.2 if data.role == ZombieData.Role.GUARD else 0.5))
 		amount *= (1.0 - data.plate_damage_reduction)
 		FX.impact(hit_position, (source_position - hit_position).normalized(), Color(1.0, 0.75, 0.4), false)
 		if plates <= 0.0:
@@ -402,6 +420,19 @@ func take_damage(amount: float, hit_position: Vector3, knockback: Vector3 = Vect
 		_play(&"hit", 0.8)
 	elif randf() < 0.3:
 		_play(&"hit", 1.0)
+
+## Le bloquearon el golpe en el momento justo: queda aturdido y abierto.
+func parried(from: Vector3) -> void:
+	if net_puppet or not active or state == Z.DEAD:
+		return
+	var away: Vector3 = global_position - from
+	away.y = 0.0
+	velocity += away.normalized() * 14.0 / _mass
+	_break += data.break_gauge * 0.55
+	if _break >= data.break_gauge and _broken_t <= 0.0:
+		_on_break(get_aim_point())
+	elif state != Z.AIRBORNE:
+		_set_state(Z.STAGGER)
 
 ## ¡BREAK! Efecto según el tipo y botín.
 func _on_break(hit_position: Vector3) -> void:
@@ -455,7 +486,7 @@ func _drop_loot(from_break: bool) -> void:
 func _from_front(source: Vector3) -> bool:
 	var to := source - global_position
 	to.y = 0.0
-	return to.length() > 0.1 and (-global_basis.z).dot(to.normalized()) > 0.25
+	return to.length() > 0.1 and (-global_basis.z).dot(to.normalized()) > (0.05 if data.role == ZombieData.Role.GUARD else 0.25)
 
 func _break_plates() -> void:
 	plates = 0.0
@@ -666,6 +697,7 @@ func _has_line_of_sight(point: Vector3) -> bool:
 # =====================================================================
 func _build() -> void:
 	var h: float = data.height
+	var guard: bool = data.role == ZombieData.Role.GUARD
 	var brute: bool = data.role == ZombieData.Role.BRUTE
 	var spitter: bool = data.role == ZombieData.Role.SPITTER
 	var runner: bool = data.role == ZombieData.Role.RUNNER
@@ -680,16 +712,12 @@ func _build() -> void:
 	var skin: Material = _skin_material()
 	var bone: StandardMaterial3D = _material("bone", Color(0.62, 0.58, 0.48), 0.7, 0.0)
 	_glow_mat = _material("glow", data.color_glow, 0.3, 2.0).duplicate() as StandardMaterial3D
-	_flash_mat = StandardMaterial3D.new()
-	_flash_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	_flash_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	_flash_mat.albedo_color = Color(1, 1, 1, 0)
 
 	_visual = Node3D.new()
 	_visual.name = "Visual"
 	add_child(_visual)
 	var s: float = h / 3.6
-	var width: float = 1.6 if brute else (1.1 if spitter else 0.95)
+	var width: float = 1.6 if brute else (1.1 if spitter else (1.35 if guard else 0.95))
 	var leg_len: float = (1.25 if brute else 1.45) * s
 	for side: int in [-1, 1]:
 		var sn: String = "L" if side < 0 else "R"
@@ -734,6 +762,15 @@ func _build() -> void:
 			_plate_nodes.append(plate)
 		var helm := _box(head, Vector3(0.52, 0.22, 0.54) * s, Vector3(0.0, 0.22 * s, -0.05 * s), bone, false)
 		_plate_nodes.append(helm)
+	if guard:
+		# Muro de chatarra al frente: chapa, costillas y mirilla encendida (hay que rodearlo).
+		var wall := _box(torso, Vector3(2.5, 3.1, 0.22) * s, Vector3(0.0, -0.05 * s, -1.05 * s), _material("scrap", Color(0.36, 0.38, 0.46), 0.6, 0.22))
+		wall.rotation.x = -_hunch()
+		for sd: float in [-1.0, 1.0]:
+			_box(wall, Vector3(0.2, 3.2, 0.2) * s, Vector3(0.95 * sd, 0.0, -0.16) * s, bone, false)
+		_box(wall, Vector3(2.5, 0.22, 0.2) * s, Vector3(0.0, -0.7, -0.16) * s, bone, false)
+		_box(wall, Vector3(1.1, 0.16, 0.1) * s, Vector3(0.0, 0.85, -0.14) * s, _glow_mat, false)
+		_plate_nodes.append(wall)
 	if spitter:
 		# Saco de ácido hinchado y brillante en el pecho (punto débil visible).
 		_sac = _box(torso, Vector3(0.85, 0.75, 0.6) * s, Vector3(0.0, 0.45 * s, -0.42 * s), _glow_mat, false)
@@ -743,6 +780,14 @@ func _build() -> void:
 	# sola superficie con el material de piel fusionado). Placas y saco quedan sueltos.
 	if merge_enabled:
 		MeshMerge.merge_tree(_visual, _role_of, _skin_merged_material(), _keep_piece, "z_" + String(data.id))
+	_finish_build()
+
+## Alcance de dibujo, halo de aturdimiento, destello y voz: igual para todos los cuerpos.
+func _finish_build() -> void:
+	_flash_mat = StandardMaterial3D.new()
+	_flash_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	_flash_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	_flash_mat.albedo_color = Color(1, 1, 1, 0)
 	for n: Node in _visual.find_children("*", "MeshInstance3D", true, false):
 		var mi := n as MeshInstance3D
 		mi.visibility_range_end = Settings.enemy_view_distance()
@@ -932,7 +977,7 @@ func _skin_material() -> Material:
 	m.set_shader_parameter(&"flesh", data.color_flesh)
 	m.set_shader_parameter(&"glow", data.color_glow)
 	m.set_shader_parameter(&"flesh_amount", 0.45 if data.role == ZombieData.Role.SPITTER else 0.28)
-	m.set_shader_parameter(&"rim_amount", {ZombieData.Role.RUNNER: 0.4, ZombieData.Role.SPITTER: 0.6, ZombieData.Role.BRUTE: 0.7}[data.role])
+	m.set_shader_parameter(&"rim_amount", {ZombieData.Role.RUNNER: 0.4, ZombieData.Role.SPITTER: 0.6, ZombieData.Role.BRUTE: 0.7}.get(data.role, 0.6))
 	_skin_cache[data.id] = m
 	return m
 

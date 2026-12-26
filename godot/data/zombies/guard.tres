@@ -1,0 +1,31 @@
+[gd_resource type="Resource" script_class="ZombieData" format=3]
+
+[ext_resource type="Script" path="res://scripts/data/ZombieData.gd" id="1_udlbl"]
+
+[resource]
+script = ExtResource("1_udlbl")
+id = &"guard"
+display_name = "Escudero"
+role = 4
+height = 6.4
+max_health = 360.0
+poise = 170.0
+move_speed = 10.0
+acceleration = 18.0
+turn_speed = 1.5
+threat_cost = 4
+score = 80
+attack_range = 8.5
+attack_damage = 65.0
+attack_windup = 0.8
+attack_cooldown = 2.4
+attack_knockback = 26.0
+armor_plates = 340.0
+plate_damage_reduction = 0.96
+break_gauge = 260.0
+break_stun = 2.2
+break_damage_taken = 1.8
+part_drop_chance = 0.4
+core_drop_chance = 0.6
+color_skin = Color(0.28, 0.3, 0.4, 1)
+color_glow = Color(1, 0.62, 0.15, 1)

@@ -200,6 +200,7 @@ func _run() -> void:
 	await _run_only("cuerpo")
 	await _run_only("comandos")
 
+	await _test_arcade_suite()
 	_finish()
 
 func _finish() -> void:
@@ -211,6 +212,8 @@ func _finish() -> void:
 
 func _run_only(group: String) -> void:
 	match group:
+		"equipo":
+			await _test_arcade_suite()
 		"comandos":
 			_test_cmd_lists()
 			_test_cmd_from_input_map()
@@ -418,6 +421,7 @@ func _reset_gv3(pos: Vector3 = Vector3(-80.0, 0.0, 95.0)) -> void:
 	gv3.energy = gv3.max_energy
 	gv3.health = gv3.max_health
 	gv3.complete_transform(MechaController.Mode.ROBOT)
+	gv3.loadout.set_loadout(Loadout.Set.GUNS)
 	gv3.camera_rig.yaw = 0.0
 	gv3.camera_rig.pitch = 0.0
 	gv3.reset_physics_interpolation()
@@ -7120,12 +7124,15 @@ func _test_cmd_panel() -> void:
 	var off: bool = not p.visible
 	Settings.show_hints = true
 	await _frames(3)
-	# No tapa ni se sale: entre el panel de horda y el contador de combo.
+	# No tapa ni se sale: entre el radar y el contador de combo (medido en el HUD real).
+	var top: float = p.position.y
+	var limit: float = hud._combo_label.position.y + 4.0
 	var fits: bool = p.visible
 	for c: ChassisData in _all_chassis():
 		for f: int in 3:
 			var rows: int = MoveList.live_rows(c, f).size()
-			fits = fits and 126.0 + CommandPanel.TITLE_H + rows * CommandPanel.ROW + 8.0 <= 1080.0 * 0.42 + 26.0
+			fits = fits and top + CommandPanel.TITLE_H + rows * CommandPanel.ROW + 8.0 <= limit
+	fits = fits and top >= hud.visor.radar().position.y + hud.visor.radar().size.y
 	gv3.complete_transform(MechaController.Mode.ROBOT)
 	await _frames(3)
 	_check("Comandos en partida: el panel cambia con la forma y con el mando, se apaga en Ajustes y cabe en pantalla",
@@ -7312,3 +7319,319 @@ func _test_pad_menus() -> void:
 	_check("Mando en menús: A elige en el hangar y abre COMBOS desde la pausa, RB cambia de robot, la cruceta entra en la lista y B vuelve",
 		chosen and paused and combos and next and row and back and closed,
 		"elige %s · pausa %s · combos %s · RB %s · fila %s · atrás %s · cierra %s" % [chosen, paused, combos, next, row, back, closed])
+
+# =====================================================================
+# Visor, espada y escudo, vuelo a la mira, enemigos nuevos y cabina (12-25)
+# =====================================================================
+func _test_arcade_suite() -> void:
+	await _test_visor()
+	await _test_loadout_swap()
+	await _test_shield_block()
+	await _test_shield_perfect()
+	await _test_flight_aim_turbo()
+	await _test_drone_and_guard()
+	await _test_cockpit_view()
+
+func _test_visor() -> void:
+	await _reset_gv3(Vector3(0.0, 0.0, 60.0))
+	var hud := main.get_node("HUD") as HUD
+	if hud.is_picker_open():
+		hud._close_picker()
+	gv3.apply_chassis(_chassis("gv3"))
+	await _frames(3)
+	var R := VisorHUD.Radar
+	var o := Vector3.ZERO
+	var ahead: Vector2 = R.project(o, Vector3(0, 0, -50), 0.0, 100.0)
+	var right: Vector2 = R.project(o, Vector3(50, 0, 0), 0.0, 100.0)
+	# Girado 90° a la izquierda (mira a −X): lo que está en −X queda arriba.
+	var turned: Vector2 = R.project(o, Vector3(-50, 0, 0), PI * 0.5, 100.0)
+	var edge: Vector2 = R.project(o, Vector3(0, 0, 900), 0.0, 100.0)
+	var map_ok: bool = ahead.is_equal_approx(Vector2(0, -0.5)) and right.is_equal_approx(Vector2(0.5, 0)) \
+		and turned.is_equal_approx(Vector2(0, -0.5)) and absf(edge.length() - 1.0) < 0.001
+	var names: PackedStringArray = []
+	for f: Dictionary in hud.visor.forms():
+		names.append(f.name)
+	var forms_ok: bool = ",".join(names) == "CAZA,GUARDIÁN,ROBOT"
+	gv3.apply_chassis(_chassis("titan_v"))
+	await _frames(3)
+	var forms2: int = hud.visor.forms().size()
+	gv3.apply_chassis(_chassis("gv3"))
+	await _frames(3)
+	var old: int = hud.director.score
+	hud.director.score = 900
+	var score_ok: bool = hud.visor.score_text() == "000900"
+	hud.director.score = old
+	var dots: Dictionary = hud.visor.radar().counts
+	_check("Visor: el radar gira con la vista y sujeta lo lejano al borde; barra de formas por robot; puntaje de seis cifras",
+		map_ok and forms_ok and forms2 == 2 and score_ok,
+		"radar %s %s %s %s · formas %s · TITÁN-V %d · puntaje %s · puntos %s" % [ahead, right, turned, edge, names, forms2, score_ok, dots])
+
+func _test_loadout_swap() -> void:
+	await _reset_gv3(Vector3(-40.0, 0.0, 95.0))
+	var l: Loadout = gv3.loadout
+	var ws := gv3.get_node("WeaponSystem") as WeaponSystem
+	l.set_loadout(Loadout.Set.GUNS)
+	l.refill()
+	await _tap(IN.SWAP_ARMS)
+	await _frames(3)
+	var blade: bool = l.blade_active() and l._root.visible
+	ws.heat = 0.0
+	ws._secondary_cd = 0.0
+	await _tap(IN.FIRE_PRIMARY)
+	var swung: bool = false
+	for i: int in 8:
+		await _frames(1)
+		swung = swung or gv3.state_machine.current_name() == &"MeleeAttack"
+	await _seconds(0.9)
+	Input.action_press(IN.FIRE_PRIMARY)
+	var charged: bool = false
+	for i: int in 45:
+		await _frames(1)
+		charged = charged or (gv3.state_machine.current_name() == &"MeleeAttack" and gv3.virtual_heavy)
+	Input.action_release(IN.FIRE_PRIMARY)
+	await _seconds(1.4)
+	Input.action_press(IN.FIRE_SECONDARY)
+	await _seconds(0.3)
+	var up: bool = l.raised and l.guard_k > 0.95
+	var no_shots: bool = ws.heat == 0.0 and ws._secondary_cd <= 0.0
+	Input.action_release(IN.FIRE_SECONDARY)
+	await _frames(20)
+	# En vehículo los clics vuelven a disparar; al volver a robot sigue la espada.
+	gv3.complete_transform(MechaController.Mode.JET)
+	await _frames(3)
+	var jet_guns: bool = not l.blade_active()
+	gv3.complete_transform(MechaController.Mode.ROBOT)
+	await _frames(3)
+	var kept: bool = l.blade_active()
+	await _tap(IN.SWAP_ARMS)
+	await _frames(3)
+	await _tap(IN.FIRE_PRIMARY)
+	await _frames(2)
+	var shoots: bool = ws.heat > 0.0
+	var codec: Dictionary = NetCodec.decode(NetCodec.encode({"mechas": [{"blade": true, "shield": true}, {"overheated": true}]}))
+	var net_ok: bool = codec.mechas[0].blade and codec.mechas[0].shield and not codec.mechas[1].blade and codec.mechas[1].overheated \
+		and NetInput.BUTTONS.has(IN.SWAP_ARMS)
+	_check("Equipo: G alterna dos armas y espada con escudo; clic corta, mantener carga, clic derecho cubre y no dispara; en vehículo y red funciona",
+		blade and swung and charged and up and no_shots and jet_guns and kept and shoots and net_ok,
+		"espada %s · corte %s · pesado %s · escudo %s · sin disparos %s · vehículo %s · conserva %s · dispara al volver %s · red %s" % [
+			blade, swung, charged, up, no_shots, jet_guns, kept, shoots, net_ok])
+
+func _test_shield_block() -> void:
+	await _reset_gv3(Vector3(-40.0, 0.0, 95.0))
+	var l: Loadout = gv3.loadout
+	l.set_loadout(Loadout.Set.BLADE)
+	l.refill()
+	gv3.invulnerable_time = 0.0
+	Input.action_press(IN.FIRE_SECONDARY)
+	await _seconds(0.6)   # pasada la ventana de bloqueo justo
+	var fwd: Vector3 = -gv3.global_basis.z
+	var hp0: float = gv3.health
+	gv3.take_damage(60.0, gv3.global_position + fwd * 2.0, -fwd * 10.0, false, gv3.global_position + fwd * 20.0)
+	var front_ok: bool = gv3.health == hp0 and l.shield < 1.0 and l.charge > 0.0
+	gv3.take_damage(60.0, gv3.global_position - fwd * 2.0, fwd * 2.0, false, gv3.global_position - fwd * 20.0)
+	var back_ok: bool = gv3.health < hp0
+	# Al bajar con carga suelta la onda.
+	var z: Zombie = await _spawn_zombie("runner", gv3.global_position + fwd * 9.0)
+	z.health = 5000.0
+	z.process_mode = Node.PROCESS_MODE_DISABLED
+	await _frames(2)
+	l.charge = 0.8
+	var zhp: float = z.health
+	Input.action_release(IN.FIRE_SECONDARY)
+	await _frames(3)
+	var wave_ok: bool = z.health < zhp - 100.0 and l.charge == 0.0
+	z.queue_free()
+	# Rotura: deja pasar parte del golpe y no se puede cubrir hasta rearmarse.
+	Input.action_press(IN.FIRE_SECONDARY)
+	await _seconds(0.6)
+	hp0 = gv3.health
+	fwd = -gv3.global_basis.z
+	l.shield = 0.05
+	gv3.take_damage(100.0, gv3.global_position + fwd * 2.0, Vector3.ZERO, true, gv3.global_position + fwd * 20.0)
+	var broke: bool = l.is_broken() and not l.raised and gv3.health < hp0 and gv3.health > hp0 - 60.0
+	await _frames(10)
+	var stays: bool = not l.raised
+	l.broken_t = 0.01
+	await _seconds(0.3)
+	var back: bool = l.raised and l.shield >= 0.5
+	Input.action_release(IN.FIRE_SECONDARY)
+	await _frames(5)
+	l.set_loadout(Loadout.Set.GUNS)
+	l.refill()
+	gv3.health = gv3.max_health
+	_check("Escudo: para solo el frente, se gasta, acumula y suelta una onda; se rompe y se rearma",
+		front_ok and back_ok and wave_ok and broke and stays and back,
+		"frente %s · espalda %s · onda %s · rotura %s · sin escudo %s · rearmado %s" % [front_ok, back_ok, wave_ok, broke, stays, back])
+
+func _test_shield_perfect() -> void:
+	await _reset_gv3(Vector3(-40.0, 0.0, 95.0))
+	var l: Loadout = gv3.loadout
+	l.set_loadout(Loadout.Set.BLADE)
+	l.refill()
+	gv3.invulnerable_time = 0.0
+	await _seconds(0.5)
+	var fwd: Vector3 = -gv3.global_basis.z
+	var z: Zombie = await _spawn_zombie("spitter", gv3.global_position + fwd * 30.0)
+	z.health = 5000.0
+	z._attack_cd = 99.0
+	await _frames(3)
+	var hp0: float = gv3.health
+	var zhp: float = z.health
+	Input.action_press(IN.FIRE_SECONDARY)
+	await _frames(9)   # subido, aún dentro de la ventana
+	Projectile.fire(z, gv3.global_position + fwd * 6.0 + Vector3.UP * 4.0, -fwd, 200.0, {
+		"damage": 40.0, "mask": CollisionLayers.ENEMY_PROJECTILE_MASK, "lifetime": 1.0})
+	await _seconds(0.6)
+	var reflected: bool = l.perfect_count > 0 and gv3.health == hp0 and l.shield == 1.0 and z.health < zhp
+	z.queue_free()
+	Input.action_release(IN.FIRE_SECONDARY)
+	await _seconds(0.5)
+	# Cuerpo a cuerpo: el que golpea queda aturdido.
+	var r: Zombie = await _spawn_zombie("runner", gv3.global_position + fwd * 5.0)
+	r.health = 5000.0
+	Input.action_press(IN.FIRE_SECONDARY)
+	await _frames(9)
+	var n0: int = l.perfect_count
+	fwd = -gv3.global_basis.z
+	gv3.take_damage(12.0, gv3.global_position + fwd, Vector3.ZERO, false, r.global_position)
+	var stunned: bool = l.perfect_count == n0 + 1 and (r.state == Zombie.Z.STAGGER or r.is_broken())
+	# Subir y bajar sin parar no regala ventanas.
+	Input.action_release(IN.FIRE_SECONDARY)
+	await _frames(3)
+	Input.action_press(IN.FIRE_SECONDARY)
+	await _frames(9)
+	var no_spam: bool = l.raised and not l.in_perfect_window()
+	Input.action_release(IN.FIRE_SECONDARY)
+	r.queue_free()
+	await _frames(5)
+	l.set_loadout(Loadout.Set.GUNS)
+	l.refill()
+	_check("Bloqueo justo: devuelve el proyectil a quien disparó y aturde al que golpea; machacar el botón no sirve",
+		reflected and stunned and no_spam, "devuelto %s · aturdido %s · sin abuso %s" % [reflected, stunned, no_spam])
+
+func _test_flight_aim_turbo() -> void:
+	await _reset_gv3(Vector3(-60.0, 0.0, 95.0))
+	_clear_track()
+	gv3.complete_transform(MechaController.Mode.JET)
+	gv3.global_position.y = 18.0
+	gv3.state_machine.transition_to(&"FlightMode")
+	await _frames(5)
+	var y0: float = gv3.global_position.y
+	Input.action_press(IN.MOVE_FORWARD)
+	await _seconds(0.8)
+	var level: float = absf(gv3.global_position.y - y0)
+	gv3.camera_rig.pitch = deg_to_rad(35.0)
+	await _seconds(0.7)
+	var climbed: float = gv3.global_position.y - y0
+	Input.action_release(IN.MOVE_FORWARD)
+	# Picar contra el suelo: recoge solo.
+	gv3.global_position = Vector3(-60.0, 14.0, 95.0)
+	gv3.velocity = Vector3.ZERO
+	gv3.camera_rig.pitch = deg_to_rad(-55.0)
+	Input.action_press(IN.MOVE_FORWARD)
+	var low: float = 99.0
+	for i: int in 70:
+		await _frames(1)
+		low = minf(low, gv3.global_position.y)
+	Input.action_release(IN.MOVE_FORWARD)
+	# Turbo: más rápido y gasta energía.
+	var top: Array[float] = [0.0, 0.0]
+	var spent: float = 0.0
+	for k: int in 2:
+		gv3.global_position = Vector3(-60.0, 30.0, 105.0)
+		gv3.velocity = Vector3.ZERO
+		gv3.camera_rig.pitch = 0.0
+		gv3.energy = gv3.max_energy
+		Input.action_press(IN.MOVE_FORWARD)
+		if k == 1:
+			Input.action_press(IN.SPRINT)
+		for i: int in 110:
+			await _frames(1)
+			top[k] = maxf(top[k], gv3.horizontal_speed())
+		spent = gv3.max_energy - gv3.energy
+		Input.action_release(IN.MOVE_FORWARD)
+		Input.action_release(IN.SPRINT)
+		await _frames(5)
+	gv3.camera_rig.pitch = 0.0
+	gv3.complete_transform(MechaController.Mode.ROBOT)
+	_check("Caza: nivelado mantiene altura, trepa hacia la mira, recoge antes del suelo y el turbo corre más gastando energía",
+		level < 1.5 and climbed > 6.0 and low > 1.0 and top[1] > top[0] * 1.25 and spent > 15.0,
+		"nivel ±%.1f m · trepó %.1f m · mínimo %.1f m · %.0f → %.0f m/s · energía −%.0f" % [level, climbed, low, top[0], top[1], spent])
+	await _reset_gv3()
+
+func _test_drone_and_guard() -> void:
+	await _reset_gv3(Vector3(0.0, 0.0, 60.0))
+	gv3.invulnerable_time = 999.0
+	var fwd: Vector3 = -gv3.global_basis.z
+	var drones: Array[Zombie] = []
+	for i: int in 5:
+		drones.append(await _spawn_zombie("drone", gv3.global_position + fwd * 30.0 + Vector3(i * 6.0 - 12.0, 0.0, 0.0)))
+	for d: Zombie in drones:
+		d.health = 5000.0
+		d._attack_cd = 0.2
+	var aloft: bool = true
+	var most: int = 0
+	var shots: int = 0
+	for i: int in 240:
+		await _frames(1)
+		most = maxi(most, DroneZombie._shooters)
+		shots = maxi(shots, get_tree().get_nodes_in_group(&"enemy_projectiles").size())
+		if i > 60:
+			for d: Zombie in drones:
+				if d.global_position.y < 3.0:
+					aloft = false
+	for d: Zombie in drones:
+		d.deactivate()
+	var freed: bool = DroneZombie._shooters == 0
+	for d: Zombie in drones:
+		d.queue_free()
+	var g: Zombie = await _spawn_zombie("guard", gv3.global_position + fwd * 40.0)
+	g.process_mode = Node.PROCESS_MODE_DISABLED
+	var gf: Vector3 = -g.global_basis.z
+	var hp0: float = g.health
+	g.take_damage(50.0, g.get_aim_point(), Vector3.ZERO, false, g.global_position + gf * 20.0)
+	var front: float = hp0 - g.health
+	hp0 = g.health
+	g.take_damage(50.0, g.get_aim_point(), Vector3.ZERO, false, g.global_position - gf * 20.0)
+	var back: float = hp0 - g.health
+	g.take_damage(200.0, g.get_aim_point(), Vector3.ZERO, true, g.global_position + gf * 20.0, 2.0)
+	var opened: bool = g.plates <= 0.0
+	g.queue_free()
+	var w3: bool = not (load("res://data/waves/wave_03.tres") as WaveData).mix.has(&"drone")
+	var w5: Dictionary = (load("res://data/waves/wave_05.tres") as WaveData).mix
+	var ramp: bool = WaveDirector.skill_for(2) == 0.0 and WaveDirector.skill_for(8) > 0.4 and WaveDirector.skill_for(40) == 1.0
+	gv3.invulnerable_time = 0.0
+	_check("Enemigos: las Avispas vuelan y como mucho 3 disparan a la vez; el Escudero solo cae por la espalda o con golpes pesados; dificultad por oleada",
+		aloft and shots > 0 and most > 0 and most <= DroneZombie.MAX_SHOOTERS and freed and front < 3.0 and back >= 50.0 and opened and w3 and w5.has(&"drone") and w5.has(&"guard") and ramp,
+		"en vuelo %s · disparos %d · a la vez %d · libera %s · frente %.1f · espalda %.1f · abierto %s · oleadas %s/%s · curva %s" % [
+			aloft, shots, most, freed, front, back, opened, w3, w5.keys(), ramp])
+
+func _test_cockpit_view() -> void:
+	await _reset_gv3(Vector3(0.0, 0.0, 60.0))
+	var rig: CameraRig = gv3.camera_rig
+	var out_d: float = rig.camera.global_position.distance_to(gv3.global_position + Vector3.UP * 6.0)
+	await _tap(IN.VIEW)
+	for i: int in 60:
+		await get_tree().process_frame
+	await _seconds(0.6)
+	var ck: CockpitView = rig.cockpit
+	var in_d: float = rig.camera.global_position.distance_to(gv3.global_position + Vector3.UP * 6.0)
+	var inside: bool = Settings.first_person and rig.fp_blend() > 0.95 and ck.visible and in_d < 3.5 and out_d > 7.0
+	var hides: bool = not ck._hidden.is_empty() and not rig.camera.get_cull_mask_value(19)
+	# Apunta igual que en tercera persona.
+	var aim_ok: bool = rig.get_aim_direction().angle_to(-rig.pitch_node.global_basis.z) < 0.01
+	var all: bool = true
+	for id: String in ["sr5", "titan_v", "titan01", "ignis01", "kage_pyro", "m9_valkyr"]:
+		gv3.apply_chassis(_chassis(id))
+		await _seconds(0.2)
+		all = all and ck.visible and not ck._hidden.is_empty()
+	gv3.apply_chassis(_chassis("gv3"))
+	await _tap(IN.VIEW)
+	for i: int in 60:
+		await get_tree().process_frame
+	await _seconds(0.6)
+	var restored: bool = not Settings.first_person and not ck.visible and ck._hidden.is_empty() and rig.camera.get_cull_mask_value(19) \
+		and rig.camera.global_position.distance_to(gv3.global_position + Vector3.UP * 6.0) > 7.0
+	_check("Cabina: B entra y sale; el ojo va en la cabeza, oculta lo propio en los 7 robots y al salir se restaura",
+		inside and hides and aim_ok and all and restored,
+		"fuera %.1f m · dentro %.1f m · oculta %s · mira %s · robots %s · restaurada %s" % [out_d, in_d, hides, aim_ok, all, restored])

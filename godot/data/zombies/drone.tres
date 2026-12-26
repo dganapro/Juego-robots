@@ -1,0 +1,29 @@
+[gd_resource type="Resource" script_class="ZombieData" format=3]
+
+[ext_resource type="Script" path="res://scripts/data/ZombieData.gd" id="1_oitqk"]
+
+[resource]
+script = ExtResource("1_oitqk")
+id = &"drone"
+display_name = "Avispa"
+role = 3
+height = 3.2
+max_health = 95.0
+poise = 55.0
+move_speed = 21.0
+acceleration = 38.0
+turn_speed = 7.0
+threat_cost = 2
+score = 35
+attack_range = 70.0
+attack_damage = 0.0
+attack_windup = 0.55
+attack_cooldown = 2.8
+preferred_distance = 30.0
+projectile_speed = 95.0
+projectile_damage = 13.0
+break_gauge = 80.0
+break_stun = 1.2
+part_drop_chance = 0.15
+core_drop_chance = 0.3
+color_glow = Color(1, 0.2, 0.45, 1)

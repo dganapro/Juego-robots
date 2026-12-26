@@ -257,6 +257,7 @@ func _mecha_record(slot: int, m: MechaController) -> Dictionary:
 	if is_instance_valid(lt) and lt is Zombie:
 		lock = (lt as Zombie).net_id
 	return {"slot": slot, "alive": m.alive, "on_floor": m.is_on_floor(), "aiming": m.aim_hold_time > 0.0,
+		"blade": m.loadout.set_now == Loadout.Set.BLADE, "shield": m.loadout.raised,
 		"melee": m._melee_active, "transforming": m._transforming, "mode": int(m.mode), "to_mode": int(m._transform_to),
 		"blend": m._transform_blend, "pos": m.global_position, "vel": m.velocity, "yaw": m.rotation.y,
 		"cam_yaw": m.camera_rig.yaw, "cam_pitch": m.camera_rig.pitch, "hp": m.health, "hp_max": m.max_health,

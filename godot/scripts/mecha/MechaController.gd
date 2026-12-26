@@ -84,6 +84,12 @@ enum Mode { ROBOT, JET, GUARDIAN }
 @export var flight_sink_speed: float = 3.0
 @export var flight_bank_deg: float = 38.0
 @export var flight_pitch_deg: float = 14.0
+## Caza: mantener correr = turbo (×velocidad) a cambio de energía.
+@export var flight_turbo_mult: float = 1.7
+@export var flight_turbo_energy: float = 24.0
+## Zona muerta alrededor de la vista nivelada antes de trepar o picar con la mira.
+@export var flight_aim_dead_deg: float = 10.0
+@export var flight_ceiling: float = 70.0
 
 @export_group("Inercia de vuelo")
 ## Tiempo hasta empuje pleno de los propulsores (escala con √masa): el arranque pesa.
@@ -184,6 +190,11 @@ const VEHICLE_SPRINT_MULT: float = 1.3
 ## Deslizando sobre el suelo (lo escribe el estado Walk). Para animar, usar is_skating().
 var skating: bool = false
 var touch_sprint: bool = false
+## Celular: IMPULSO mantenido en vuelo = turbo.
+var touch_turbo: bool = false
+var turbo_on: bool = false
+var _turbo_spent: bool = false
+var _ground_tilt: Vector2 = Vector2.ZERO
 
 @onready var visual: Node3D = $Visual
 @onready var camera_rig: CameraRig = $CameraRig
@@ -289,6 +300,12 @@ var _hull_materials: Array[ShaderMaterial] = []
 var zones: ZoneDamage
 ## E7: sonido (variantes, bucles, voces).
 var audio: MechaAudio
+## Dos armas ↔ espada y escudo (bloqueo, escudo).
+var loadout: Loadout
+## Golpe pesado pedido con el clic mantenido (lo escribe Loadout).
+var virtual_heavy: bool = false
+## Avance cubriéndose con el escudo (1 = normal). Aparte de move_speed_multiplier, que lo pisan los especiales.
+var guard_speed: float = 1.0
 var _death_t: float = -1.0
 var _death_dir: Vector3 = Vector3.FORWARD
 var _death_len: float = 0.9
@@ -331,6 +348,9 @@ func _ready() -> void:
 	zones = ZoneDamage.new()
 	zones.setup(self)
 	add_child(zones)
+	loadout = Loadout.new()
+	loadout.setup(self)
+	add_child(loadout)
 	_gravity = float(ProjectSettings.get_setting("physics/3d/default_gravity", 9.8))
 	if input == null:
 		input = MechaInput.new(input_device, player_index)
@@ -377,6 +397,10 @@ func _physics_process(delta: float) -> void:
 	_fall_speed = -velocity.y
 	move_and_slide()
 	_detect_landing()
+	if input.just_pressed(InputSetup.VIEW) and camera_rig.cockpit != null and not loadout.menu_open():
+		camera_rig.cockpit.toggle()
+	if camera_rig.fp_blend() > 0.5 and mode != Mode.JET:
+		aim_hold_time = maxf(aim_hold_time, 0.3)   # en cabina el cuerpo sigue a la vista y los brazos se ven
 	_update_facing(delta)
 	_animate(delta)
 
@@ -434,6 +458,8 @@ func _net_puppet_step(delta: float) -> void:
 		complete_transform(int(t.mode) as Mode)   # cambio forzado (reaparición, unirse a media partida)
 	request_thrust(&"net", float(t.thrust))
 	aim_hold_time = 0.25 if t.aiming else 0.0
+	loadout.set_loadout(Loadout.Set.BLADE if t.get("blade", false) else Loadout.Set.GUNS)
+	loadout.net_raised = bool(t.get("shield", false))
 	set_melee_pose(bool(t.melee), float(t.melee_t), int(t.sweep), float(t.spin))
 	_detect_landing()
 	_animate(delta)
@@ -467,6 +493,27 @@ func sprint_factor() -> float:
 	if mode == Mode.JET and not is_flying_form() and not is_heli_form():
 		return VEHICLE_SPRINT_MULT
 	return 1.0
+
+## Inclinación (rad) que pide la mira en caza: 0 cerca de la vista nivelada.
+func flight_aim_pitch() -> float:
+	var p: float = camera_rig.pitch + deg_to_rad(6.0)
+	var dead: float = deg_to_rad(flight_aim_dead_deg)
+	return signf(p) * maxf(absf(p) - dead, 0.0) * 1.15
+
+## Turbo del caza: multiplicador de velocidad. Agotado, espera a recuperar energía.
+func update_flight_turbo(forward: bool, delta: float) -> float:
+	var want: bool = forward and not _turbo_spent and (touch_turbo or (input != null and input.sprint_held()))
+	if want and not drain_energy(flight_turbo_energy * delta):
+		_turbo_spent = true
+		want = false
+	if _turbo_spent and energy > max_energy * 0.25:
+		_turbo_spent = false
+	if want and not turbo_on:
+		play_sfx(&"SFX_QuickBoost", 0.05, -4.0, 0.8)
+		if not is_ai:
+			camera_rig.fov_kick(5.0)
+	turbo_on = want
+	return flight_turbo_mult if want else 1.0
 
 # --- E6: deslizamiento en tierra ---
 func can_skate() -> bool:
@@ -523,6 +570,10 @@ func _update_input_buffer(delta: float) -> void:
 		elif _input_buffer.has(action):
 			_input_buffer[action] = maxf(_input_buffer[action] - delta, 0.0)
 
+## Encola una acción como si se acabara de pulsar.
+func buffer_input(action: StringName) -> void:
+	_input_buffer[action] = LONG_BUFFER_TIME
+
 func clear_input_buffer() -> void:
 	_input_buffer.clear()
 
@@ -537,7 +588,7 @@ func apply_gravity(delta: float, g_scale: float = 1.0) -> void:
 
 func accelerate_horizontal(target: Vector3, acceleration: float, delta: float) -> void:
 	var h := Vector3(velocity.x, 0.0, velocity.z)
-	h = h.move_toward(Vector3(target.x, 0.0, target.z) * move_speed_multiplier, acceleration * delta)
+	h = h.move_toward(Vector3(target.x, 0.0, target.z) * move_speed_multiplier * guard_speed, acceleration * delta)
 	velocity.x = h.x
 	velocity.z = h.z
 
@@ -839,6 +890,8 @@ func _bind_visual() -> void:
 	_update_residue_material()
 	if zones != null:
 		zones.bind()
+	if loadout != null:
+		loadout.bind()
 
 func hull_materials() -> Array[ShaderMaterial]:
 	return _hull_materials
@@ -1087,6 +1140,10 @@ func take_damage(amount: float, hit_position: Vector3, knockback: Vector3 = Vect
 	if invulnerable_time > 0.0 or _blocked_by_front(source_position):
 		FX.impact(hit_position, (source_position - hit_position).normalized(), Color(0.6, 0.95, 1.0), false)
 		return
+	var through: float = loadout.absorb(amount, hit_position, knockback, heavy, source_position)
+	if through <= 0.0:
+		return
+	amount *= through
 	amount *= (1.0 - armor) * damage_taken_multiplier
 	health = maxf(health - amount, 0.0)
 	health_changed.emit(health, max_health)
@@ -1217,6 +1274,7 @@ func _respawn() -> void:
 	facing_yaw = global_rotation.y
 	health = max_health
 	energy = max_energy
+	loadout.refill()
 	invulnerable_time = 2.0
 	frontal_invulnerable_deg = 0.0
 	damage_taken_multiplier = 1.0
@@ -1483,7 +1541,11 @@ func _animate_jet(delta: float) -> void:
 		var nose: float = deg_to_rad(-9.0 if ramming else (-5.0 if boosting else 0.0))
 		# Morro: sigue a la velocidad vertical y adelanta la aceleración vertical (inercia).
 		var vacc: float = clampf(_vert_accel / 40.0, -1.0, 1.0) * 0.35
-		frame.rotation = Vector3((vert + vacc) * deg_to_rad(flight_pitch_deg) + _lean.x * 0.15 + nose, 0.0, _bank)
+		# A velocidad de crucero el morro sigue la trayectoria real (trepar y picar se leen).
+		var hs: float = horizontal_speed()
+		var path: float = atan2(velocity.y, maxf(hs, 1.0)) * 0.85 * smoothstep(18.0, 40.0, hs)
+		var pitch_now: float = lerpf((vert + vacc) * deg_to_rad(flight_pitch_deg), path, smoothstep(18.0, 40.0, hs))
+		frame.rotation = Vector3(pitch_now + _lean.x * 0.15 + nose, 0.0, _bank)
 		frame.position.y = _airframe_base_y + hover
 		_vehicle_trails(boosting, ramming)
 		return
@@ -1494,10 +1556,18 @@ func _animate_jet(delta: float) -> void:
 	var lat: float = clampf(local_v.x / maxf(vehicle_speed * 0.5, 1.0), -1.0, 1.0)
 	# Tierra: se tumba hacia el interior de la curva (giro real × velocidad) y por derrape.
 	var speed_k: float = clampf(horizontal_speed() / maxf(vehicle_speed, 1.0), 0.0, 1.2)
-	var turn_lean: float = clampf(-_yaw_rate * vehicle_turn_bank * speed_k, -1.0, 1.0) * deg_to_rad(9.0) * lean_mult * 1.5
+	# La moto se tumba hacia dentro; un camión o un tanque cargan el peso hacia FUERA.
+	var inward: float = 1.0 if chassis.vehicle == ChassisData.Vehicle.BIKE else -1.0
+	var turn_lean: float = inward * clampf(-_yaw_rate * vehicle_turn_bank * speed_k, -1.0, 1.0) * deg_to_rad(9.0) * lean_mult * 1.5
 	_bank = lerpf(_bank, lat * deg_to_rad(9.0) * lean_mult + turn_lean, 1.0 - exp(-6.0 * delta))
 	_update_suspension(delta, local_v)
-	frame.rotation = Vector3(-_lean.x * 0.06 + (deg_to_rad(-4.0) if boosting else 0.0) + _susp_pitch, 0.0, _bank)
+	# Apoyo real: la carrocería copia la pendiente que pisa (rampas, bordillos).
+	var tilt := Vector2.ZERO
+	if is_on_floor():
+		var fl: Vector3 = global_basis.orthonormalized().inverse() * get_floor_normal()
+		tilt = Vector2(clampf(atan2(fl.z, fl.y), -0.6, 0.6), clampf(-atan2(fl.x, fl.y), -0.6, 0.6))
+	_ground_tilt = _ground_tilt.lerp(tilt, 1.0 - exp(-9.0 * delta / sqrt(maxf(mass, 0.1))))
+	frame.rotation = Vector3(-_lean.x * 0.06 + (deg_to_rad(-4.0) if boosting else 0.0) + _susp_pitch + _ground_tilt.x, 0.0, _bank + _ground_tilt.y)
 	_vehicle_trails(boosting, ramming)
 	var rumble: float = sin(_anim_time * 18.0) * 0.03 if horizontal_speed() > 2.0 else 0.0
 	frame.position.y = _airframe_base_y + rumble + _susp_y
@@ -1549,7 +1619,7 @@ func _update_suspension(delta: float, _local_v: Vector3) -> void:
 	_susp_v += (-k * _susp_y - c * _susp_v) * delta
 	_susp_y = clampf(_susp_y + _susp_v * delta, -0.45, 0.3)
 	# Cabeceo: objetivo por transferencia de peso (acelera = morro arriba).
-	var pitch_target: float = clampf(long_acc / 60.0, -1.0, 1.0) * deg_to_rad(5.0)
+	var pitch_target: float = clampf(long_acc / 60.0, -1.0, 1.0) * deg_to_rad(7.5)
 	_susp_pitch_v += (k * (pitch_target - _susp_pitch) - c * _susp_pitch_v) * delta
 	_susp_pitch = clampf(_susp_pitch + _susp_pitch_v * delta, -0.2, 0.2)
 

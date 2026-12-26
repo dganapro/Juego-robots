@@ -23,6 +23,8 @@ const MF_AIM: int = 4
 const MF_MELEE: int = 8
 const MF_TRANSFORMING: int = 16
 const MF_OVERHEAT: int = 32
+const MF_BLADE: int = 64
+const MF_SHIELD: int = 128
 
 const ZF_PLATES: int = 8
 const ZF_BROKEN: int = 16
@@ -48,6 +50,8 @@ static func encode(s: Dictionary) -> PackedByteArray:
 		f |= MF_MELEE if m.get("melee", false) else 0
 		f |= MF_TRANSFORMING if m.get("transforming", false) else 0
 		f |= MF_OVERHEAT if m.get("overheated", false) else 0
+		f |= MF_BLADE if m.get("blade", false) else 0
+		f |= MF_SHIELD if m.get("shield", false) else 0
 		b.put_u8(int(m.get("slot", 0)))
 		b.put_u8(f)
 		b.put_u8(int(m.get("mode", 0)))
@@ -119,6 +123,8 @@ static func decode(bytes: PackedByteArray) -> Dictionary:
 		m.melee = (f & MF_MELEE) != 0
 		m.transforming = (f & MF_TRANSFORMING) != 0
 		m.overheated = (f & MF_OVERHEAT) != 0
+		m.blade = (f & MF_BLADE) != 0
+		m.shield = (f & MF_SHIELD) != 0
 		m.mode = b.get_u8()
 		m.to_mode = b.get_u8()
 		m.blend = b.get_half()

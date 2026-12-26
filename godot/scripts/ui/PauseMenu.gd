@@ -596,6 +596,12 @@ func _build_settings(area: Control) -> Control:
 	_check(gfx, "Estilo cómic (tinta y sombras duras)", Settings.comic_style, func(v: bool) -> void:
 		Settings.comic_style = v
 		Settings.apply())
+	_check(gfx, "Noche de neón (apagado: atardecer; requiere estilo cómic)", Settings.neon_night, func(v: bool) -> void:
+		Settings.neon_night = v
+		Settings.apply())
+	_check(gfx, "Filtro de visor (líneas y bordes oscuros)", Settings.visor_filter, func(v: bool) -> void:
+		Settings.visor_filter = v
+		Settings.apply())
 	_check(gfx, "Modelos 3D (.glb) donde existan", Settings.glb_models, func(v: bool) -> void:
 		Settings.glb_models = v
 		Settings.apply()
@@ -620,6 +626,15 @@ func _build_settings(area: Control) -> Control:
 	_slider(ctl, "Sensibilidad del mando", Settings.pad_sensitivity, 0.2, 3.0, 0.1, func(v: float) -> void:
 		Settings.pad_sensitivity = v
 		Settings.apply(), false)
+	_slider(ctl, "Distancia de la cámara", Settings.camera_distance, 0.75, 1.5, 0.05, func(v: float) -> void:
+		Settings.camera_distance = v
+		Settings.apply(), true)
+	_check(ctl, "Vista de cabina (primera persona)", Settings.first_person, func(v: bool) -> void:
+		Settings.first_person = v
+		Settings.apply())
+	_slider(ctl, "Balanceo de la cabina (0 = sin mareo)", Settings.cockpit_bob, 0.0, 1.0, 0.1, func(v: float) -> void:
+		Settings.cockpit_bob = v
+		Settings.apply(), true)
 	_check(ctl, "Invertir eje Y", Settings.invert_y, func(v: bool) -> void:
 		Settings.invert_y = v
 		Settings.apply())

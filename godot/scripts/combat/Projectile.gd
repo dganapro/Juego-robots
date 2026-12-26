@@ -327,6 +327,10 @@ func _impact(pos: Vector3, normal: Vector3, collider: Object) -> void:
 	var ctx: bool = GameFeelManager.ally_ctx
 	GameFeelManager.ally_ctx = from_ally
 	var push: Vector3 = velocity.normalized() * knockback
+	if collider is MechaController and (collider as MechaController).loadout.try_reflect(self):
+		GameFeelManager.ally_ctx = ctx
+		_release()
+		return
 	if collider != null and collider.has_method(&"take_damage"):
 		collider.call(&"take_damage", damage, pos, push, heavy, shooter_position, poise_multiplier)
 	if splash_radius > 0.0:

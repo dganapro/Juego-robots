@@ -629,6 +629,62 @@ static func _build_zombies() -> void:
 	s.core_drop_chance = 0.4
 	_save(s, DIR + "zombies/spitter.tres")
 
+	# AVISPA: dron volador, ráfagas con puntería adelantada (DroneZombie).
+	var d := ZombieData.new()
+	d.id = &"drone"
+	d.display_name = "Avispa"
+	d.role = ZombieData.Role.DRONE
+	d.height = 3.2
+	d.max_health = 95.0
+	d.poise = 55.0
+	d.move_speed = 21.0
+	d.acceleration = 38.0
+	d.turn_speed = 7.0
+	d.attack_range = 70.0
+	d.attack_damage = 0.0
+	d.attack_windup = 0.55
+	d.attack_cooldown = 2.8
+	d.preferred_distance = 30.0
+	d.projectile_speed = 95.0
+	d.projectile_damage = 13.0
+	d.threat_cost = 2
+	d.score = 35
+	d.color_glow = Color(1.0, 0.20, 0.45)
+	d.break_gauge = 80.0
+	d.break_stun = 1.2
+	d.part_drop_chance = 0.15
+	d.core_drop_chance = 0.3
+	_save(d, DIR + "zombies/drone.tres")
+
+	# ESCUDERO: muro andante. De frente casi no recibe daño; gira despacio.
+	var g := ZombieData.new()
+	g.id = &"guard"
+	g.display_name = "Escudero"
+	g.role = ZombieData.Role.GUARD
+	g.height = 6.4
+	g.max_health = 360.0
+	g.poise = 170.0
+	g.move_speed = 10.0
+	g.acceleration = 18.0
+	g.turn_speed = 1.5
+	g.attack_range = 8.5
+	g.attack_damage = 65.0
+	g.attack_windup = 0.8
+	g.attack_cooldown = 2.4
+	g.attack_knockback = 26.0
+	g.armor_plates = 340.0
+	g.plate_damage_reduction = 0.96
+	g.threat_cost = 4
+	g.score = 80
+	g.color_skin = Color(0.28, 0.30, 0.40)
+	g.color_glow = Color(1.0, 0.62, 0.15)
+	g.break_gauge = 260.0
+	g.break_stun = 2.2
+	g.break_damage_taken = 1.8
+	g.part_drop_chance = 0.4
+	g.core_drop_chance = 0.6
+	_save(g, DIR + "zombies/guard.tres")
+
 	# COLOSO: jefe cada 5 oleadas (BossZombie: partes rompibles y ataques propios).
 	var c := ZombieData.new()
 	c.id = &"boss"
@@ -700,11 +756,11 @@ static func _build_waves() -> void:
 		[10, {&"runner": 1.0}, 0.55, 14],
 		[16, {&"runner": 1.0}, 0.5, 18],
 		[20, {&"runner": 0.75, &"spitter": 0.25}, 0.5, 20],
-		[26, {&"runner": 0.7, &"brute": 0.15, &"spitter": 0.15}, 0.45, 22],
-		[32, {&"runner": 0.6, &"brute": 0.2, &"spitter": 0.2}, 0.4, 26],
-		[38, {&"runner": 0.55, &"brute": 0.2, &"spitter": 0.25}, 0.4, 28],
-		[46, {&"runner": 0.5, &"brute": 0.25, &"spitter": 0.25}, 0.35, 32],
-		[56, {&"runner": 0.5, &"brute": 0.25, &"spitter": 0.25}, 0.32, 36],
+		[26, {&"runner": 0.60, &"brute": 0.12, &"spitter": 0.12, &"drone": 0.16}, 0.45, 22],
+		[32, {&"runner": 0.55, &"brute": 0.10, &"spitter": 0.12, &"drone": 0.13, &"guard": 0.10}, 0.4, 26],
+		[38, {&"runner": 0.46, &"brute": 0.12, &"spitter": 0.14, &"drone": 0.16, &"guard": 0.12}, 0.4, 28],
+		[46, {&"runner": 0.40, &"brute": 0.15, &"spitter": 0.15, &"drone": 0.17, &"guard": 0.13}, 0.35, 32],
+		[56, {&"runner": 0.38, &"brute": 0.15, &"spitter": 0.15, &"drone": 0.18, &"guard": 0.14}, 0.32, 36],
 	]
 	for i: int in defs.size():
 		var d: Array = defs[i]
