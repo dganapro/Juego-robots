@@ -146,6 +146,18 @@ def bake(E):
         res.append((p, V, F, N, U, C, ao))
     return res
 
+def preview(name, data, obs, mat):
+    """Solo para el .blend: color por vértice parecido al del juego (el del juego lo pone el shader)."""
+    P = {"skin": (.30, .40, .38) if name == "runner" else (.26, .23, .22), "bone": (.70, .64, .50), "metal": (.30, .31, .34), "dark": (.03, .03, .035), "paint": (.30, .36, .42), "glow": (1, .8, .2)}
+    for p, V, F, N, U, C, ao in data:
+        me = obs[p.name].data; col = me.color_attributes.new("Vista", "FLOAT_COLOR", "CORNER")
+        for l in me.loops:
+            r, w = U[l.vertex_index]; c = np.array(P[ROLES[int(r)]]) * (1 - w) + np.array((.42, .08, .07)) * w
+            col.data[l.index].color = (*(c * (.35 + .65 * ao[l.vertex_index])), 1)
+        me.color_attributes.active_color = col; me.color_attributes.render_color_index = len(me.color_attributes) - 1
+    mat.use_nodes = True; nt = mat.node_tree; a = nt.nodes.new("ShaderNodeVertexColor"); a.layer_name = "Vista"
+    b = next(n for n in nt.nodes if n.type == "BSDF_PRINCIPLED"); nt.links.new(a.outputs["Color"], b.inputs["Base Color"]); b.inputs["Roughness"].default_value = .6
+
 def export(name, E, out, blend=None):
     bpy.ops.wm.read_factory_settings(use_empty=True)
     data = bake(E); mats = [bpy.data.materials.new("enemy")]; obs = {}; total = 0; line = []
@@ -163,6 +175,7 @@ def export(name, E, out, blend=None):
         obs[p.name] = ob; total += len(F); line.append("%s %d" % (p.name, len(F)))
     bpy.ops.export_scene.gltf(filepath=os.path.abspath(os.path.join(out, name + ".glb")), export_format='GLB', export_yup=True, export_animations=False,
         export_vertex_color='ACTIVE', export_all_vertex_colors=True, export_texcoords=True, export_normals=True, export_materials='EXPORT')
+    if blend: preview(name, data, obs, mats[0])
     if blend: bpy.ops.wm.save_as_mainfile(filepath=os.path.abspath(os.path.join(blend, name + ".blend")))
     print("%-8s %5d tris · %s" % (name, total, " · ".join(line)))
 
