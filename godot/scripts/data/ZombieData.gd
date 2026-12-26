@@ -57,3 +57,5 @@ enum Role { RUNNER, BRUTE, SPITTER, DRONE, GUARD }
 @export var color_skin: Color = Color(0.36, 0.42, 0.30)
 @export var color_flesh: Color = Color(0.45, 0.16, 0.14)
 @export var color_glow: Color = Color(0.75, 1.0, 0.25)
+## Pintura gastada de los restos de mecha que lleva encima (modelos de Blender).
+@export var color_paint: Color = Color(0.30, 0.36, 0.42)

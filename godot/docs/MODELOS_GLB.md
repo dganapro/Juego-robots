@@ -164,3 +164,19 @@ Regla: **cada disparo sale por la punta de un cañón o tubo visible y en su dir
 - Auditoría: `godot --headless --fixed-fps 60 --path . res://tools/audit_guns.tscn` (con pantalla y `-- <prefijo> [chasis,…]` guarda fotos con las bocas marcadas). `dist` ≈ 0, `tapa` = 0 y `desv` < 8° es lo correcto.
 - Pruebas: filtro `canones`.
 
+
+## 12. Enemigos biomecánicos en Blender
+
+Fuente: `tools/blender/enemies_build.py` (bpy 5.1.2 y scikit-image) → `art/models/enemies/<id>.glb`. Con `--blend <carpeta>` guarda además el `.blend` para abrirlo en Blender.
+
+| Enemigo | Triángulos | Superficies (antes) | Idea |
+|---|---|---|---|
+| Enjambre (`runner`) | 6,1 k | 13 (11) | Depredador flaco con patas de perro, columna de acero y brazo izquierdo de mecha con cuchillas |
+| Blindado (`brute`) | 10,0 k | 15 (15) | Mole con brazo derecho de mecha y tres chapas y yelmo que se rompen; debajo, costillas y núcleo |
+
+- Unidades de diseño: 3,6 de altura; `Zombie.gd` escala por `height / 3.6 × STANCE.size`. Cada malla se llama como su pivote (`Hip_L`, `Knee_L`, `Torso`, `Head`, `Jaw`…). `Plate_*` = placas rompibles.
+- Todo el cuerpo es una superficie por pivote con `enemy_body.gdshader`: UV.x = material (piel, hueso, metal, goma, pintura, luz), UV.y = herida, color R = arista, B = oclusión. Los materiales se comparten por tipo (sano o malherido × brillo).
+- Las versiones livianas a distancia las genera Godot al importar (`meshes/generate_lods`).
+- `Zombie.MODELS` decide quién usa modelo; `STANCE` es la postura de reposo. `_animate_model` apoya siempre el pie más bajo en el suelo. Con menos de 45 % de vida se abren las heridas; al morir cae alejándose del último golpe.
+- El Coloso usa el cuerpo del Blindado hasta tener el suyo. Escupidor, Escudero y Avispa siguen por código.
+- Capturas: `tools/snap_enemies.tscn -- <prefijo> [dusk] [film] [runner,brute]`. Prueba: filtro `enemigos`.

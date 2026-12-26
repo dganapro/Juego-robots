@@ -165,6 +165,7 @@ func _run() -> void:
 	await _test_modelos_merge_chassis()
 	await _test_modelos_hull_material()
 	await _test_modelos_merge_zombies()
+	await _test_enemy_models()
 	await _test_t1_loft_outward()
 	await _test_t1_jet_v2_contract()
 	await _test_t1_fold_to_jet()
@@ -356,6 +357,8 @@ func _run_only(group: String) -> void:
 			await _test_ui_touch_click_alignment()
 			await _test_ui_popup_alignment()
 			await _test_ui_no_blockers_after_close()
+		"enemigos":
+			await _test_enemy_models()
 		"modelos":
 			await _test_modelos_hullmesh()
 			await _test_modelos_merge_chassis()
@@ -5151,6 +5154,56 @@ func _test_modelos_merge_zombies() -> void:
 	_check("Modelos: zombis fusionados por pivote (≤ 60 % de llamadas) con placas y saco intactos",
 		worst <= 0.6 and parts_ok, "peor %.2f · %s · piezas %s" % [worst, ", ".join(detail), parts_ok])
 
+
+## Enemigos de Blender: pivotes completos, presupuesto, pies en el suelo, heridas y placas.
+func _test_enemy_models() -> void:
+	var ok: bool = true
+	var detail: PackedStringArray = []
+	for spec: Array in [["runner", 14, 6500, 0], ["brute", 15, 10500, 4]]:
+		var z := _spawn_zombie_off(String(spec[0]))
+		await _frames(2)
+		var miss: int = 0
+		for n: String in ["Torso", "Head", "Jaw", "Shoulder_L", "Elbow_L", "Hip_L", "Knee_L", "Shoulder_R", "Elbow_R", "Hip_R", "Knee_R"]:
+			miss += 0 if z._pivots.has(StringName(n)) else 1
+		var draws: int = _draws(z.get_node("Visual"))
+		var tris: int = 0
+		for n: Node in z._visual.find_children("*", "MeshInstance3D", true, false):
+			tris += ((n as MeshInstance3D).mesh.surface_get_arrays(0)[Mesh.ARRAY_INDEX] as PackedInt32Array).size() / 3
+		# Marcha a punta de velocidad: el pie más bajo no flota ni se hunde.
+		z._scale_var = 1.0
+		z._visual.scale = Vector3.ONE
+		z.velocity = Vector3.FORWARD * z.data.move_speed
+		var worst: float = 0.0
+		for i: int in 90:
+			z._animate(1.0 / 60.0)
+			if i % 6 != 0:
+				continue
+			var low: float = INF
+			for sn: String in ["L", "R"]:
+				var foot := z._pivots.get(StringName("Ankle_" + sn), z._pivots[StringName("Knee_" + sn)]) as Node3D
+				var body := foot.get_node("Body") as MeshInstance3D
+				for v: Vector3 in body.mesh.surface_get_arrays(0)[Mesh.ARRAY_VERTEX] as PackedVector3Array:
+					low = minf(low, (body.global_transform * v).y - z.global_position.y)
+			worst = maxf(worst, absf(low))
+		# Malherido y de vuelta al pool: cambia el material compartido, no crea uno por enemigo.
+		var healthy: Material = z._body_meshes[0].material_override
+		z.take_damage(z.data.max_health * 0.7, z.get_aim_point(), Vector3.ZERO, false, z.global_position + Vector3.BACK * 9.0)
+		var hurt: bool = z._wounded and z._body_meshes[0].material_override != healthy
+		z.deactivate()
+		z.activate(z.global_position)
+		var healed: bool = not z._wounded and z._body_meshes[0].material_override == healthy
+		ok = ok and miss == 0 and draws <= int(spec[1]) and tris <= int(spec[2]) and z._plate_nodes.size() == int(spec[3]) and worst < 0.12 * z._ms and hurt and healed
+		detail.append("%s: faltan %d · %d sup · %d tri · pie %.2f m · herida %s/%s" % [spec[0], miss, draws, tris, worst, hurt, healed])
+		z.queue_free()
+	await _frames(1)
+	_check("Enemigos de Blender: pivotes, presupuesto, pies en el suelo, heridas y placas", ok, " | ".join(detail))
+
+func _spawn_zombie_off(id: String) -> Zombie:
+	var z := Zombie.create(load("res://data/zombies/%s.tres" % id))
+	main.add_child(z)
+	z.activate(Vector3(0.0, 0.0, 60.0))
+	z.set_physics_process(false)
+	return z
 
 # =====================================================================
 # T1: transformación mecánica GV-3 y caza con superficies lisas

@@ -68,6 +68,26 @@ var _net_hp: float = 1.0
 var killed_by_ally: bool = false
 ## Dificultad 0..1 que fija WaveDirector: puntería, cadencia y rodeos. 0 = primeras oleadas.
 var skill: float = 0.0
+## Modelo de Blender (tools/blender/enemies_build.py). Sin entrada = cuerpo por código.
+## El Coloso usa el del Blindado hasta tener el suyo.
+const MODELS: Dictionary = {&"runner": "runner", &"brute": "brute", &"boss": "brute"}
+## Postura de reposo en radianes: muslo, rodilla, pie y largo de cada tramo. "foot" es el giro del
+## pie respecto al suelo o, sin pivote Ankle, el que trae de fábrica respecto a la pantorrilla.
+const STANCE: Dictionary = {
+	"runner": {"size": 1.2, "hip": 0.70, "knee": -1.48, "foot": 0.44, "len": Vector3(0.72, 0.70, 0.42), "stride": 0.62, "lift": 0.75},
+	"brute": {"size": 1.0, "hip": 0.20, "knee": -0.36, "foot": 0.16, "len": Vector3(0.62, 0.47, 0.16), "stride": 0.46, "lift": 0.65},
+}
+## Con menos vida que esto se le abren las heridas.
+const HURT_AT: float = 0.45
+var _model: String = ""
+var _ms: float = 1.0   # escala del modelo (unidades de diseño → metros)
+var _power: float = 2.0
+var _body_meshes: Array[MeshInstance3D] = []
+var _wounded: bool = false
+var _hit_from: Vector3 = Vector3.ZERO
+var _fall_axis: Vector3 = Vector3.LEFT
+static var _model_cache: Dictionary = {}
+
 static var _halo_mesh: TorusMesh
 static var _halo_mats: Dictionary = {}
 
@@ -123,6 +143,8 @@ func activate(pos: Vector3) -> void:
 	_visual.scale = Vector3.ONE * _scale_var
 	_visual.rotation = Vector3.ZERO
 	_visual.position = Vector3.ZERO
+	_hit_from = Vector3.ZERO
+	_set_hurt(false)
 	_set_overlay(false)
 	if _halo != null:
 		_halo.visible = false
@@ -387,6 +409,8 @@ func take_damage(amount: float, hit_position: Vector3, knockback: Vector3 = Vect
 	if _broken_t > 0.0:
 		amount *= data.break_damage_taken
 	health -= amount
+	_hit_from = source_position
+	_set_hurt(health < data.max_health * HURT_AT)
 	_poise_dmg += amount * poise_multiplier * (1.5 if heavy else 1.0)
 	_flinch = 1.0
 	# Malabares: un empuje vertical fuerte lo deja en el aire (combo aéreo).
@@ -499,6 +523,7 @@ func _break_plates() -> void:
 
 func _die(hit_position: Vector3) -> void:
 	_set_state(Z.DEAD)
+	_aim_fall()
 	FX.gore(hit_position, Vector3.UP, true)
 	FX.ground_stain(global_position, data.height * 0.35)
 	_play(&"death", 1.0 / sqrt(_mass))
@@ -539,6 +564,7 @@ func _net_step(delta: float) -> void:
 		_flash()
 		_flinch = 1.0
 	_net_hp = hp
+	_set_hurt(hp < HURT_AT)
 	if not t.plates and plates > 0.0:
 		_break_plates()
 	_broken_t = 1.0 if t.broken else 0.0
@@ -552,6 +578,7 @@ func net_kill() -> void:
 	if not active:
 		return
 	_set_state(Z.DEAD)
+	_aim_fall()
 	FX.gore(get_aim_point(), Vector3.UP, true)
 	FX.ground_stain(global_position, data.height * 0.35)
 	_play(&"death", 1.0 / sqrt(_mass))
@@ -565,7 +592,12 @@ func net_kill() -> void:
 func _animate_death(delta: float) -> void:
 	_state_t += delta
 	var k: float = clampf(_state_t / 0.6, 0.0, 1.0)
-	_visual.rotation.x = lerpf(0.0, -1.45, k * k)
+	if _model != "":
+		# Ceden las rodillas y cae hacia donde lo empujó el último golpe.
+		_visual.basis = Basis(_fall_axis, 1.45 * k * k)
+		_limp(1.0 - exp(-10.0 * delta))
+	else:
+		_visual.rotation.x = lerpf(0.0, -1.45, k * k)
 	_visual.position.y = -data.height * 0.15 * k
 	_visual.scale = Vector3.ONE * _scale_var * (1.0 - 0.25 * maxf(k - 0.6, 0.0) / 0.4)
 	velocity.x = move_toward(velocity.x, 0.0, 30.0 * delta)
@@ -614,7 +646,11 @@ func _set_state(s: Z) -> void:
 	state = s
 	_state_t = 0.0
 	if _glow_mat != null:
-		_glow_mat.emission_energy_multiplier = 7.0 if s == Z.WINDUP else (4.0 if _broken_t > 0.0 else 2.0)
+		var e: float = 7.0 if s == Z.WINDUP else (4.0 if _broken_t > 0.0 else 2.0)
+		_glow_mat.emission_energy_multiplier = e
+		if e != _power:
+			_power = e
+			_sync_body()
 
 func _brake(delta: float, friction: float) -> void:
 	var h := Vector3(velocity.x, 0.0, velocity.z).move_toward(Vector3.ZERO, friction * delta)
@@ -717,6 +753,10 @@ func _build() -> void:
 	_visual.name = "Visual"
 	add_child(_visual)
 	var s: float = h / 3.6
+	if merge_enabled and MODELS.has(data.id):
+		_build_model(MODELS[data.id], s)
+		_finish_build()
+		return
 	var width: float = 1.6 if brute else (1.1 if spitter else (1.35 if guard else 0.95))
 	var leg_len: float = (1.25 if brute else 1.45) * s
 	for side: int in [-1, 1]:
@@ -851,7 +891,183 @@ func _hunch() -> float:
 			return deg_to_rad(-18.0)
 	return deg_to_rad(-12.0)
 
+# =====================================================================
+# Cuerpo modelado en Blender
+# =====================================================================
+## Mallas y pivotes de un .glb: se leen una vez y las comparte todo el pool.
+static func _model_parts(model: String) -> Array:
+	if not _model_cache.has(model):
+		var root: Node = (load("res://art/models/enemies/%s.glb" % model) as PackedScene).instantiate()
+		var list: Array = []
+		for n: Node in root.find_children("*", "MeshInstance3D", true, false):
+			var mi := n as MeshInstance3D
+			var up: Node = mi.get_parent()
+			list.append({"name": String(mi.name), "parent": String(up.name) if up is MeshInstance3D else "", "pos": mi.position, "mesh": mi.mesh})
+		root.free()
+		_model_cache[model] = list
+	return _model_cache[model]
+
+## Los pivotes van en metros y sin escala (el Coloso cuelga de ellos sus partes); la malla, escalada.
+func _build_model(model: String, s: float) -> void:
+	_model = model
+	s *= float(STANCE[model].size)
+	_ms = s
+	for d: Dictionary in _model_parts(model):
+		var up: Node3D = _pivots[StringName(d.parent)] if d.parent != "" else _visual
+		var plate: bool = String(d.name).begins_with("Plate_")
+		var mi := MeshInstance3D.new()
+		mi.mesh = d.mesh
+		mi.scale = Vector3.ONE * s
+		if plate:
+			mi.name = d.name
+			mi.position = (d.pos as Vector3) * s
+			up.add_child(mi)
+			_plate_nodes.append(mi)
+		else:
+			_pivot(up, d.name, (d.pos as Vector3) * s).add_child(mi)
+			mi.name = "Body"
+		mi.material_override = _body_material()
+		if d.name == "Jaw":
+			mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		_body_meshes.append(mi)
+
+## Materiales compartidos por tipo: sano o malherido, con el brillo normal, cargando o roto.
+func _body_material() -> Material:
+	var k: String = "%s_body_%s_%d" % [data.id, _wounded, int(_power)]
+	if _skin_cache.has(k):
+		return _skin_cache[k]
+	var m := ShaderMaterial.new()
+	m.shader = load("res://art/zombie/enemy_body.gdshader")
+	m.set_shader_parameter(&"skin", data.color_skin)
+	m.set_shader_parameter(&"flesh", data.color_flesh)
+	m.set_shader_parameter(&"glow", data.color_glow)
+	m.set_shader_parameter(&"paint", data.color_paint)
+	m.set_shader_parameter(&"hurt", 1.0 if _wounded else 0.0)
+	m.set_shader_parameter(&"detail", sqrt(_ms))
+	m.set_shader_parameter(&"relief", _ms)
+	m.set_shader_parameter(&"power", _power)
+	_skin_cache[k] = m
+	return m
+
+func _set_hurt(on: bool) -> void:
+	if on != _wounded:
+		_wounded = on
+		_sync_body()
+
+func _sync_body() -> void:
+	if _body_meshes.is_empty():
+		return
+	var m: Material = _body_material()
+	for mi: MeshInstance3D in _body_meshes:
+		mi.material_override = m
+
+## Eje para caer alejándose del último golpe (sin dato: de frente).
+func _aim_fall() -> void:
+	var d := Vector3.ZERO
+	if _hit_from != Vector3.ZERO:
+		d = global_basis.inverse() * (global_position - _hit_from)
+	d.y = 0.0
+	_fall_axis = Vector3.UP.cross(d.normalized()) if d.length() > 0.5 else Vector3.LEFT
+
+func _limp(k: float) -> void:
+	for sn: String in ["L", "R"]:
+		_rx(StringName("Hip_" + sn), 0.9 if sn == "L" else 0.5, k)
+		_rx(StringName("Knee_" + sn), -1.5, k)
+		_rx(StringName("Shoulder_" + sn), 0.5, k)
+		_rx(StringName("Elbow_" + sn), 0.3, k)
+	_rx(&"Head", -0.5, k)
+	_rx(&"Jaw", -0.7, k)
+
+## Marcha con piernas flexionadas: el pie de apoyo siempre toca el suelo y el cuerpo sube y baja con él.
+func _animate_model(delta: float) -> void:
+	var st: Dictionary = STANCE[_model]
+	var heavy: bool = _model == "brute"
+	var hs: float = Vector2(velocity.x, velocity.z).length()
+	var ratio: float = clampf(hs / maxf(data.move_speed, 1.0), 0.0, 1.3)
+	_phase += hs / (data.height * 0.9) * TAU * 0.5 * delta
+	var limp: bool = state == Z.STAGGER or state == Z.AIRBORNE
+	var k: float = 1.0 - exp(-(9.0 if heavy else 15.0) * delta)
+	var fast: float = 1.0 - exp(-24.0 * delta) if state == Z.RECOVER else k   # el golpe baja de un tirón
+	var sw: float = sin(_phase)
+	var ln: Vector3 = st.len
+	var reach: float = 0.0
+	for side: int in [-1, 1]:
+		var sn: String = "L" if side < 0 else "R"
+		var ph: float = _phase if side < 0 else _phase + PI
+		# Cojea: la pierna izquierda da el paso corto y arrastra el pie.
+		var gait: float = ratio * (0.72 if side < 0 and (heavy or _wounded) else 1.0)
+		var hip: float = float(st.hip) + sin(ph) * float(st.stride) * gait
+		var knee: float = float(st.knee) - maxf(cos(ph), 0.0) * float(st.lift) * gait
+		var foot: float = float(st.foot) - maxf(-sin(ph), 0.0) * 0.45 * gait
+		if state == Z.LEAP or state == Z.AIRBORNE:
+			hip = 1.1 + 0.25 * side
+			knee = -1.7
+			foot = -0.3
+		elif state == Z.WINDUP:
+			hip += 0.22
+			knee -= 0.40
+		_rx(StringName("Hip_" + sn), hip, k)
+		_rx(StringName("Knee_" + sn), knee, k)
+		var a: float = (_pivots[StringName("Hip_" + sn)] as Node3D).rotation.x
+		var b: float = a + (_pivots[StringName("Knee_" + sn)] as Node3D).rotation.x
+		var ankle := _pivots.get(StringName("Ankle_" + sn)) as Node3D
+		var down: float = ln.z * cos(foot)
+		if ankle != null:
+			ankle.rotation.x = foot - b
+		else:   # apoya la punta o el talón, el que quede más abajo
+			foot = b + float(st.foot)
+			down = ln.z * cos(foot) + maxf(-0.46 * sin(foot), 0.18 * sin(foot))
+		reach = maxf(reach, ln.x * cos(a) + ln.y * cos(b) + down)
+	if state != Z.AIRBORNE:
+		_visual.position.y = (reach * _ms - (_pivots[&"Hip_L"] as Node3D).position.y) * _scale_var
+	# Brazos: [hombro izq., codo izq., hombro der., codo der.]
+	var arms := Vector4(0.45, 0.55, 0.30, 0.30) if heavy else Vector4(1.05, 0.55, 0.95, 0.65)
+	var push: float = 0.28 if heavy else 0.55
+	var lean: float = -0.30 if heavy else -0.72 - 0.12 * ratio
+	var jaw: float = 0.18 + 0.08 * sin(_state_t * 5.0)
+	match state:
+		Z.WINDUP:
+			arms = Vector4(0.9, 0.9, 2.75, 0.55) if heavy else Vector4(2.5, 0.9, 2.2, 1.1)
+			lean = 0.12 if heavy else -0.35
+			push = 0.0
+			jaw = 0.75
+		Z.RECOVER:
+			arms = Vector4(0.3, 0.3, 0.75, 0.05) if heavy else Vector4(0.7, 0.15, 0.5, 0.25)
+			lean = -0.72 if heavy else -1.0
+			push = 0.0
+		Z.LEAP:
+			arms = Vector4(2.3, 0.5, 2.1, 0.6)
+			lean = -0.9
+			jaw = 0.8
+		Z.STAGGER, Z.AIRBORNE:
+			var f: float = sin(_state_t * 8.0) * 0.25
+			arms = Vector4(0.2 + f, 0.5, 0.25 - f, 0.35)
+			lean = 0.22
+			jaw = 0.55
+	lean += _flinch * (0.18 if heavy else 0.35)
+	_rx(&"Shoulder_L", arms.x - sw * push * ratio, fast)
+	_rx(&"Elbow_L", arms.y, fast)
+	_rx(&"Shoulder_R", arms.z + sw * push * ratio * (0.5 if heavy else 1.0), fast)
+	_rx(&"Elbow_R", arms.w, fast)
+	var torso := _pivots[&"Torso"] as Node3D
+	torso.rotation.x = lerpf(torso.rotation.x, lean, fast)
+	torso.rotation.y = lerpf(torso.rotation.y, sw * 0.16 * ratio + (0.35 if heavy and state == Z.WINDUP else 0.0), k)
+	# El peso se va al pie de apoyo; el Blindado, además, cuelga hacia su brazo.
+	torso.rotation.z = lerpf(torso.rotation.z, cos(_phase) * (0.10 if heavy else 0.05) * ratio - (0.07 if heavy else 0.0), k)
+	var head := _pivots[&"Head"] as Node3D
+	head.rotation.x = lerpf(head.rotation.x, -0.25 if limp else -torso.rotation.x * 0.85, k)
+	head.rotation.z = lerpf(head.rotation.z, 0.5 if limp else sin(_phase * 0.5 + _state_t * 1.3) * 0.12, k)
+	head.rotation.y = -torso.rotation.y
+	_rx(&"Jaw", -jaw, k)
+	if state == Z.AIRBORNE:
+		_visual.rotation.x = lerpf(_visual.rotation.x, 0.6, k)
+	elif _visual.rotation.x != 0.0:
+		_visual.rotation.x = lerpf(_visual.rotation.x, 0.0, k)
+
 func _animate(delta: float) -> void:
+	if _model != "":
+		_animate_model(delta)
+		return
 	var hs: float = Vector2(velocity.x, velocity.z).length()
 	var ratio: float = clampf(hs / maxf(data.move_speed, 1.0), 0.0, 1.4)
 	_phase += hs / (data.height * 0.9) * TAU * 0.5 * delta

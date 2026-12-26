@@ -12,6 +12,7 @@ const TOON: String = "res://art/style/toon_common.gdshaderinc"
 const TARGETS: Dictionary = {
 	"res://art/mecha/mecha_hull.gdshader": [1.5, 1.4, 0.95, "METALLIC = 0.0; ROUGHNESS = clamp(ROUGHNESS, 0.25, 0.8); SPECULAR = 0.0; RIM = 0.0; EMISSION *= mix(1.0, 0.35, clamp(seam * (1.0 - overdrive), 0.0, 1.0));"],
 	"res://art/zombie/zombie_skin.gdshader": [1.2, 1.7, 0.62, "ALBEDO *= vec3(1.02, 1.22, 0.84); ROUGHNESS = 0.9; SPECULAR = 0.0; RIM = 0.0;"],
+	"res://art/zombie/enemy_body.gdshader": [1.2, 1.25, 0.85, "METALLIC = 0.0; SPECULAR = 0.0; RIM = 0.0;"],
 	"res://art/env/concrete.gdshader": [0.0, 1.0, 0.92, "ALBEDO *= vec3(1.0, 0.93, 0.88); ROUGHNESS = 1.0; SPECULAR = 0.0;"],
 	"res://art/env/steel.gdshader": [0.0, 1.35, 0.85, "METALLIC = 0.0; ROUGHNESS = 0.9; SPECULAR = 0.0;"],
 	"res://art/env/asphalt.gdshader": [0.0, 0.9, 0.66, """ALBEDO *= vec3(0.92, 0.90, 1.08);
@@ -26,6 +27,7 @@ const TARGETS: Dictionary = {
 const CEL_TARGETS: Dictionary = {
 	"res://art/mecha/mecha_hull.gdshader": [1.3, 1.30, 1.18, "ALBEDO *= 0.88 / (1.0 - seam * panel_depth * 0.75); METALLIC = 0.0; ROUGHNESS = clamp(ROUGHNESS, 0.2, 0.97); SPECULAR = 0.0; RIM = 0.0; EMISSION *= mix(1.0, 0.45, clamp(seam * (1.0 - overdrive), 0.0, 1.0));"],
 	"res://art/zombie/zombie_skin.gdshader": [1.2, 1.35, 0.95, "ALBEDO *= vec3(1.10, 1.08, 0.82); ROUGHNESS = 0.8; SPECULAR = 0.0; RIM = 0.0;"],
+	"res://art/zombie/enemy_body.gdshader": [1.2, 1.12, 0.95, "METALLIC = 0.0; SPECULAR = 0.0; RIM = 0.0; EMISSION += ALBEDO * 0.25;"],
 	"res://art/env/concrete.gdshader": [0.0, 1.0, 1.12, "ALBEDO *= vec3(1.0, 0.95, 0.88); ALBEDO = mix(ALBEDO, vec3(0.80, 0.45, 0.13), smoothstep(3.2, 0.0, wpos.y + 1.6 * fbm(wpos * 0.25)) * 0.75); ROUGHNESS = 1.0; SPECULAR = 0.0;"],
 	"res://art/env/steel.gdshader": [0.0, 1.35, 1.05, "METALLIC = 0.0; ROUGHNESS = 0.7; SPECULAR = 0.0;"],
 	"res://art/env/asphalt.gdshader": [0.0, 0.9, 0.86, """ALBEDO *= vec3(1.12, 1.0, 0.92);
@@ -70,6 +72,7 @@ const NEON_EXTRA: Dictionary = {
 	EMISSION += (nz_c * nz_l * 0.42 * nz_f + nz_m * nz_b * 1.25 * nz_p) * step(0.6, wnorm.y);""",
 	"res://art/mecha/mecha_hull.gdshader": "\n\tEMISSION += ALBEDO * vec3(0.24, 0.25, 0.30);",
 	"res://art/zombie/zombie_skin.gdshader": "\n\tEMISSION += ALBEDO * vec3(0.16, 0.22, 0.20);",
+	"res://art/zombie/enemy_body.gdshader": "\n\tEMISSION += ALBEDO * vec3(0.05, 0.07, 0.12);",
 }
 
 ## Noche de neón (solo CEL). La fija Ajustes antes de set_style.
@@ -204,7 +207,7 @@ static func outline(root: Node) -> void:
 				mats.append(mi.get_active_material(i))
 		for mat: Variant in mats:
 			var sm := mat as ShaderMaterial
-			if sm != null and sm.shader != null and (sm.shader.resource_path.ends_with("mecha_hull.gdshader") or sm.shader.resource_path.ends_with("zombie_skin.gdshader")):
+			if sm != null and sm.shader != null and (sm.shader.resource_path.ends_with("mecha_hull.gdshader") or sm.shader.resource_path.contains("/zombie/")):
 				sm.next_pass = _ink if current == Style.PAINTED else null  # B dibuja su contorno en el píxel
 
 ## Copas otoñales tras el muro, al pie de los muros y junto a las ruinas (sin colisión, 1 MultiMesh).
