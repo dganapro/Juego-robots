@@ -63,6 +63,11 @@ var _online_btn: Button
 var covered: bool = false
 var _saved_run: Dictionary = {}
 var _hint: Label
+## Modo de juego (solo al empezar partida): nivel con final o Supervivencia.
+var _mode_bar: HBoxContainer
+var _mode_buttons: Array[Button] = []
+var level_number: int = 1
+var _privacy: Label
 var _loading: Control
 var _loading_label: Label
 var _loading_bar: ProgressBar
@@ -100,6 +105,10 @@ func open(list: Array[ChassisData], current: ChassisData, pause_game: bool, canc
 	_loading_t = -1.0
 	_loading.visible = false
 	_back_btn.visible = cancelable
+	# Entre oleadas y como invitado el modo ya está decidido.
+	_mode_bar.visible = not cancelable and not NetSession.is_client()
+	_privacy.visible = not cancelable and Settings.telemetry
+	set_level(1 if not LevelProgress.is_done(1) else level_number)
 	_title.text = "HANGAR · CAMBIAR DE MECHA" if cancelable else "HANGAR · ELIGE TU MECHA"
 	if pause_game and not get_tree().paused and not NetSession.blocks_pause():
 		get_tree().paused = true
@@ -210,6 +219,15 @@ func _build() -> void:
 	NetSession.update_found.connect(_refresh_online)
 	_refresh_online()
 	_hint = _label(_root, "", 17, C_DIM)
+	_mode_bar = HBoxContainer.new()
+	_mode_bar.add_theme_constant_override(&"separation", 8)
+	_root.add_child(_mode_bar)
+	for n: int in [1, 0]:
+		var b := _button(_mode_bar, "NIVEL %d" % n if n > 0 else "SUPERVIVENCIA", 17, Vector2(0, MODE_H))
+		b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		b.pressed.connect(set_level.bind(n))
+		_mode_buttons.append(b)
+	_privacy = _label(_root, "Contamos las partidas con un número al azar, sin tu nombre ni correo. Se apaga en Pausa, Estadísticas.", 16, Color(C_HUD, 0.75))
 	# Pantalla de carga
 	_loading = ColorRect.new()
 	(_loading as ColorRect).color = Color(0.01, 0.02, 0.03, 0.97)
@@ -290,6 +308,24 @@ func _style_button(b: Button, accent: Color) -> void:
 	b.add_theme_color_override(&"font_color", C_TEXT)
 	b.add_theme_color_override(&"font_hover_color", Color.WHITE)
 
+## 0 = Supervivencia.
+func set_level(n: int) -> void:
+	level_number = n
+	for i: int in _mode_buttons.size():
+		var on: bool = (i == 0) == (n > 0)
+		_style_button(_mode_buttons[i], C_WARN if on else C_HUD)
+		if on:   # relleno: los robots de abajo también tienen borde naranja
+			for st: StringName in [&"normal", &"hover"]:
+				(_mode_buttons[i].get_theme_stylebox(st) as StyleBoxFlat).bg_color = Color(C_WARN, 0.9)
+			for k: StringName in [&"font_color", &"font_hover_color"]:
+				_mode_buttons[i].add_theme_color_override(k, Color(0.05, 0.04, 0.02))
+
+## Nivel elegido para la partida nueva (null = Supervivencia).
+func chosen_level() -> LevelData:
+	return LevelData.by_number(level_number) if _mode_bar.visible else null
+
+const MODE_H: float = 56.0
+
 # =====================================================================
 # Diseño (posiciones calculadas: se prueba en 19,5:9, 20:9 y tablet)
 # =====================================================================
@@ -313,6 +349,11 @@ func layout_for(s: Vector2) -> Dictionary:
 	var vw: float = (s.x - m - info_w - 24.0) - vx
 	rects["view"] = Rect2(vx, top, vw, s.y - top - 170.0)
 	rects["forms"] = Rect2(vx, s.y - 150.0, vw, 60.0)
+	var list_full: Rect2 = rects.list
+	rects["modes"] = Rect2(list_full.position, Vector2(list_w, MODE_H))
+	if _mode_bar.visible:
+		rects["list"] = Rect2(m, top + MODE_H + 12.0, list_w, list_full.size.y - MODE_H - 12.0)
+	rects["privacy"] = Rect2(m, s.y - 28.0, vx + vw - m, 24.0)
 	rects["hint"] = Rect2(m, s.y - 60.0, vx + vw - m, 30.0)
 	_place(_title, rects.title)
 	_place(_back_btn, rects.back)
@@ -324,6 +365,8 @@ func layout_for(s: Vector2) -> Dictionary:
 	_place(_view_frame, rects.view)
 	_place(_form_bar, rects.forms)
 	_place(_hint, rects.hint)
+	_place(_mode_bar, rects.modes)
+	_place(_privacy, rects.privacy)
 	if _view_container != null:
 		_place(_view_container, rects.view.grow(-6.0))
 	var row_h: float = clampf((rects.list.size.y - 8.0 * maxf(chassis_list.size() - 1, 0)) / maxf(chassis_list.size(), 1), 64.0, 116.0)
@@ -727,7 +770,8 @@ func offer_run(run: Dictionary) -> void:
 	_saved_run = run
 	_continue_btn.visible = _open and not can_cancel and not run.is_empty()
 	if _continue_btn.visible:
-		_continue_btn.text = "CONTINUAR · OLEADA %d" % (int(run.wave) + 1)
+		var lv: int = int(run.get("level", 0))
+		_continue_btn.text = "CONTINUAR · %sOLEADA %d" % ["NIVEL %d · " % lv if lv > 0 else "", int(run.wave) + 1]
 		var c: ChassisData = RunSave.chassis_of(run)
 		if c != null and chassis_list.has(c):
 			_select(chassis_list.find(c))

@@ -5,14 +5,14 @@ extends RefCounted
 ## posiciones de zombis y velocidades en media precisión (16 bits), ángulos en 8 bits.
 ##
 ## Diccionario de entrada/salida:
-##   tick, phase, wave, score, kills, time_left, alive
+##   tick, phase, wave, score, kills, time_left, alive, level (0 = Supervivencia)
 ##   mechas:  Array[Dictionary] (slot, alive, on_floor, aiming, melee, mode, to_mode,
 ##            blend, pos, vel, yaw, cam_yaw, cam_pitch, hp, hp_max, en, en_max,
 ##            burst, heat, overheated, melee_t, sweep, spin, lock, thrust, state)
 ##   zombies: Array[Dictionary] (id, type, state, plates, broken, pos, yaw, vel, hp, brk)
 ##   pickups: Array[Dictionary] (id, kind, rarity, pos)
 
-const VERSION: int = 1
+const VERSION: int = 2
 ## Nombres de estado del mecha que viajan como índice (etiqueta del HUD).
 const STATES: Array[StringName] = [&"Idle", &"Walk", &"Airborne", &"QuickBoost", &"Transform",
 	&"FlightMode", &"Stagger", &"MeleeAttack", &"FullBurst", &"VehicleMode"]
@@ -38,6 +38,7 @@ static func encode(s: Dictionary) -> PackedByteArray:
 	b.put_u16(int(s.get("kills", 0)) & 0xFFFF)
 	b.put_half(float(s.get("time_left", 0.0)))
 	b.put_u8(int(s.get("alive", 0)))
+	b.put_u8(int(s.get("level", 0)))
 	var mechas: Array = s.get("mechas", [])
 	b.put_u8(mechas.size())
 	for m: Dictionary in mechas:
@@ -108,6 +109,7 @@ static func decode(bytes: PackedByteArray) -> Dictionary:
 	s.kills = b.get_u16()
 	s.time_left = b.get_half()
 	s.alive = b.get_u8()
+	s.level = b.get_u8()
 	var mechas: Array = []
 	for i: int in b.get_u8():
 		var m: Dictionary = {}

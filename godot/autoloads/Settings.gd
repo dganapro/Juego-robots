@@ -135,6 +135,8 @@ var invert_y: bool = false
 var show_hints: bool = true
 ## Celular: la guía de botones ya salió sola una vez (se repite desde Pausa).
 var touch_guide_seen: bool = false
+## Medición de uso sin datos personales (Telemetry). Se apaga en Pausa → Estadísticas.
+var telemetry: bool = true
 var touch_controls: bool = true
 # --- Táctil pro (Etapa 4.5): distribución, joystick, cámara, gestos, vibración ---
 var touch_layout: TouchLayout = TouchLayout.new()
@@ -210,6 +212,7 @@ func save_settings() -> Error:
 	cf.set_value("display", "max_fps", max_fps)
 	cf.set_value("display", "adaptive", adaptive)
 	cf.set_value("game", "squad_size", squad_size)
+	cf.set_value("game", "telemetry", telemetry)
 	cf.set_value("graphics", "quality", int(quality))
 	cf.set_value("graphics", "profiles", PROFILES.size())  # 4 = con Ultra (informativo)
 	cf.set_value("graphics", "quality_auto", quality_auto)
@@ -247,6 +250,7 @@ func load_settings() -> bool:
 		res_height = RES_AUTO
 	max_fps = int(cf.get_value("display", "max_fps", max_fps))
 	squad_size = clampi(int(cf.get_value("game", "squad_size", squad_size)), 0, SquadController.MAX_ALLIES)
+	telemetry = bool(cf.get_value("game", "telemetry", telemetry))
 	adaptive = bool(cf.get_value("display", "adaptive", adaptive))
 	quality = clampi(int(cf.get_value("graphics", "quality", int(quality))), 0, PROFILES.size() - 1) as Quality
 	# Archivos anteriores sin la clave: si ya tenían una calidad guardada, respetarla.

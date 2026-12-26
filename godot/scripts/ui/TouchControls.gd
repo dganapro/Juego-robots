@@ -351,7 +351,9 @@ func _input(event: InputEvent) -> void:
 			_button_touches.erase((event as InputEventScreenTouch).index)   # p. ej. el dedo que pulsó II
 		_forward_to_gui(event)
 		return
-	if hud != null and hud.is_hangar_screen_open():
+	if hud != null and (hud.is_hangar_screen_open() or hud.is_result_open()):
+		if hud.is_result_open():
+			_release_everything()   # el dedo que atacaba al caer el último enemigo
 		_forward_to_gui(event)   # hangar GB4 (al inicio no hay pausa): toques = clics
 		return
 	if not Settings.touch_controls and not (hud != null and hud.is_picker_open()):
@@ -429,6 +431,8 @@ func _on_touch(t: InputEventScreenTouch) -> void:
 		# Con el hangar o las cartas abiertas, un toque elige.
 		if hud != null and hud.is_picker_open():
 			hud.pick_at(t.position)
+			return
+		if hud != null and hud.coach != null and hud.coach.try_touch(t.position):
 			return
 		# Tocar la Temperatura en zona ámbar/roja = purga (sin botón extra).
 		if hud != null and hud.try_touch_purge(t.position):

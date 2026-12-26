@@ -199,6 +199,7 @@ func _run() -> void:
 	await _run_only("sonido")
 	await _run_only("cuerpo")
 	await _run_only("comandos")
+	await _run_only("nivel")
 
 	_finish()
 
@@ -211,6 +212,12 @@ func _finish() -> void:
 
 func _run_only(group: String) -> void:
 	match group:
+		"nivel":
+			await _test_level_victory()
+			await _test_level_resume_and_hangar()
+			await _test_level_tutorial()
+			await _test_level_telemetry()
+			await _test_level_online_guest()
 		"comandos":
 			_test_cmd_lists()
 			_test_cmd_from_input_map()
@@ -7312,3 +7319,234 @@ func _test_pad_menus() -> void:
 	_check("Mando en menús: A elige en el hangar y abre COMBOS desde la pausa, RB cambia de robot, la cruceta entra en la lista y B vuelve",
 		chosen and paused and combos and next and row and back and closed,
 		"elige %s · pausa %s · combos %s · RB %s · fila %s · atrás %s · cierra %s" % [chosen, paused, combos, next, row, back, closed])
+
+
+# =====================================================================
+# Nivel 1: final, progreso, tutorial y medición
+# =====================================================================
+const LEVEL_TEST_PATH: String = "user://test_levels.cfg"
+
+func _level_setup() -> WaveDirector:
+	await _reset_gv3()
+	LevelProgress.path = LEVEL_TEST_PATH
+	DirAccess.remove_absolute(LEVEL_TEST_PATH)
+	var hud := main.get_node("HUD") as HUD
+	if hud.is_picker_open():
+		hud._close_picker()
+	hud.result.close()
+	var d := main.get_node("WaveDirector") as WaveDirector
+	_drop_freed(d)
+	return d
+
+func _level_teardown(d: WaveDirector) -> void:
+	d.start()
+	d.phase = WaveDirector.Phase.IDLE
+	(main.get_node("HUD") as HUD)._close_picker()
+	(gv3.get_node("Upgrades") as UpgradeManager).set_levels({})
+	DirAccess.remove_absolute(LEVEL_TEST_PATH)
+	LevelProgress.path = WaveDirector.SAVE_PATH
+	_park_enemies()
+
+## La oleada 4 sigue, la 5 gana: resultado con marca, sin cartas; seguir = Supervivencia
+## con cartas; repetir = desde cero; en Supervivencia la 5 no termina nada.
+func _test_level_victory() -> void:
+	var d: WaveDirector = await _level_setup()
+	var hud := main.get_node("HUD") as HUD
+	var up := gv3.get_node("Upgrades") as UpgradeManager
+	var l1: LevelData = LevelData.by_number(1)
+	var data_ok: bool = l1 != null and l1.last_wave == 5 and l1.tutorial and LevelData.by_number(0) == null and LevelData.by_number(99) == null
+	var wins: Array = []
+	var cb := func(l: LevelData) -> void: wins.append(l.number)
+	d.level_completed.connect(cb)
+	d.start(l1)
+	d.wave = 4
+	d.combat_time = 200.0
+	d._on_wave_cleared()
+	var mid_ok: bool = d.phase == WaveDirector.Phase.INTERMISSION and wins.is_empty() and not d.pending_choices(0).is_empty()
+	d._pending_picks.clear()
+	hud._close_picker()
+	d.wave = 5
+	d.combat_time = 252.5
+	d.score = 900
+	d._on_wave_cleared()
+	var run: Dictionary = RunSave.capture(d, gv3)
+	await _seconds(HUD.RESULT_DELAY_S + 0.4)
+	var won: bool = wins == [1] and d.phase == WaveDirector.Phase.VICTORY and d.pending_choices(0).is_empty() \
+		and hud.is_result_open() and hud.is_picker_open() and LevelProgress.is_done(1) and is_equal_approx(LevelProgress.best_time(1), 252.5)
+	var guard_ok: bool = hud.result._continue.disabled
+	await _seconds(LevelResult.GUARD_S + 0.2)
+	guard_ok = guard_ok and not hud.result._continue.disabled and hud.result._continue.has_focus()
+	var waits: bool = d.wave == 5 and d.phase == WaveDirector.Phase.VICTORY
+	hud.result._continue.pressed.emit()
+	await _frames(3)
+	var survival: bool = d.level == null and d.phase == WaveDirector.Phase.INTERMISSION and not hud.result.visible and not d.pending_choices(0).is_empty()
+	# Repetir: peor tiempo no pisa la marca; mejoras y puntos vuelven a cero.
+	d.start(l1)
+	d.wave = 5
+	d.combat_time = 300.0
+	d.score = 50
+	up.set_levels({up.catalog[0].id: 1})
+	d._on_wave_cleared()
+	await _seconds(HUD.RESULT_DELAY_S + 0.3)
+	hud.result._repeat.pressed.emit()
+	var again: bool = d.level == l1 and d.wave == 0 and d.score == 0 and is_zero_approx(d.combat_time) and up.levels.is_empty() \
+		and not hud.result.visible and is_equal_approx(LevelProgress.best_time(1), 252.5)
+	var better: bool = LevelProgress.record(1, 199.0) and not LevelProgress.record(1, 0.0) and is_equal_approx(LevelProgress.best_time(1), 199.0)
+	d.start()
+	d.wave = 5
+	d._on_wave_cleared()
+	var endless: bool = d.phase == WaveDirector.Phase.INTERMISSION and wins.size() == 2
+	d.level_completed.disconnect(cb)
+	_level_teardown(d)
+	_check("Nivel 1: la oleada 5 termina en victoria con marca guardada; seguir pasa a Supervivencia, repetir empieza de cero y sin nivel no hay final",
+		data_ok and mid_ok and won and int(run.level) == 0 and guard_ok and waits and survival and again and better and endless,
+		"datos %s · oleada 4 sigue %s · gana %s · guardado sin nivel %s · botones %s · espera %s · seguir %s · repetir %s · marca %s · sin fin %s" % [
+			data_ok, mid_ok, won, int(run.level) == 0, guard_ok, waits, survival, again, better, endless])
+
+## El nivel y su tiempo se recuperan con CONTINUAR; un guardado viejo es Supervivencia.
+func _test_level_resume_and_hangar() -> void:
+	var d: WaveDirector = await _level_setup()
+	var hud := main.get_node("HUD") as HUD
+	var hs := _hs()
+	d.start(LevelData.by_number(1))
+	d.wave = 2
+	d.combat_time = 61.0
+	var run: Dictionary = JSON.parse_string(JSON.stringify(RunSave.capture(d, gv3)))
+	d.start()
+	RunSave.restore(run, d, gv3)
+	var back: bool = d.level != null and d.level.number == 1 and d.wave == 2 and is_equal_approx(d.combat_time, 61.0)
+	hs.open(hud._chassis_list, gv3.chassis, false, false)
+	var first: bool = hs.chosen_level() == LevelData.by_number(1) and hs._mode_bar.visible
+	hs.offer_run(run)
+	var text_ok: bool = hs._continue_btn.text == "CONTINUAR · NIVEL 1 · OLEADA 3"
+	hs._mode_buttons[1].pressed.emit()
+	var surv: bool = hs.chosen_level() == null
+	var bad: Array = []
+	for s: Vector2 in [Vector2(2340, 1080), Vector2(1920, 1080), Vector2(1920, 1440)]:
+		bad.append_array(hs.layout_problems(s))
+		var r: Dictionary = hs.layout_for(s)
+		var need: float = hs._rows[0].custom_minimum_size.y * hs._rows.size() + 8.0 * (hs._rows.size() - 1)
+		if (r.modes as Rect2).intersects(r.list) or need > (r.list as Rect2).size.y + 1.0 or (r.privacy as Rect2).intersects(r.hint):
+			bad.append([s, "modos"])
+	hs.close(true)
+	hs.open(hud._chassis_list, gv3.chassis, false, true)
+	var hidden: bool = not hs._mode_bar.visible and hs.chosen_level() == null
+	hs.close(true)
+	run.erase("level")
+	run.erase("time")
+	RunSave.restore(run, d, gv3)
+	var old: bool = d.level == null and d.wave == 2
+	_level_teardown(d)
+	_check("Nivel 1: el hangar ofrece Nivel 1 o Supervivencia sin solapes, y CONTINUAR recupera nivel y tiempo (guardados viejos = Supervivencia)",
+		back and first and text_ok and surv and bad.is_empty() and hidden and old,
+		"recupera %s · nivel 1 por defecto %s · texto %s · supervivencia %s · solapes %s · oculto entre oleadas %s · guardado viejo %s" % [back, first, text_ok, surv, bad, hidden, old])
+
+func _test_level_tutorial() -> void:
+	var d: WaveDirector = await _level_setup()
+	var hud := main.get_node("HUD") as HUD
+	var co: TutorialCoach = hud.coach
+	var ends: Array = []
+	var cb := func(n: int, s: bool) -> void: ends.append([n, s])
+	co.finished.connect(cb)
+	d.start(LevelData.by_number(1))
+	hud._maybe_coach()
+	await _frames(3)
+	var shown: bool = co.active and co.visible and co.done.is_empty()
+	await _press(IN.MOVE_FORWARD, 2.5)
+	var moved: bool = co.done.has(&"move")
+	await _press(IN.FIRE_PRIMARY, 0.3)
+	var fired: bool = co.done.has(&"fire")
+	await _press(IN.MELEE, 0.1)
+	await _seconds(0.6)
+	var slashed: bool = co.done.has(&"slash")
+	gv3.complete_transform(MechaController.Mode.JET)
+	await _frames(2)
+	var formed: bool = co.done.size() == 4
+	await _seconds(TutorialCoach.DONE_S + 0.3)
+	var ended: bool = ends == [[4, false]] and not co.visible and LevelProgress.tutorial_seen()
+	hud._maybe_coach()
+	var once: bool = not co.active
+	# Saltar con Enter, con un toque dentro del panel y al empezar la oleada 2.
+	co.begin()
+	await _frames(3)
+	var ev := InputEventKey.new()
+	ev.physical_keycode = KEY_ENTER
+	ev.pressed = true
+	co._unhandled_input(ev)
+	co.begin()
+	await _frames(3)
+	var miss: bool = not co.try_touch(Vector2(5, 900))
+	var hit: bool = co.try_touch(co.get_global_rect().get_center())
+	co.begin()
+	d.wave_started.emit(2)
+	var skips: bool = ends.slice(1) == [[0, true], [0, true], [0, false]] and miss and hit and not co.active
+	co.finished.disconnect(cb)
+	gv3.complete_transform(MechaController.Mode.ROBOT)
+	_level_teardown(d)
+	_check("Tutorial: marca mover, disparar, espada y transformar, sale una sola vez y se salta con Enter, con un toque o al llegar la oleada 2",
+		shown and moved and fired and slashed and formed and ended and once and skips,
+		"sale %s · mover %s · disparar %s · espada %s · transformar %s · termina %s · una vez %s · saltar %s %s" % [shown, moved, fired, slashed, formed, ended, once, skips, ends])
+
+## Qué se envía, qué no, y que apagarla corta el envío y olvida el número.
+func _test_level_telemetry() -> void:
+	var d: WaveDirector = await _level_setup()
+	var was: bool = Settings.telemetry
+	Settings.telemetry = true
+	var path: String = "user://test_medicion.cfg"
+	var a: String = Telemetry.player_id(path)
+	var same: bool = a.length() == 36 and a[14] == "4" and Telemetry.player_id(path) == a
+	Telemetry.forget(path)
+	var changed: bool = Telemetry.player_id(path) != a
+	Telemetry.forget(path)
+	var t := Telemetry.new()
+	add_child(t)
+	var sent: Array = []
+	t.sink = func(x: Dictionary) -> void: sent.append(x)
+	t.bind(d, gv3)
+	d.start(LevelData.by_number(1))
+	d.wave_started.emit(1)
+	gv3.died.emit()
+	d.combat_time = 30.0
+	d.wave_started.emit(1)   # reiniciar la oleada 1: la misma partida
+	d.wave_started.emit(2)
+	d.wave = 5
+	d.level_completed.emit(d.level)
+	d.start(LevelData.by_number(1))
+	d.wave_started.emit(1)   # repetir el nivel: partida nueva
+	var events: Array = sent.map(func(x: Dictionary) -> String: return "%s%d" % [x.p_evento, x.p_valor])
+	var flow: bool = events == ["oleada1", "oleada1", "oleada2", "victoria5", "oleada1"] and sent[0].p_partida == sent[3].p_partida \
+		and sent[4].p_partida != sent[0].p_partida and int(sent[2].p_caidas) == 1 and int(sent[0].p_nivel) == 1
+	var keys: Array = (sent[0] as Dictionary).keys()
+	keys.sort()
+	var only: bool = keys == ["p_caidas", "p_canal", "p_chasis", "p_en_linea", "p_equipo", "p_evento", "p_jugador", "p_nivel", "p_partida", "p_segundos", "p_valor", "p_version"]
+	Settings.telemetry = false
+	d.wave_started.emit(3)
+	var off: bool = sent.size() == 5
+	var silent: bool = Telemetry.channel() == ""   # en pruebas nunca sale a la red
+	Settings.telemetry = was
+	t.queue_free()
+	(main.get_node("HUD") as HUD).result.close()
+	await _seconds(HUD.RESULT_DELAY_S + 0.2)
+	_level_teardown(d)
+	_check("Medición: envía oleada, victoria y repetición con un número al azar, solo esos datos, y apagarla corta el envío",
+		same and changed and flow and only and off and silent,
+		"número %s/%s · eventos %s %s · campos %s · apagada %s · sin red en pruebas %s" % [same, changed, flow, events, only, off, silent])
+
+## Invitado en línea: ve la victoria del anfitrión y vuelve a la partida cuando este sigue.
+func _test_level_online_guest() -> void:
+	var d: WaveDirector = await _level_setup()
+	var hud := main.get_node("HUD") as HUD
+	var s: Dictionary = NetCodec.decode(NetCodec.encode({"phase": int(WaveDirector.Phase.VICTORY), "wave": 5, "level": 1}))
+	var codec: bool = int(s.level) == 1 and int(s.phase) == int(WaveDirector.Phase.VICTORY)
+	d.net_proxy = self
+	d.net_apply(WaveDirector.Phase.CLEARING, 5, 10, 3, 0.0, 1, 1)
+	d.net_apply(int(s.phase), 5, 700, 40, 0.0, 0, 1)
+	await _seconds(HUD.RESULT_DELAY_S + 0.3)
+	var seen: bool = d.level != null and hud.is_result_open() and not hud.result._continue.visible and not hud.result._repeat.visible \
+		and LevelProgress.is_done(1) and is_zero_approx(LevelProgress.best_time(1))
+	d.net_apply(WaveDirector.Phase.INTERMISSION, 5, 700, 40, 12.0, 0, 0)
+	var back: bool = d.level == null and not hud.is_result_open()
+	d.net_proxy = null
+	_level_teardown(d)
+	_check("Red: el invitado ve el nivel superado sin botones ni marca propia y sigue cuando el anfitrión continúa",
+		codec and seen and back, "códec %s · resultado %s · sigue %s" % [codec, seen, back])

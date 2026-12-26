@@ -18,7 +18,10 @@ static func capture(director: WaveDirector, mecha: MechaController) -> Dictionar
 		for id: StringName in build.to_ids():
 			parts.append(String(id))
 	return {"v": VERSION, "wave": director.wave, "score": director.score, "kills": director.kills,
-		"chassis": mecha.chassis.resource_path if mecha.chassis != null else "", "upgrades": levels, "parts": parts}
+		"chassis": mecha.chassis.resource_path if mecha.chassis != null else "", "upgrades": levels, "parts": parts,
+		# Nivel ya ganado: lo que queda por continuar es Supervivencia.
+		"level": director.level.number if director.level != null and director.phase != WaveDirector.Phase.VICTORY else 0,
+		"time": director.combat_time}
 
 static func save(run: Dictionary, path: String = PATH) -> bool:
 	# Escribir aparte y renombrar: un corte a mitad no deja el guardado bueno a medias.
@@ -68,4 +71,5 @@ static func restore(run: Dictionary, director: WaveDirector, mecha: MechaControl
 		build.from_ids(ids)
 	mecha.health = mecha.max_health
 	mecha.health_changed.emit(mecha.health, mecha.max_health)
-	director.resume(int(run.wave), int(run.get("score", 0)), int(run.get("kills", 0)))
+	director.resume(int(run.wave), int(run.get("score", 0)), int(run.get("kills", 0)),
+		LevelData.by_number(int(run.get("level", 0))), float(run.get("time", 0.0)))
