@@ -124,8 +124,8 @@ var show_fps: bool = false
 var glb_models: bool = true
 ## E5: estilo visual. true = cómic (tinta, sombras duras); false = el clásico realista.
 var comic_style: bool = true
-## Ambiente de la arena con estilo cómic: noche de neón (true) o atardecer (false).
-var neon_night: bool = true
+## Ambiente de la arena con estilo cómic: atardecer (false, el de siempre) o noche de neón (true).
+var neon_night: bool = false
 ## Filtro de visor (líneas de barrido y viñeta) sobre la imagen. En celular arranca apagado.
 var visor_filter: bool = true
 # --- Audio (0..1) ---
@@ -228,7 +228,7 @@ func save_settings() -> Error:
 	cf.set_value("graphics", "show_fps", show_fps)
 	cf.set_value("graphics", "glb_models", glb_models)
 	cf.set_value("graphics", "comic_style", comic_style)
-	cf.set_value("graphics", "neon_night", neon_night)
+	cf.set_value("graphics", "night", neon_night)
 	cf.set_value("graphics", "visor_filter", visor_filter)
 	cf.set_value("audio", "master", master_volume)
 	cf.set_value("audio", "sfx", sfx_volume)
@@ -276,7 +276,8 @@ func load_settings() -> bool:
 	show_fps = bool(cf.get_value("graphics", "show_fps", show_fps))
 	glb_models = cf.get_value("graphics", "glb_models", glb_models)
 	comic_style = bool(cf.get_value("graphics", "comic_style", comic_style))
-	neon_night = bool(cf.get_value("graphics", "neon_night", neon_night))
+	# Clave nueva: "neon_night" se guardaba sola con el neón por defecto; no era una elección.
+	neon_night = bool(cf.get_value("graphics", "night", neon_night))
 	visor_filter = bool(cf.get_value("graphics", "visor_filter", visor_filter))
 	master_volume = clampf(float(cf.get_value("audio", "master", master_volume)), 0.0, 1.0)
 	sfx_volume = clampf(float(cf.get_value("audio", "sfx", sfx_volume)), 0.0, 1.0)

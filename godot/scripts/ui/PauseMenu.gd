@@ -606,7 +606,7 @@ func _build_settings(area: Control) -> Control:
 	_check(gfx, "Estilo cómic (tinta y sombras duras)", Settings.comic_style, func(v: bool) -> void:
 		Settings.comic_style = v
 		Settings.apply())
-	_check(gfx, "Noche de neón (apagado: atardecer; requiere estilo cómic)", Settings.neon_night, func(v: bool) -> void:
+	_check(gfx, "Noche de neón (requiere estilo cómic)", Settings.neon_night, func(v: bool) -> void:
 		Settings.neon_night = v
 		Settings.apply())
 	_check(gfx, "Filtro de visor (líneas y bordes oscuros)", Settings.visor_filter, func(v: bool) -> void:
