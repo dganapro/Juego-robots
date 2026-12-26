@@ -45,16 +45,19 @@ func _build() -> void:
 	_part(&"claw", "GARRA", &"Elbow_L", Vector3(0.0, -h * 0.14, 0.0), 650.0, h * 0.13)
 	_part(&"sac", "SACO", &"Torso", Vector3(0.0, h * 0.27, h * 0.2), 600.0, h * 0.15)
 	_part(&"helm", "CASCO", &"Head", Vector3.ZERO, 700.0, h * 0.11)
-	# Saco dorsal brillante: se ve por detrás y por encima de los hombros.
-	var s: float = h / 3.6
-	var blob := MeshInstance3D.new()
-	blob.mesh = HullMesh.blob(Vector3(1.15, 1.0, 0.85) * s, 31, 0.16)
-	blob.material_override = _glow_mat
-	blob.position = Vector3(0.0, h * 0.27, h * 0.17)
-	blob.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	(_pivots[&"Torso"] as Node3D).add_child(blob)
-	_meshes.append(blob)
-	parts[&"sac"].hide_nodes.append(blob)
+	if _sac != null:
+		parts[&"sac"].hide_nodes.append(_sac)
+	else:
+		# Saco dorsal brillante: se ve por detrás y por encima de los hombros.
+		var s: float = h / 3.6
+		var blob := MeshInstance3D.new()
+		blob.mesh = HullMesh.blob(Vector3(1.15, 1.0, 0.85) * s, 31, 0.16)
+		blob.material_override = _glow_mat
+		blob.position = Vector3(0.0, h * 0.27, h * 0.17)
+		blob.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		(_pivots[&"Torso"] as Node3D).add_child(blob)
+		_meshes.append(blob)
+		parts[&"sac"].hide_nodes.append(blob)
 	parts[&"mace"].hide_nodes.append(_pivots[&"Elbow_R"])
 	parts[&"claw"].hide_nodes.append(_pivots[&"Elbow_L"])
 	# El casco son las placas de la cabeza (la cabeza queda expuesta, no desaparece).
@@ -156,6 +159,39 @@ func _die(hit_position: Vector3) -> void:
 	for i: int in 2:
 		PartPickup.spawn(global_position, PartPickup.Kind.PART, BuildManager.random_part(1.0))
 	super._die(hit_position)
+
+# =====================================================================
+# Postura: cada ataque se anuncia con el cuerpo
+# =====================================================================
+func _tune_pose(p: Array) -> Array:
+	if state != Z.WINDUP:   # la maza cuelga sin arrastrar por el suelo
+		p[0] = Vector4(p[0].x, p[0].y, maxf(p[0].z, 0.45), maxf(p[0].w, 0.62))
+	if state == Z.STAGGER or state == Z.AIRBORNE:
+		return p
+	var moving: bool = _move_t > 0.0
+	match attack:
+		&"smash":   # levanta la maza (o el muñón)
+			p[0] = Vector4(0.5, 0.7, 2.85, 0.35)
+			p[1] = 0.16
+		&"charge":   # garra por delante y cuerpo echado encima
+			p[0] = Vector4(1.55, 0.25, -0.35, 0.6)
+			p[1] = -0.62 if moving else -0.30
+			p[2] = 0.8
+			p[3] = 0.0
+		&"barrage":   # se agacha para que el saco dispare por encima
+			p[0] = Vector4(0.7, 0.9, 0.6, 0.5)
+			p[1] = -0.85
+		&"roar":
+			p[0] = Vector4(-0.55, 1.1, -0.45, 0.9)
+			p[1] = 0.26
+			p[2] = 1.05
+			p[4] = 0.35
+		&"leap":
+			p[0] = Vector4(2.2, 0.4, 2.6, 0.3) if moving else Vector4(-0.6, 0.5, -0.5, 0.4)
+			p[1] = -0.35 if moving else -0.60
+			p[2] = 0.8
+			p[3] = 0.0
+	return p
 
 # =====================================================================
 # Ataques

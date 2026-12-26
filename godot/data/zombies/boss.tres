@@ -30,3 +30,4 @@ core_drop_chance = 1.0
 color_skin = Color(0.2, 0.17, 0.2, 1)
 color_flesh = Color(0.5, 0.12, 0.12, 1)
 color_glow = Color(1, 0.3, 0.12, 1)
+color_paint = Color(0.42, 0.14, 0.11, 1)

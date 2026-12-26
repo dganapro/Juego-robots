@@ -7,7 +7,7 @@ const POSES: Array = [["frente", 24.0], ["espalda", 150.0], ["carrera", -80.0], 
 func _ready() -> void:
 	process_mode = Node.PROCESS_MODE_ALWAYS
 	var args: PackedStringArray = OS.get_cmdline_user_args()
-	var ids: PackedStringArray = ["runner", "brute"]
+	var ids: PackedStringArray = ["runner", "brute", "spitter", "guard", "drone", "boss"]
 	for a: String in args.slice(1):
 		if a != "dusk" and a != "film":
 			ids = a.split(",")
@@ -43,6 +43,7 @@ func _ready() -> void:
 		var z := Zombie.create(load("res://data/zombies/%s.tres" % id))
 		main.add_child(z)
 		z.activate(at)
+		z.global_position = at + (Vector3.UP * 0.9 if id == "drone" else Vector3.ZERO)   # la Avispa aparece volando
 		z._scale_var = 1.0
 		z._visual.scale = Vector3.ONE
 		z.process_mode = Node.PROCESS_MODE_DISABLED
@@ -64,7 +65,7 @@ func _ready() -> void:
 		z.queue_free()
 	# La horda a la distancia de juego.
 	var i: int = 0
-	for id: String in ["runner", "runner", "brute", "runner", "runner", "brute", "runner", "runner"]:
+	for id: String in ["runner", "spitter", "brute", "runner", "guard", "drone", "runner", "spitter"]:
 		if not ids.has(id):
 			continue
 		var z := Zombie.create(load("res://data/zombies/%s.tres" % id))

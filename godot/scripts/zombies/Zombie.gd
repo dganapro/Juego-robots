@@ -69,14 +69,21 @@ var killed_by_ally: bool = false
 ## Dificultad 0..1 que fija WaveDirector: puntería, cadencia y rodeos. 0 = primeras oleadas.
 var skill: float = 0.0
 ## Modelo de Blender (tools/blender/enemies_build.py). Sin entrada = cuerpo por código.
-## El Coloso usa el del Blindado hasta tener el suyo.
-const MODELS: Dictionary = {&"runner": "runner", &"brute": "brute", &"boss": "brute"}
+const MODELS: Dictionary = {&"runner": "runner", &"brute": "brute", &"spitter": "spitter", &"guard": "guard", &"drone": "drone", &"boss": "boss"}
 ## Postura de reposo en radianes: muslo, rodilla, pie y largo de cada tramo. "foot" es el giro del
 ## pie respecto al suelo o, sin pivote Ankle, el que trae de fábrica respecto a la pantorrilla.
 const STANCE: Dictionary = {
 	"runner": {"size": 1.2, "hip": 0.70, "knee": -1.48, "foot": 0.44, "len": Vector3(0.72, 0.70, 0.42), "stride": 0.62, "lift": 0.75},
 	"brute": {"size": 1.0, "hip": 0.20, "knee": -0.36, "foot": 0.16, "len": Vector3(0.62, 0.47, 0.16), "stride": 0.46, "lift": 0.65},
+	"spitter": {"size": 1.08, "hip": 0.50, "knee": -1.05, "foot": 0.55, "len": Vector3(0.72, 0.70, 0.42), "stride": 0.52, "lift": 0.75},
+	"guard": {"size": 1.0, "hip": 0.24, "knee": -0.40, "foot": 0.16, "len": Vector3(0.62, 0.47, 0.16), "stride": 0.36, "lift": 0.55},
+	"boss": {"size": 1.0, "hip": 0.22, "knee": -0.38, "foot": 0.16, "len": Vector3(0.62, 0.47, 0.16), "stride": 0.42, "lift": 0.60},
+	"drone": {"size": 1.125},   # el dron se modela en metros
 }
+const HEAVY: Array[String] = ["brute", "guard", "boss"]
+## Asas del muro del Escudero vistas desde el hombro (abajo, adelante) y largo de cada tramo del brazo.
+const WALL_GRIP := Vector2(0.27, 0.66)
+const WALL_ARM: float = 0.61
 ## Con menos vida que esto se le abren las heridas.
 const HURT_AT: float = 0.45
 var _model: String = ""
@@ -86,6 +93,8 @@ var _body_meshes: Array[MeshInstance3D] = []
 var _wounded: bool = false
 var _hit_from: Vector3 = Vector3.ZERO
 var _fall_axis: Vector3 = Vector3.LEFT
+var _wall: Node3D            # muro del Escudero (Plate_wall)
+var _wall_push: float = 0.0
 static var _model_cache: Dictionary = {}
 
 static var _halo_mesh: TorusMesh
@@ -977,11 +986,15 @@ func _build_model(model: String, s: float) -> void:
 			mi.position = (d.pos as Vector3) * s
 			up.add_child(mi)
 			_plate_nodes.append(mi)
+			if d.name == "Plate_wall":
+				_wall = mi
 		else:
 			_pivot(up, d.name, (d.pos as Vector3) * s).add_child(mi)
 			mi.name = "Body"
 		mi.material_override = _body_material()
-		if d.name == "Jaw":
+		if d.name == "Sac":
+			_sac = _pivots[&"Sac"]
+		if d.name == "Jaw" or d.name == "Sac":
 			mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		_body_meshes.append(mi)
 
@@ -1035,7 +1048,7 @@ func _limp(k: float) -> void:
 ## Marcha con piernas flexionadas: el pie de apoyo siempre toca el suelo y el cuerpo sube y baja con él.
 func _animate_model(delta: float) -> void:
 	var st: Dictionary = STANCE[_model]
-	var heavy: bool = _model == "brute"
+	var heavy: bool = HEAVY.has(_model)
 	var hs: float = Vector2(velocity.x, velocity.z).length()
 	var ratio: float = clampf(hs / maxf(data.move_speed, 1.0), 0.0, 1.3)
 	_phase += hs / (data.height * 0.9) * TAU * 0.5 * delta
@@ -1098,6 +1111,39 @@ func _animate_model(delta: float) -> void:
 			arms = Vector4(0.2 + f, 0.5, 0.25 - f, 0.35)
 			lean = 0.22
 			jaw = 0.55
+	var look: float = 0.0   # cabeceo extra
+	match _model:
+		"spitter":
+			arms = Vector4(0.30, 0.55, 0.25, 0.70)
+			push = 0.35
+			lean = -0.26
+			if state == Z.WINDUP:   # se echa atrás, hincha el saco y abre la boca
+				arms = Vector4(-0.35, 0.9, -0.30, 1.0)
+				lean = 0.20
+				look = 0.25
+				jaw = 0.85
+			elif state == Z.RECOVER:
+				arms = Vector4(-0.6, 0.3, -0.5, 0.4)
+				lean = -0.72
+				jaw = 0.95
+			elif limp:
+				arms = Vector4(0.2, 0.4, 0.1, 0.5)
+				lean = 0.25
+		"guard":
+			_wall_push = lerpf(_wall_push, 0.24 if state == Z.WINDUP else (-0.34 if state == Z.RECOVER else 0.0), fast)
+			if _wall != null and _wall.visible:
+				var grip := WALL_GRIP - Vector2(0.0, _wall_push)
+				var bend: float = PI - 2.0 * asin(clampf(grip.length() * 0.5 / WALL_ARM, 0.0, 1.0))
+				var up: float = atan2(grip.y, grip.x) - bend * 0.5
+				arms = Vector4(up, bend, up, bend)
+				push = 0.0
+				lean = 0.06 if state == Z.WINDUP else (-0.42 if state == Z.RECOVER else -0.16)
+	var tuned: Array = _tune_pose([arms, lean, jaw, push, look])
+	arms = tuned[0]
+	lean = tuned[1]
+	jaw = tuned[2]
+	push = tuned[3]
+	look = tuned[4]
 	lean += _flinch * (0.18 if heavy else 0.35)
 	_rx(&"Shoulder_L", arms.x - sw * push * ratio, fast)
 	_rx(&"Elbow_L", arms.y, fast)
@@ -1109,14 +1155,23 @@ func _animate_model(delta: float) -> void:
 	# El peso se va al pie de apoyo; el Blindado, además, cuelga hacia su brazo.
 	torso.rotation.z = lerpf(torso.rotation.z, cos(_phase) * (0.10 if heavy else 0.05) * ratio - (0.07 if heavy else 0.0), k)
 	var head := _pivots[&"Head"] as Node3D
-	head.rotation.x = lerpf(head.rotation.x, -0.25 if limp else -torso.rotation.x * 0.85, k)
+	head.rotation.x = lerpf(head.rotation.x, -0.25 if limp else look - torso.rotation.x * 0.85, k)
 	head.rotation.z = lerpf(head.rotation.z, 0.5 if limp else sin(_phase * 0.5 + _state_t * 1.3) * 0.12, k)
 	head.rotation.y = -torso.rotation.y
 	_rx(&"Jaw", -jaw, k)
+	if _wall != null and _wall.visible:   # el muro queda a plomo aunque el cuerpo se incline
+		_wall.rotation = Vector3(-torso.rotation.x, -torso.rotation.y, -torso.rotation.z)
+		_wall.position = Vector3(0.0, 0.44, -0.98 + _wall_push) * _ms
+	if _sac != null and _sac.visible:
+		_sac.scale = Vector3.ONE * (1.0 + sin(_state_t * (12.0 if state == Z.WINDUP else 4.0)) * 0.05 + (0.12 if state == Z.WINDUP else 0.0))
 	if state == Z.AIRBORNE:
 		_visual.rotation.x = lerpf(_visual.rotation.x, 0.6, k)
 	elif _visual.rotation.x != 0.0:
 		_visual.rotation.x = lerpf(_visual.rotation.x, 0.0, k)
+
+## Retoque de la postura por tipo: [brazos, inclinación, mandíbula, vaivén, cabeceo]. Lo usa el Coloso.
+func _tune_pose(p: Array) -> Array:
+	return p
 
 func _animate(delta: float) -> void:
 	if _model != "":

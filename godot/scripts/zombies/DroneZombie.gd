@@ -125,7 +125,7 @@ func _strike() -> void:
 		_set_state(Z.CHASE)
 
 func _shoot() -> void:
-	var muzzle: Vector3 = global_position + Vector3.UP * 0.2 - global_basis.z * 1.8
+	var muzzle: Vector3 = global_position + Vector3.DOWN * 0.08 - global_basis.z * 1.8
 	var tp: Vector3 = _target_pos() + Vector3.UP * 3.5
 	var tv: Variant = _target.get("velocity")
 	if tv != null:
@@ -149,6 +149,12 @@ func _build() -> void:
 	_visual = Node3D.new()
 	_visual.name = "Visual"
 	add_child(_visual)
+	if merge_enabled and MODELS.has(data.id):
+		_build_model(MODELS[data.id], data.height / 3.6)
+		for sn: String in ["L", "R"]:
+			_rotors.append(_pivots[StringName("Rotor_" + sn)])
+		_finish_build()
+		return
 	if _body_mesh == null:
 		_make_meshes()
 	for part: Array in [[_body_mesh, _material("drone", Color(0.34, 0.36, 0.50), 0.5, 0.32), true], [_eye_mesh, _glow_mat, false]]:
@@ -199,5 +205,14 @@ func _animate(delta: float) -> void:
 	if state == Z.STAGGER or state == Z.AIRBORNE:
 		goal += Vector3(sin(_state_t * 17.0), 0.0, cos(_state_t * 13.0)) * 0.5
 	_visual.rotation = _visual.rotation.lerp(goal, 1.0 - exp(-7.0 * delta))
+	if _model != "":
+		# Rotores en contra, abdomen que cuelga del vuelo y cabeza fija en el blanco.
+		var spin: float = 9.0 if state == Z.STAGGER or state == Z.AIRBORNE else 38.0
+		for i: int in _rotors.size():
+			_rotors[i].rotation.y = wrapf(_rotors[i].rotation.y + spin * delta * (1.0 if i == 0 else -1.0), -PI, PI)
+		var curl: float = 0.55 if state == Z.WINDUP else 0.12 + sin(_state_t * 5.0 + _orbit) * 0.08 - goal.x * 0.9
+		_rx(&"Abdomen", curl, 1.0 - exp(-8.0 * delta))
+		_rx(&"Head", -_visual.rotation.x * 0.8 - (0.10 if state == Z.WINDUP else 0.0), 1.0 - exp(-10.0 * delta))
+		return
 	for i: int in _rotors.size():
 		_rotors[i].rotation.x = sin(_state_t * 30.0 + i) * 0.10
