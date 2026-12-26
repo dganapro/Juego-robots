@@ -99,7 +99,10 @@ func score_text() -> String:
 	return "%06d" % (hud.director.score if hud.director != null else 0)
 
 func wave_text() -> String:
-	return "%02d" % (hud.director.wave if hud.director != null else 0)
+	if hud.director == null:
+		return "00"
+	var goal: String = " / %d" % hud.director.level.last_wave if hud.director.level != null else ""
+	return "%02d" % hud.director.wave + goal
 
 func radar() -> Radar:
 	return _radar

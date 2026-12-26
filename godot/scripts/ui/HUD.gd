@@ -130,6 +130,10 @@ var hangar_screen: HangarScreen
 var _resume_run: Dictionary = {}
 var _cards_token: int = 0
 var squad: SquadController
+## Tutorial del nivel 1 y pantalla de victoria.
+var coach: TutorialCoach
+var result: LevelResult
+var telemetry: Telemetry
 var _touch_layout_on: bool = false
 
 func _ready() -> void:
@@ -147,6 +151,14 @@ func _ready() -> void:
 	_boss_bar = BossBar.new()
 	_boss_bar.name = "BossBar"
 	_root.add_child(_boss_bar)
+	coach = TutorialCoach.new()
+	coach.name = "TutorialCoach"
+	_root.add_child(coach)
+	result = LevelResult.new()
+	result.name = "LevelResult"
+	_root.add_child(result)
+	result.continue_pressed.connect(_continue_survival)
+	result.repeat_pressed.connect(_repeat_level)
 	hangar_screen = HangarScreen.new()
 	hangar_screen.name = "HangarScreen"
 	hangar_screen.hud = self
@@ -504,7 +516,8 @@ func _bind() -> void:
 	director = scene_root.find_child("WaveDirector", true, false) as WaveDirector
 	if director == null and get_parent() != null:
 		director = get_parent().find_child("WaveDirector", true, false) as WaveDirector
-	mecha.loadout.input_blocked = is_picker_open
+	# Con el tutorial a la vista, cruceta abajo lo salta: no cambia además de equipo.
+	mecha.loadout.input_blocked = func() -> bool: return is_picker_open() or (coach.active and coach.visible and uses_pad())
 	mecha.health_changed.connect(_on_health_changed)
 	if mecha.zones != null:
 		_zone_hud.bind(mecha.zones)
@@ -554,6 +567,16 @@ func _bind() -> void:
 			_show_banner("¡%s! · ROMPE SUS PARTES" % b.data.display_name.to_upper(), C_DANGER)
 			if not b.part_broken.is_connected(_on_boss_part):
 				b.part_broken.connect(_on_boss_part))
+		coach.bind(self)
+		coach.finished.connect(_on_coach_finished)
+		director.level_completed.connect(_on_level_completed)
+		director.intermission_started.connect(func(_s: float) -> void: _close_result())
+		director.wave_started.connect(func(_w: int) -> void: _close_result())
+		if _is_real_match():
+			telemetry = Telemetry.new()
+			telemetry.name = "Telemetry"
+			add_child(telemetry)
+			telemetry.bind(director, mecha)
 		if _saves_run():
 			_make_squad()
 			director.wave_cleared.connect(func(_w: int) -> void: save_run())
@@ -961,8 +984,11 @@ func refresh_squad() -> void:
 
 ## Solo la partida local de verdad se guarda (ni pruebas, ni bancos, ni en línea).
 func _saves_run() -> bool:
+	return _is_real_match() and not NetSession.is_online()
+
+func _is_real_match() -> bool:
 	var cs: Node = get_tree().current_scene
-	return cs != null and cs.scene_file_path == "res://scenes/Main.tscn" and not NetSession.is_online() and player_index == 0
+	return cs != null and cs.scene_file_path == "res://scenes/Main.tscn" and player_index == 0
 
 ## Al superar la oleada y otra vez al empezar la siguiente (ya con la mejora elegida).
 func save_run(starting: bool = false) -> void:
@@ -1013,12 +1039,68 @@ func _on_hangar_closed() -> void:
 		_show_banner("PARTIDA RECUPERADA · OLEADA %d" % (director.wave + 1), C_OK)
 		_resume_run = {}
 	elif director != null and not director.is_running() and _first_hangar_done:
-		director.start()
+		director.start(hangar_screen.chosen_level())
 		_show_banner("PREPARADO · LA HORDA SE ACERCA", C_WARN)
+		_maybe_coach()
 	elif _first_hangar_done and mecha.chassis != null:
 		_show_banner(mecha.chassis.display_name.to_upper(), C_OK)
 	refresh_squad()
 	_maybe_touch_guide()
+
+# =====================================================================
+# Niveles: tutorial y victoria
+# =====================================================================
+func _maybe_coach() -> void:
+	if director.level != null and director.level.tutorial and not LevelProgress.tutorial_seen() and not NetSession.is_client():
+		coach.begin()
+
+func _on_coach_finished(steps_done: int, skipped: bool) -> void:
+	LevelProgress.set_tutorial_seen()
+	if telemetry != null:
+		telemetry.send("tutorial", steps_done)
+	if skipped:
+		_show_banner("TUTORIAL SALTADO", C_SOFT)
+
+const RESULT_DELAY_S: float = 1.6
+
+func _on_level_completed(level: LevelData) -> void:
+	var guest: bool = NetSession.is_client() or director.net_proxy != null
+	var time: float = 0.0 if guest else director.combat_time
+	var best: bool = LevelProgress.record(level.number, time)
+	# Primero se ve caer al último enemigo.
+	await get_tree().create_timer(RESULT_DELAY_S, false).timeout
+	if director.phase != WaveDirector.Phase.VICTORY or result.visible:
+		return
+	result.open(level, time, director.kills, director.score, best, "guest" if guest else ("host" if NetSession.is_online() else ""))
+
+func _continue_survival() -> void:
+	_close_result()
+	director.continue_survival()
+
+## Desde cero y con el mismo robot: sin mejoras ni piezas, para que la marca sea comparable.
+func _repeat_level() -> void:
+	var level: LevelData = director.level
+	_close_result()
+	(mecha.get_node("Upgrades") as UpgradeManager).set_levels({})
+	build.from_ids([])
+	mecha.health = mecha.max_health
+	mecha.energy = mecha.max_energy
+	mecha.health_changed.emit(mecha.health, mecha.max_health)
+	director.start(level)
+	_show_banner("PREPARADO · LA HORDA SE ACERCA", C_WARN)
+
+func _close_result() -> void:
+	if not result.visible:
+		return
+	result.close()
+	if DisplayServer.get_name() != "headless" and not DisplayServer.is_touchscreen_available():
+		Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
+
+func is_result_open() -> bool:
+	return result != null and result.visible
+
+func root_size() -> Vector2:
+	return _root.size
 
 func _show_picker() -> void:
 	_picker.visible = true
@@ -1106,7 +1188,7 @@ func pick(i: int) -> void:
 	_pick(i)
 
 func is_picker_open() -> bool:
-	return _picker.visible or is_hangar_screen_open()
+	return _picker.visible or is_hangar_screen_open() or is_result_open()
 
 ## Robots elegibles, en el orden del hangar.
 func chassis_options() -> Array[ChassisData]:
@@ -1352,10 +1434,16 @@ func _update_horde() -> void:
 		WaveDirector.Phase.INTERMISSION:
 			_wave_label.text = "DESCANSO" if director.wave > 0 else "PREPARADO"
 			_horde_label.text = ("Siguiente oleada en %d s" if _touch_layout_on else "Siguiente oleada en %d s · H hangar") % int(ceil(director.time_left()))
+		WaveDirector.Phase.VICTORY:
+			_wave_label.text = "VICTORIA"
+			_horde_label.text = "Sector despejado"
 		_:
-			_wave_label.text = "OLEADA %d" % director.wave
+			_wave_label.text = "OLEADA %d" % director.wave + ("/%d" % director.level.last_wave if director.level != null else "")
 			_horde_label.text = "Zombis activos: %d" % director.alive_count()
-	_score_label.text = "Bajas %d · Puntos %d · Récord oleada %d" % [director.kills, director.score, director.best_wave]
+	if director.level != null:
+		_score_label.text = "Nivel %d · Bajas %d · Puntos %d" % [director.level.number, director.kills, director.score]
+	else:
+		_score_label.text = "Bajas %d · Puntos %d · Récord oleada %d" % [director.kills, director.score, director.best_wave]
 
 func _update_numbers(dt: float) -> void:
 	var cam: Camera3D = get_viewport().get_camera_3d()

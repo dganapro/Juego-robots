@@ -749,7 +749,7 @@ func _build_stats(area: Control) -> Control:
 	page.add_theme_constant_override(&"separation", 10)
 	area.add_child(page)
 	var scroll := ScrollContainer.new()
-	scroll.custom_minimum_size = Vector2(876, 440)
+	scroll.custom_minimum_size = Vector2(876, 390)
 	page.add_child(scroll)
 	_stats_label = _label(scroll, "", 17, Color(0.88, 0.95, 1.0))
 	_stats_label.custom_minimum_size = Vector2(850, 0)
@@ -762,6 +762,11 @@ func _build_stats(area: Control) -> Control:
 	_first_focus["stats"] = copy
 	var back := _button(row, "Volver", func() -> void: _show_page("main"))
 	back.custom_minimum_size = Vector2(200, 50)
+	_check(page, "Enviar datos de uso sin tu nombre ni correo (oleada, robot y tipo de equipo)", Settings.telemetry, func(v: bool) -> void:
+		Settings.telemetry = v
+		if not v:
+			Telemetry.forget()
+		Settings.save_settings())
 	_label(page, "También se guarda en user://stats/ (última partida e historial) al pasar cada oleada y al salir.", 14, C_DIM)
 	return page
 

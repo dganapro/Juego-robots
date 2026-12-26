@@ -15,12 +15,14 @@ signal upgrade_offered(player_index: int, choices: Array)
 
 ## El jefe entró en la arena.
 signal boss_spawned(boss: BossZombie)
+## Se superó la última oleada del nivel. La horda espera en VICTORY a que el jugador decida.
+signal level_completed(level: LevelData)
 
 ## Cada cuántas oleadas aparece el jefe (solo partida local: sus partes no viajan por red).
 const BOSS_EVERY: int = 5
 const BOSS_ID: StringName = &"boss"
 
-enum Phase { IDLE, SPAWNING, CLEARING, INTERMISSION }
+enum Phase { IDLE, SPAWNING, CLEARING, INTERMISSION, VICTORY }
 
 @export var autostart: bool = false
 @export var first_delay: float = 2.5
@@ -35,6 +37,10 @@ var wave: int = 0
 var kills: int = 0
 var score: int = 0
 var best_wave: int = 0
+## Nivel en curso (null = Supervivencia, sin final).
+var level: LevelData = null
+## Segundos de combate de esta partida (los descansos no cuentan): marca del nivel.
+var combat_time: float = 0.0
 
 var _waves: Array[WaveData] = []
 var _types: Dictionary = {}           # id → ZombieData
@@ -81,14 +87,17 @@ static func _list(dir: String) -> Array[String]:
 	out.sort()
 	return out
 
-## Empieza (o reinicia) la partida de hordas.
-func start() -> void:
+## Empieza (o reinicia) la partida de hordas. Sin nivel: Supervivencia.
+func start(p_level: LevelData = null) -> void:
 	if net_proxy != null:
 		return
 	for z: Variant in _alive.duplicate():
 		if is_instance_valid(z):
 			(z as Zombie).deactivate()
 	_alive.clear()
+	_pending_picks.clear()
+	level = p_level
+	combat_time = 0.0
 	wave = 0
 	kills = 0
 	score = 0
@@ -96,8 +105,9 @@ func start() -> void:
 	_phase_t = intermission_time - first_delay
 
 ## Continúa una partida guardada (RunSave): la oleada `cleared` ya estaba superada.
-func resume(cleared: int, p_score: int, p_kills: int) -> void:
-	start()
+func resume(cleared: int, p_score: int, p_kills: int, p_level: LevelData = null, p_time: float = 0.0) -> void:
+	start(p_level)
+	combat_time = p_time
 	wave = maxi(cleared, 0)
 	score = p_score
 	kills = p_kills
@@ -124,6 +134,13 @@ func restart_wave() -> void:
 			m.health_changed.emit(m.health, m.max_health)
 	alive_changed.emit(0, 0)
 
+## Tras ganar un nivel: la misma partida sigue sin final, con la mejora de esa oleada.
+func continue_survival() -> void:
+	if net_proxy != null or phase != Phase.VICTORY:
+		return
+	level = null
+	_start_intermission()
+
 func is_running() -> bool:
 	return phase != Phase.IDLE
 
@@ -131,6 +148,8 @@ func alive_count() -> int:
 	return _net_alive if net_proxy != null else _alive.size()
 
 func _physics_process(delta: float) -> void:
+	if phase == Phase.SPAWNING or phase == Phase.CLEARING:
+		combat_time += delta
 	if net_proxy != null:
 		return
 	_phase_t += delta
@@ -179,6 +198,9 @@ func _wave_data(n: int) -> WaveData:
 	return w
 
 func _on_wave_cleared() -> void:
+	var won: bool = level != null and wave >= level.last_wave
+	if won:
+		phase = Phase.VICTORY   # antes de avisar: el guardado ya no ofrece repetir este nivel a medias
 	wave_cleared.emit(wave)
 	# Entre oleadas el equipo repara: vuelven las placas y se quitan las penalizaciones.
 	for g: StringName in [&"player", &"allies"]:
@@ -188,6 +210,12 @@ func _on_wave_cleared() -> void:
 	if wave > best_wave:
 		best_wave = wave
 		_save_progress()
+	if won:
+		level_completed.emit(level)
+		return
+	_start_intermission()
+
+func _start_intermission() -> void:
 	phase = Phase.INTERMISSION
 	_phase_t = 0.0
 	intermission_started.emit(intermission_time)
@@ -225,12 +253,14 @@ func pending_choices(player_index: int) -> Array:
 
 ## Red (N1), cliente: aplica el estado de la partida que manda el anfitrión y emite
 ## las mismas señales que emitiría la simulación local (el HUD no nota la diferencia).
-func net_apply(p_phase: int, p_wave: int, p_score: int, p_kills: int, p_time_left: float, p_alive: int) -> void:
+func net_apply(p_phase: int, p_wave: int, p_score: int, p_kills: int, p_time_left: float, p_alive: int, p_level: int = 0) -> void:
 	var prev_phase: Phase = phase
 	var prev_wave: int = wave
 	phase = p_phase as Phase
 	score = p_score
 	kills = p_kills
+	if p_level != (level.number if level != null else 0):
+		level = LevelData.by_number(p_level)
 	if phase == Phase.INTERMISSION:
 		_phase_t = intermission_time - p_time_left
 	if p_wave != prev_wave:
@@ -240,6 +270,10 @@ func net_apply(p_phase: int, p_wave: int, p_score: int, p_kills: int, p_time_lef
 	if phase == Phase.INTERMISSION and prev_phase != Phase.INTERMISSION and prev_phase != Phase.IDLE:
 		wave_cleared.emit(wave)
 		intermission_started.emit(p_time_left)
+	elif phase == Phase.VICTORY and prev_phase != Phase.VICTORY and level != null:
+		if prev_phase != Phase.IDLE:   # quien entra con el nivel ya ganado solo ve el resultado
+			wave_cleared.emit(wave)
+		level_completed.emit(level)
 	if p_alive != _net_alive:
 		_net_alive = p_alive
 		alive_changed.emit(p_alive, 0)

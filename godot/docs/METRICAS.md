@@ -39,3 +39,12 @@ Ruta real de `user://`:
 - Si `golpes_top` está dominado por `combo`, el pesado o el remate no recompensan lo suficiente.
 - Si el tiempo de una oleada se dispara o las muertes se concentran en una, revisa la curva de esa oleada en `WaveDirector`.
 - Si `tiempo_por_forma_s.vehiculo` es casi 0, la transformación no aporta en la horda.
+
+## Medición de uso (Telemetry)
+Envía a Supabase (`gaviota-salas`) cada oleada que empieza, cada victoria y el final del tutorial, para saber dónde se queda la gente y si vuelve.
+
+- **Qué viaja**: número al azar del equipo, número de la partida, evento, oleada, nivel, segundos, caídas, robot, tipo de equipo (celular, navegador, app), canal (beta, estable, app), versión y si es en línea. Nada más.
+- **Cómo se apaga**: Pausa → Estadísticas. Apagarla borra el número; al encenderla se crea otro.
+- **Nunca envía** en el editor, en las pruebas ni en una página servida en local.
+- **Activarla**: pegar `tools/online/medicion.sql` en el SQL Editor del proyecto. Hasta entonces el juego recibe un 404 y no vuelve a intentarlo en esa sesión.
+- **Leerla** (SQL Editor): `select * from medicion.resumen;`, `medicion.abandono;`, `medicion.por_equipo;`.

@@ -226,6 +226,7 @@ func build_snapshot() -> Dictionary:
 		s.kills = director.kills
 		s.time_left = director.time_left()
 		s.alive = director.alive_count()
+		s.level = director.level.number if director.level != null else 0
 	var ms: Array = []
 	for slot: int in mechas:
 		var m: MechaController = mechas[slot]
@@ -367,7 +368,7 @@ func client_apply_snapshot(s: Dictionary) -> void:
 		return
 	snaps_received += 1
 	if director != null:
-		director.net_apply(int(s.phase), int(s.wave), int(s.score), int(s.kills), float(s.time_left), int(s.alive))
+		director.net_apply(int(s.phase), int(s.wave), int(s.score), int(s.kills), float(s.time_left), int(s.alive), int(s.get("level", 0)))
 	# Horda primero: los mechas pueden fijar zombis como blanco.
 	var seen: Dictionary = {}
 	for z: Dictionary in s.zombies:

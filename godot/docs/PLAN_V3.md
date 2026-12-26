@@ -924,3 +924,13 @@ Una sola fuente, `scripts/ui/MoveList.gd`: lee las teclas y el mando del Input M
 - PlayStation en web: Godot da el mismo nombre a todos los mandos; `PadGlyphs` pregunta al navegador. Símbolos dibujados con trazos en `KeyRow`.
 - COMBOS en celular: la lista se arrastra con el dedo (`MovesView._touch_scroll`).
 - Pruebas:  (con los ajustes de calidad integrados).
+
+## Nivel 1 con final, tutorial y medición (2026-12-25)
+- **Nivel** = `LevelData` (`data/levels/level_01.tres`, lo genera `DataBuilder._build_levels`): oleadas 1 a 5, la última con el Coloso. Sin nivel (`null`) es Supervivencia, igual que antes. `WaveDirector.start(nivel)`; al superar `last_wave` pasa a `Phase.VICTORY` y emite `level_completed`; `continue_survival()` sigue la misma partida sin final.
+- **Hangar inicial**: botones NIVEL 1 / SUPERVIVENCIA. Hasta superar el nivel 1, abre en NIVEL 1. CONTINUAR recuerda el nivel (`RunSave.level` y `time`; los guardados viejos son Supervivencia).
+- **Victoria** (`LevelResult`): tiempo de combate (sin descansos), mejor marca, bajas y puntos. Repetir empieza sin mejoras ni piezas.
+- **Progreso permanente** (`LevelProgress`): en `user://progress.cfg`, aparte de la partida guardada.
+- **Tutorial** (`TutorialCoach`): moverse, disparar, espada y transformar durante la oleada 1, en cualquier orden. Sale una vez; se salta con Enter, cruceta abajo o tocando el panel.
+- **En línea**: el nivel viaja en la instantánea (`NetCodec.VERSION` 2). Sin Coloso; el invitado ve la victoria y espera al anfitrión. No se puede repetir el nivel dentro de la sala.
+- **Medición** (`Telemetry`): ver `docs/METRICAS.md`.
+- Pruebas: 193 (`GODOT_TEST_ONLY=nivel`, 5). Capturas: `tools/snap_level.tscn -- <carpeta> [touch] [moba]`.

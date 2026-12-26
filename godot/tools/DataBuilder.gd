@@ -10,13 +10,14 @@ extends RefCounted
 const DIR := "res://data/"
 
 static func build_all() -> void:
-	for d: String in ["chassis", "melee", "zombies", "upgrades", "waves", "parts"]:
+	for d: String in ["chassis", "melee", "zombies", "upgrades", "waves", "levels", "parts"]:
 		DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path(DIR + d))
 	_build_melee()
 	_build_chassis()
 	_build_zombies()
 	_build_upgrades()
 	_build_waves()
+	_build_levels()
 	_build_parts()
 	print("[DataBuilder] Datos generados en res://data/")
 
@@ -770,6 +771,17 @@ static func _build_waves() -> void:
 		w.spawn_interval = d[2]
 		w.max_alive = d[3]
 		_save(w, DIR + "waves/wave_%02d.tres" % (i + 1))
+
+# =====================================================================
+# NIVELES (oleadas 1..last_wave y victoria; sin nivel = Supervivencia)
+# =====================================================================
+static func _build_levels() -> void:
+	var l := LevelData.new()
+	l.number = 1
+	l.place = "Sector 7"
+	l.last_wave = 5
+	l.tutorial = true
+	_save(l, LevelData.DIR + "level_01.tres")
 
 # =====================================================================
 # PIEZAS (build estilo Gundam Breaker). Claves con "%" = MULTIPLY.
