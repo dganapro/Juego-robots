@@ -1030,7 +1030,11 @@ func touch_layout_active() -> bool:
 	return _touch_layout_on
 
 func _on_hangar_chosen(c: ChassisData) -> void:
-	mecha.apply_chassis(c)   # conserva mejoras y piezas (BuildManager recalcula la carga)
+	# Las dos conservan mejoras y piezas (BuildManager recalcula la carga).
+	if director != null and director.phase in [WaveDirector.Phase.SPAWNING, WaveDirector.Phase.CLEARING]:
+		mecha.swap_chassis(c)
+	else:
+		mecha.apply_chassis(c)
 	_first_hangar_done = true
 
 func _on_hangar_closed() -> void:

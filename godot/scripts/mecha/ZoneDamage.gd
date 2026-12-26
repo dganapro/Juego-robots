@@ -51,6 +51,19 @@ func bind() -> void:
 	_ratio = m.health / maxf(m.max_health, 1.0)
 	_push()
 
+## Cambio de robot en combate: el modelo nuevo llega con el daño del anterior y sin las placas perdidas.
+func restore(wear: Array[float]) -> void:
+	for z: int in COUNT:
+		level[z] = wear[z]
+		for i: int in PLATE_AT.size():
+			if level[z] >= PLATE_AT[i]:
+				_dropped[z] = i + 1
+				if i < _plates[z].size():
+					(_plates[z][i] as Node3D).visible = false
+		zone_changed.emit(z, level[z])
+	_push()
+	_refresh_stats()
+
 func is_broken(z: int) -> bool:
 	return level[z] >= 1.0
 

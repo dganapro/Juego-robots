@@ -294,7 +294,7 @@ static func _basics(out: Array[Dictionary], c: ChassisData) -> void:
 		"Con el arma caliente, la salva suelta todo el calor en una onda que daña alrededor.")
 	_add(out, b, "Fijar enemigo", "", [[InputSetup.LOCK_ON, TAP]], "La cámara y los misiles lo siguen. Pulsa otra vez para soltarlo.")
 	_add(out, b, "Hangar", "ENTRE OLEADAS", [[InputSetup.HANGAR, TAP]], "Cambia de robot y revisa tus piezas.")
-	_add(out, b, "Pausa", "", [[InputSetup.PAUSE, TAP]], "Aquí están los ajustes y esta lista.")
+	_add(out, b, "Pausa", "", [[InputSetup.PAUSE, TAP]], "Aquí cambias de robot y están los ajustes y esta lista.")
 
 static func _combos(out: Array[Dictionary], c: ChassisData) -> void:
 	var m: MeleeData = c.melee

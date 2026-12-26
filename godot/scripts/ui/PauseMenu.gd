@@ -3,7 +3,7 @@ extends CanvasLayer
 ## Menú de pausa (Esc / P / Start del mando / botón II táctil).
 ## Pausa el árbol (get_tree().paused), libera el ratón y lo vuelve a capturar al
 ## reanudar. Páginas:
-##   PAUSA   → Reanudar · Ajustes · Build · Reiniciar oleada · Hangar · Salir
+##   PAUSA   → Reanudar · Combos · Cambiar robot · Ajustes · Build · Reiniciar oleada · Salir
 ##   AJUSTES → Pantalla, Gráficos, Audio y Controles (se aplican al instante y se
 ##             guardan en user://settings.cfg vía el autoload Settings)
 ##   BUILD   → piezas equipadas por ranura (color de rareza), bonificaciones
@@ -407,7 +407,16 @@ func _touch_controls() -> TouchControls:
 	return root.find_child("TouchControls", true, false) as TouchControls if root != null else null
 
 func _hangar_allowed() -> bool:
-	return director == null or not director.is_running() or director.phase == WaveDirector.Phase.INTERMISSION
+	return _hangar_block() == ""
+
+## Por qué no se puede cambiar de robot ahora ("" = se puede). En línea la partida no se
+## detiene con el hangar abierto, así que ahí sigue siendo solo entre oleadas.
+func _hangar_block() -> String:
+	if director == null or not director.is_running() or director.phase == WaveDirector.Phase.INTERMISSION:
+		return ""
+	if director.phase == WaveDirector.Phase.VICTORY or NetSession.is_online():
+		return "entre oleadas"
+	return "" if mecha == null or mecha.alive else "al reaparecer"
 
 # =====================================================================
 # Construcción de la interfaz (por código, sin escenas extra)
@@ -477,6 +486,7 @@ func _build_main(area: Control) -> Control:
 	var resume := _button(col, "Reanudar  (Esc)", close)
 	_first_focus["main"] = resume
 	_moves_btn = _button(col, "Combos y comandos  (F1)", open_moves)
+	_hangar_btn = _button(col, "Cambiar robot", open_hangar)
 	_button(col, "Ajustes", func() -> void:
 		_tabs.current_tab = 0
 		_show_page("settings"))
@@ -484,7 +494,6 @@ func _build_main(area: Control) -> Control:
 	_button(col, "Estadísticas", func() -> void: _show_page("stats"))
 	_button(col, "Jugar en línea", func() -> void: _show_page("net"))
 	_restart_btn = _button(col, "Reiniciar oleada", restart_wave)
-	_hangar_btn = _button(col, "Hangar", open_hangar)
 	_quit_btn = _button(col, "Salir del juego", quit_game)
 	_quit_btn.visible = not OS.has_feature("web")
 	var squad_btn: Button = _button(col, "", func() -> void: pass)
@@ -518,8 +527,9 @@ func _refresh() -> void:
 	_guide_btn.visible = touch
 	_moves_btn.text = "Combos y comandos" + ("  (F1)" if hud != null and hud.input_device() == MoveList.Device.PC else "")
 	_restart_btn.disabled = director == null or not director.is_running() or NetSession.is_client()
-	_hangar_btn.disabled = not _hangar_allowed()
-	_hangar_btn.text = "Hangar" if _hangar_allowed() else "Hangar (entre oleadas)"
+	var block: String = _hangar_block()
+	_hangar_btn.disabled = block != ""
+	_hangar_btn.text = "Cambiar robot" + (" (%s)" % block if block != "" else "")
 
 # ---------------------------------------------------------------------
 func _build_settings(area: Control) -> Control:

@@ -781,6 +781,28 @@ func apply_chassis(data: ChassisData, rebuild_visual: bool = true) -> void:
 	health_changed.emit(health, max_health)
 	energy_changed.emit(energy, max_energy)
 
+## Cambio de robot en plena oleada: el nuevo entra con el mismo desgaste (vida, energía,
+## zonas dañadas y recargas), para que cambiar no sea una curación gratis.
+func swap_chassis(data: ChassisData) -> void:
+	var hp: float = health / maxf(max_health, 1.0)
+	var en: float = energy / maxf(max_energy, 1.0)
+	var wear: Array[float] = zones.level.duplicate()
+	var melee := get_node_or_null("MeleeSystem") as MeleeSystem
+	var ability := get_node_or_null("VehicleAbility") as VehicleAbility
+	var melee_cd: float = melee.special_cooldown if melee != null else 0.0
+	var ability_cd: float = ability.cooldown if ability != null else 0.0
+	state_machine.transition_to(&"Idle")
+	apply_chassis(data)
+	health = max_health * hp
+	energy = max_energy * en
+	health_changed.emit(health, max_health)
+	energy_changed.emit(energy, max_energy)
+	zones.restore(wear)
+	if melee != null:
+		melee.special_cooldown = melee_cd
+	if ability != null:
+		ability.cooldown = ability_cd
+
 ## Recalcula estadísticas (base del chasis + mejoras) y las aplica a los
 ## subsistemas que tengan una propiedad con ese nombre.
 func recompute_stats() -> void:

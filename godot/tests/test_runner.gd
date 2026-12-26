@@ -115,6 +115,7 @@ func _run() -> void:
 	await _test_hangar_layout()
 	await _test_hangar_start_flow()
 	await _test_hangar_between_waves()
+	await _test_swap_mid_wave()
 	# --- Etapa 4.7: planeador kunai y helicóptero real del M-9 ---
 	await _test_kage_glider()
 	await _test_m9_heli_form()
@@ -317,6 +318,7 @@ func _run_only(group: String) -> void:
 			await _test_hangar_layout()
 			await _test_hangar_start_flow()
 			await _test_hangar_between_waves()
+			await _test_swap_mid_wave()
 		"planeador":
 			await _test_kage_glider()
 			await _test_m9_heli_form()
@@ -3138,6 +3140,62 @@ func _test_hangar_between_waves() -> void:
 		paused_ok and back_ok and chosen_ok,
 		"pausa/congelado %s (temporizador %.2f s) · volver %s · elegir %s (chasis %s, piezas %d→%d, pausa %s)" % [paused_ok, t0, back_ok, chosen_ok, gv3.chassis.id, parts0, build.equipped.size(), get_tree().paused])
 
+## Pausa → "Cambiar robot" en plena oleada: se detiene, el nuevo robot hereda el desgaste
+## (vida, energía, zonas y recarga) y la horda sigue donde estaba.
+func _test_swap_mid_wave() -> void:
+	await _reset_gv3()
+	var hud := main.get_node("HUD") as HUD
+	var pm := main.find_child("PauseMenu", true, false) as PauseMenu
+	var d := main.get_node("WaveDirector") as WaveDirector
+	var hs := _hs()
+	if hud.is_picker_open():
+		hud._close_picker()
+	hud._first_hangar_done = true
+	d.first_delay = 0.1
+	d.start()
+	for i: int in 600:
+		if d.alive_count() > 0 and d.phase != WaveDirector.Phase.INTERMISSION:
+			break
+		await get_tree().physics_frame
+	var fighting: bool = d.alive_count() > 0
+	gv3.complete_transform(MechaController.Mode.JET)
+	await _frames(2)
+	pm.open()
+	var label_ok: bool = not pm._hangar_btn.disabled and pm._hangar_btn.text == "Cambiar robot"
+	gv3.health = gv3.max_health * 0.4
+	gv3.energy = gv3.max_energy * 0.5
+	gv3.zones._ratio = 0.4
+	gv3.zones.level[ZoneDamage.ARM_L] = 1.0
+	(gv3.get_node("MeleeSystem") as MeleeSystem).special_cooldown = 5.0
+	var wave: int = d.wave
+	pm._hangar_btn.pressed.emit()
+	await _frames(3)
+	var frozen: bool = hs.is_open() and get_tree().paused and hs.can_cancel and not pm.is_open()
+	hs._select(hs.chassis_list.find(_chassis_in(hs, &"kage_pyro")))
+	var want: StringName = hs.selected_chassis().id
+	hs.confirm()
+	for i: int in 600:
+		await get_tree().process_frame
+		if not hs.is_open():
+			break
+	var hp: float = gv3.health / gv3.max_health
+	var kept: bool = hp > 0.3 and hp < 0.45 and gv3.zones.is_broken(ZoneDamage.ARM_L) \
+		and (gv3.get_node("MeleeSystem") as MeleeSystem).special_cooldown > 3.0
+	var swapped: bool = gv3.chassis.id == want and gv3.mode == MechaController.Mode.ROBOT and not get_tree().paused
+	var wave_ok: bool = d.is_running() and d.wave == wave and d.phase != WaveDirector.Phase.INTERMISSION
+	# Destruido no se puede cambiar.
+	gv3.alive = false
+	pm._refresh()
+	var dead_ok: bool = pm._hangar_btn.disabled
+	gv3.alive = true
+	d.restart_wave()
+	d.phase = WaveDirector.Phase.IDLE
+	gv3.apply_chassis(_chassis("gv3"))
+	await _frames(3)
+	_check("Pausa · Cambiar robot en plena oleada: congela, hereda vida, zonas y recarga, y la oleada continúa",
+		fighting and label_ok and frozen and kept and swapped and wave_ok and dead_ok,
+		"horda %s · botón %s · congela %s · desgaste %s (vida %.2f) · cambia %s (%s) · oleada %s · destruido bloquea %s" % [
+			fighting, label_ok, frozen, kept, hp, swapped, want, wave_ok, dead_ok])
 
 # =====================================================================
 # Etapa 4.7 · Planeador kunai (Kage-Pyro) y helicóptero real (M-9)
