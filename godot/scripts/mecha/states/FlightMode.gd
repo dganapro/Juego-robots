@@ -60,19 +60,18 @@ func physics_update(delta: float) -> void:
 	var ascending: bool = pressed(InputSetup.JUMP_ASCEND)
 	# Caza: vuela hacia la mira. Avanzar mirando arriba trepa, mirando abajo pica.
 	var climb: float = 0.0
-	var turbo: float = 1.0
+	var turbo: float = mecha.sprint_factor()
 	if not guardian:
 		_update_ground()
 		var ahead: float = clampf(-mecha.get_move_input().y, 0.0, 1.0)
 		climb = mecha.flight_aim_pitch() * ahead
-		turbo = mecha.update_flight_turbo(moving and ahead > 0.2, delta)
 		turbo = lerpf(1.0, turbo, clampf((_free_ahead - 14.0) / 34.0, 0.0, 1.0))
-		top *= turbo
 		dir *= cos(climb)
+	top *= turbo
 	# Régimen de propulsores: el empuje no es instantáneo (pesa con la masa).
 	var spool: float = mecha.update_spool(moving or ascending or pressed(InputSetup.DESCEND), delta)
 	if moving:
-		mecha.thrust_horizontal(dir * top, mecha.flight_acceleration * (1.4 if guardian else turbo), delta)
+		mecha.thrust_horizontal(dir * top, mecha.flight_acceleration * (1.4 if guardian else 1.0) * mecha.sprint_accel(), delta)
 	else:
 		# Soltar: arrastre e inercia (planea), el guardián frena más para quedar estable.
 		mecha.drag_horizontal(mecha.flight_brake * (1.0 if guardian else mecha.flight_release_brake), delta)

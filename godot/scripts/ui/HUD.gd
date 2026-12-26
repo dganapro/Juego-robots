@@ -1318,7 +1318,7 @@ func _hint_text(pad: bool) -> String:
 		MechaController.Mode.JET:
 			if mecha.is_flying_form():
 				return ("RT ráfaga · B boost · A subir · LB bajar · RB habilidad · L3 robot" if pad
-					else "Espacio subir · Z bajar · C dash · R habilidad · Q robot" + (" · T guardián" if mecha.has_guardian() else ""))
+					else "Shift postcombustión · Espacio subir · Z bajar · C dash · R habilidad · Q robot" + (" · T guardián" if mecha.has_guardian() else ""))
 			return ("B turbo · A salto · LB freno · RB habilidad · L3 robot" if pad
 				else "Shift turbo · C dash · Espacio salto · Z freno · R habilidad · Q robot · atropella zombis")
 		MechaController.Mode.GUARDIAN:

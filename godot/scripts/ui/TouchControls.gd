@@ -644,7 +644,6 @@ func _set_sprint(on: bool) -> void:
 	_sprinting = on
 	if mecha != null:
 		mecha.touch_sprint = on or _boost_sprint_index >= 0
-		mecha.touch_turbo = _boost_sprint_index >= 0
 
 func _set_axis(neg: StringName, pos: StringName, value: float) -> void:
 	if value > 0.0:
@@ -1377,13 +1376,8 @@ func _moba_process() -> void:
 		if now - int(_fire_pending[idx]) >= int(FIRE_HOLD_S * 1000.0):
 			_commit_fire(idx)
 	var bw: SkillWheelButton = _wheels.get(&"boost")
-	if bw != null and bw.is_held_long(now) and _boost_sprint_index < 0 and mecha != null and mecha.mode == MechaController.Mode.JET and _flying():
-		_boost_sprint_index = bw.touch_index   # caza: IMPULSO mantenido = turbo
-		mecha.touch_turbo = true
-		_count(&"hold_turbo")
-	elif bw != null and bw.is_held_long(now) and _boost_sprint_index < 0 and not _flying():
-		# Robot o vehículo: mantener BOOST = correr rápido (en un salto, al caer sigue corriendo).
-		# En vuelo BOOST solo hace dash: la altura va en SUBIR y BAJAR.
+	if bw != null and bw.is_held_long(now) and _boost_sprint_index < 0:
+		# Mantener BOOST = ir más rápido en todas las formas. En vuelo la altura va en SUBIR y BAJAR.
 		_boost_sprint_index = bw.touch_index
 		if mecha != null:
 			mecha.touch_sprint = true
@@ -1397,7 +1391,6 @@ func _stop_boost_sprint() -> void:
 	_boost_sprint_index = -1
 	if mecha != null:
 		mecha.touch_sprint = _sprinting
-		mecha.touch_turbo = false
 
 func _flying() -> bool:
 	return mecha != null and mecha.is_flying_form()

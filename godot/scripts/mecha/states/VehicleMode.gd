@@ -48,7 +48,7 @@ func physics_update(delta: float) -> void:
 	_ram(delta)
 	_skid_fx(delta)
 	var effort: float = clampf(mecha.horizontal_speed() / mecha.vehicle_speed, 0.0, 1.0)
-	thrust(0.15 + 0.6 * effort)
+	thrust(1.0 if mecha.is_afterburning() else 0.15 + 0.6 * effort)
 
 ## T2 · física de vehículo (modelo de bicicleta):
 ##  · El stick sigue siendo relativo a la cámara. Apuntar hacia delante del vehículo
@@ -109,7 +109,7 @@ func _drive(delta: float) -> void:
 			braking = true
 		else:
 			var target: float = top * throttle
-			var acc: float = mecha.vehicle_acceleration if target > v_fwd else mecha.vehicle_rolling_drag
+			var acc: float = mecha.vehicle_acceleration * mecha.sprint_accel() if target > v_fwd else mecha.vehicle_rolling_drag
 			v_fwd = move_toward(v_fwd, target, acc / m * delta)
 	elif throttle < 0.0:
 		if v_fwd > STOP_SPEED:

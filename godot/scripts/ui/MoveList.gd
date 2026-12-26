@@ -223,11 +223,10 @@ static func live_rows(c: ChassisData, form: int) -> Array:
 	var fly: bool = flies(c, form)
 	var heli: bool = is_heli(c, form)
 	var out: Array = [[[[&"move", TAP]], "Volar" if fly else ("Conducir" if form == VEHICLE else "Moverse"), &"move"]]
-	if fly and form == VEHICLE:
-		out.append([[[InputSetup.SPRINT, HOLD]], "Turbo", &"turbo"])
 	if fly:
 		out.append([[[InputSetup.JUMP_ASCEND, HOLD]], "Subir", &"up"])
 		out.append([[[InputSetup.DESCEND, HOLD]], "Bajar", &"down"])
+		out.append([[[InputSetup.SPRINT, HOLD]], "Postcombustión", &"sprint"])
 	else:
 		out.append([[[InputSetup.SPRINT, HOLD]], "Turbo" if form == VEHICLE else "Correr deslizando", &"sprint"])
 		out.append([[[InputSetup.JUMP_ASCEND, TAP]], "Saltar", &"jump"])

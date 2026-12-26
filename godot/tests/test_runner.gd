@@ -200,6 +200,7 @@ func _run() -> void:
 	await _run_only("cuerpo")
 	await _run_only("comandos")
 	await _run_only("nivel")
+	await _run_only("propulsion")
 
 	await _test_arcade_suite()
 	_finish()
@@ -221,6 +222,10 @@ func _run_only(group: String) -> void:
 			await _test_level_tutorial()
 			await _test_level_telemetry()
 			await _test_level_online_guest()
+		"propulsion":
+			await _test_sprint_every_form()
+			await _test_jets_from_nozzles()
+			await _test_afterburner_feel()
 		"comandos":
 			_test_cmd_lists()
 			_test_cmd_from_input_map()
@@ -6746,6 +6751,7 @@ func _test_e6_steps_then_skate() -> void:
 
 func _test_e6_sprint_skate() -> void:
 	var mask: int = await _e6_start()
+	await _reset_gv3(Vector3(20.0, 0.0, 100.0))   # pista larga: a esta velocidad E4_SPOT termina en un edificio
 	Input.action_press(&"move_forward")
 	Input.action_press(&"sprint")
 	await _frames(6)
@@ -6760,7 +6766,7 @@ func _test_e6_sprint_skate() -> void:
 	_release_all()
 	gv3.collision_mask = mask
 	_check("Deslizar: con sprint patina de inmediato y más rápido; al soltarlo sigue deslizando a velocidad normal",
-		at_once and steps == 0 and absf(v - gv3.walk_speed * 1.6) < 0.6 and en and still and absf(back - gv3.walk_speed) < 0.6,
+		at_once and steps == 0 and absf(v - gv3.walk_speed * MechaController.TOUCH_SPRINT_MULT) < 0.6 and en and still and absf(back - gv3.walk_speed) < 0.6,
 		"inmediato %s · pasos %d · %.1f m/s · EN llena %s · al soltar %.1f m/s" % [at_once, steps, v, en, back])
 
 ## Al soltar derrapa, vuelve a andar y se queda quieto; invertir el sentido no corta el deslizamiento.
@@ -7544,7 +7550,6 @@ func _test_flight_aim_turbo() -> void:
 	Input.action_release(IN.MOVE_FORWARD)
 	# Turbo: más rápido y gasta energía.
 	var top: Array[float] = [0.0, 0.0]
-	var spent: float = 0.0
 	for k: int in 2:
 		gv3.global_position = Vector3(-60.0, 30.0, 105.0)
 		gv3.velocity = Vector3.ZERO
@@ -7556,15 +7561,14 @@ func _test_flight_aim_turbo() -> void:
 		for i: int in 110:
 			await _frames(1)
 			top[k] = maxf(top[k], gv3.horizontal_speed())
-		spent = gv3.max_energy - gv3.energy
 		Input.action_release(IN.MOVE_FORWARD)
 		Input.action_release(IN.SPRINT)
 		await _frames(5)
 	gv3.camera_rig.pitch = 0.0
 	gv3.complete_transform(MechaController.Mode.ROBOT)
-	_check("Caza: nivelado mantiene altura, trepa hacia la mira, recoge antes del suelo y el turbo corre más gastando energía",
-		level < 1.5 and climbed > 6.0 and low > 1.0 and top[1] > top[0] * 1.25 and spent > 15.0,
-		"nivel ±%.1f m · trepó %.1f m · mínimo %.1f m · %.0f → %.0f m/s · energía −%.0f" % [level, climbed, low, top[0], top[1], spent])
+	_check("Caza: nivelado mantiene altura, trepa hacia la mira, recoge antes del suelo y Shift corre más",
+		level < 1.5 and climbed > 6.0 and low > 1.0 and top[1] > top[0] * 1.25,
+		"nivel ±%.1f m · trepó %.1f m · mínimo %.1f m · %.0f → %.0f m/s" % [level, climbed, low, top[0], top[1]])
 	await _reset_gv3()
 
 func _test_drone_and_guard() -> void:
@@ -7874,3 +7878,95 @@ func _test_level_online_guest() -> void:
 	_level_teardown(d)
 	_check("Red: el invitado ve el nivel superado sin botones ni marca propia y sigue cuando el anfitrión continúa",
 		codec and seen and back, "códec %s · resultado %s · sigue %s" % [codec, seen, back])
+
+# =====================================================================
+# Propulsión: Shift en todas las formas y chorros que salen de sus toberas
+# =====================================================================
+## Metros recorridos en 1,5 s desde parado, con o sin Shift.
+func _sprint_run(id: String, m: MechaController.Mode, sprint: bool) -> float:
+	var mask: int = await _e6_start(id)
+	gv3.complete_transform(m)
+	var fly: bool = gv3.is_flying_form()
+	if fly:
+		gv3.global_position.y = 8.0
+	gv3.state_machine.transition_to(&"Idle" if m == MechaController.Mode.ROBOT else (&"FlightMode" if fly else &"VehicleMode"))
+	gv3.facing_yaw = 0.0
+	gv3.velocity = Vector3.ZERO
+	await _frames(5)
+	var from: Vector3 = gv3.global_position
+	Input.action_press(&"move_forward")
+	if sprint:
+		Input.action_press(&"sprint")
+	await _frames(90)
+	var d := gv3.global_position - from
+	_release_all()
+	gv3.collision_mask = mask
+	return Vector2(d.x, d.z).length()
+
+func _test_sprint_every_form() -> void:
+	var bad: Array = []
+	var out: Array[String] = []
+	for c: Array in [["gv3", MechaController.Mode.ROBOT], ["gv3", MechaController.Mode.JET], ["gv3", MechaController.Mode.GUARDIAN],
+			["m9_valkyr", MechaController.Mode.GUARDIAN], ["titan_v", MechaController.Mode.JET], ["titan01", MechaController.Mode.JET]]:
+		var slow: float = await _sprint_run(c[0], c[1], false)
+		var fast: float = await _sprint_run(c[0], c[1], true)
+		out.append("%s/%d %.0f→%.0f m" % [c[0], c[1], slow, fast])
+		if fast < slow * 1.25:
+			bad.append(out[-1])
+	gv3.apply_chassis(_chassis("gv3"))
+	await _reset_gv3()
+	_check("Propulsión: Shift adelanta al menos un 25 % en 1,5 s en robot, caza, guardián, helicóptero y vehículos de tierra", bad.is_empty(), "%s · malos %s" % [out, bad])
+
+## Los 7: el ancla de cada pie en su pie, dos chorros por pierna en su pantorrilla, y todos contra el avance.
+func _test_jets_from_nozzles() -> void:
+	var bad: Array = []
+	for id: String in E4_CHASSIS:
+		var mask: int = await _e6_start(id)
+		for s: String in ["L", "R"]:
+			var foot := gv3.visual.find_child("FootFX_" + s, true, false) as Node3D
+			if foot.get_parent().name != "Ankle_" + s or absf(foot.position.x) > 0.1:
+				bad.append([id, "pie " + s, foot.position])
+			var jet := gv3.visual.find_child("LegJetFX_" + s, true, false) as Node3D
+			if jet == null or jet.get_parent().name != "Knee_" + s or not jet.has_node("HeelJet/Core"):
+				bad.append([id, "pierna " + s])
+		Input.action_press(&"move_forward")
+		Input.action_press(&"sprint")
+		await _frames(70)
+		var fwd: Vector3 = Vector3(gv3.velocity.x, 0.0, gv3.velocity.z).normalized()
+		var lit: int = 0
+		for f: Node3D in gv3._flames_robot + gv3._foot_jets:
+			if not f.visible:
+				continue
+			lit += 1
+			var gas: Vector3 = f.global_basis.y.normalized()
+			if gas.dot(fwd) > -0.5 or gas.y > 0.3 or f.position.length() > 0.01:
+				bad.append([id, f.get_parent().name, gas.snappedf(0.01)])
+		if lit < 4:
+			bad.append([id, "encendidos", lit])
+		_release_all()
+		gv3.collision_mask = mask
+	gv3.apply_chassis(_chassis("gv3"))
+	await _reset_gv3()
+	_check("Propulsión: en los 7 mechas las llamas nacen en su tobera y empujan contra el avance, nunca hacia el cielo", bad.is_empty(), "malos %s" % [bad])
+
+func _test_afterburner_feel() -> void:
+	var mask: int = await _e6_start("gv3")
+	await _reset_gv3(Vector3(20.0, 0.0, 100.0))   # pista larga
+	Input.action_press(&"move_forward")
+	await _frames(80)
+	var b0: float = gv3.afterburn()
+	var fov0: float = gv3.camera_rig.camera.fov
+	Input.action_press(&"sprint")
+	var b1: float = 0.0
+	var fov1: float = 0.0
+	for i: int in 60:
+		await _frames(1)
+		b1 = maxf(b1, gv3.afterburn())
+		fov1 = maxf(fov1, gv3.camera_rig.camera.fov)
+	_release_all()
+	await _seconds(1.2)
+	var off: float = gv3.afterburn()
+	gv3.collision_mask = mask
+	await _reset_gv3()
+	_check("Propulsión: con Shift entra la postcombustión (llama, viento y campo de visión) y se apaga al soltar",
+		b0 < 0.05 and b1 > 0.9 and off < 0.05 and fov1 > fov0 + 5.0, "postcombustión %.2f → %.2f → %.2f · FOV %.0f → %.0f" % [b0, b1, off, fov0, fov1])

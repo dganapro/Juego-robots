@@ -238,8 +238,9 @@ func _update_plates(delta: float) -> void:
 	var lv: Vector3 = m.global_basis.inverse() * m.velocity
 	var ref: float = maxf(m.walk_speed, 1.0)
 	var w: float = clampf(m.thrust_level() * 1.4, 0.0, 1.0)
-	var down: float = clampf(0.25 + lv.y / 14.0 + 0.5 * _air, 0.0, 1.0)
-	var goal := Vector3(clampf(down * 0.95 + lv.z / ref * 0.35, -0.3, 1.1) * w, clampf(-lv.x / ref, -1.0, 1.0) * 0.45 * w, 0.0)
+	# El cabeceo se calcula desde la mochila: con el torso inclinado la tobera compensa y no mira al cielo.
+	var d: Vector3 = ((_nozzle[0].get_parent() as Node3D).global_basis.inverse() * m.exhaust_dir()).normalized()
+	var goal := Vector3(clampf(atan2(-d.y, maxf(d.z, 0.05)), -0.3, 1.35) * w, clampf(-lv.x / ref, -1.0, 1.0) * 0.45 * w, 0.0)
 	var kn: float = 1.0 - exp(-10.0 * delta)
 	for nz: Node3D in _nozzle:
 		nz.rotation = nz.rotation.lerp(goal, kn)
