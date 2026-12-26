@@ -523,6 +523,8 @@ func _apply_hit(body: Node3D, step: MeleeStep, dir: Vector3) -> void:
 	if body.has_method(&"get_aim_point"):
 		hit_pos = body.call(&"get_aim_point")
 	var push: Vector3 = (dir + Vector3.UP * 0.25).normalized() * step.knockback * berserk_push
+	# Peso del mecha: el coloso arrastra más; el ágil corta y sigue. No cambia la altura.
+	push = Vector3(push.x * heft(0.45), push.y, push.z * heft(0.45))
 	if step.launch != 0.0:
 		push = dir * step.knockback * 0.25 * berserk_push
 		push.y = step.launch
@@ -559,15 +561,19 @@ func _apply_hit(body: Node3D, step: MeleeStep, dir: Vector3) -> void:
 		# sacude, el remate/cargado congela más y acerca la cámara, el lanzador la eleva.
 		var f: Dictionary = feel_for(last_label)
 		var chain_k: float = 1.0 + minf(float(_chain_hits) * 0.012, 0.35)
-		last_hitstop = step.hitstop * float(f.hitstop) * chain_k
+		last_hitstop = step.hitstop * float(f.hitstop) * chain_k * heft(0.35)
 		GameFeelManager.hit_stop(last_hitstop)
-		_mecha.camera_rig.add_trauma(step.trauma * float(f.trauma) * chain_k)
+		_mecha.camera_rig.add_trauma(step.trauma * float(f.trauma) * chain_k * heft(0.35))
 		# Empujón de cámara hacia el golpe (lateral según la dirección del blanco).
 		var local_dir: Vector3 = _mecha.camera_rig.global_basis.inverse() * dir
 		var push_k: float = 1.0 if step.heavy else 0.45
 		_mecha.camera_rig.impulse(Vector3(local_dir.x * float(f.side), float(f.up), float(f.fwd)) * push_k)
 		if float(f.fov) != 0.0:
 			_mecha.camera_rig.fov_kick(float(f.fov))
+
+## Cuánto pesa el mecha en sus golpes: masa del chasis (GV-3 = 1) elevada a un exponente suave.
+func heft(exponent: float) -> float:
+	return pow(clampf(_mecha.chassis.mass if _mecha.chassis else 1.0, 0.5, 2.5), exponent)
 
 ## Perfil de sensación por tipo de golpe (multiplicadores sobre el MeleeStep).
 ## hitstop/trauma: × los del paso · side/up/fwd: empujón de cámara · fov: golpe de FOV.

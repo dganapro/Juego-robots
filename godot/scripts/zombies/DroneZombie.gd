@@ -12,6 +12,8 @@ const BURST_GAP: float = 0.13
 const ORBIT_SPEED: float = 0.55
 const MIN_ALT: float = 6.0
 const MAX_ALT: float = 24.0
+## No sale de la arena (muros a ±120 m): fuera quedaba atascada y la oleada no terminaba nunca.
+const BOUND: float = 114.0
 
 static var _shooters: int = 0
 static var _body_mesh: ArrayMesh
@@ -43,6 +45,12 @@ func _die(hit_position: Vector3) -> void:
 	FX.explosion(get_aim_point(), 3.5)
 	super._die(hit_position)
 
+func _physics_process(delta: float) -> void:
+	super._physics_process(delta)
+	if active and not net_puppet:
+		global_position.x = clampf(global_position.x, -BOUND, BOUND)
+		global_position.z = clampf(global_position.z, -BOUND, BOUND)
+
 func get_aim_point() -> Vector3:
 	return global_position + Vector3.UP * data.height * 0.4
 
@@ -72,12 +80,16 @@ func _chase(delta: float) -> void:
 	_orbit += ORBIT_SPEED * _strafe_sign * delta
 	var r: float = data.preferred_distance
 	var want: Vector3 = tp + Vector3(cos(_orbit) * r, 0.0, sin(_orbit) * r)
+	want.x = clampf(want.x, -BOUND + 4.0, BOUND - 4.0)
+	want.z = clampf(want.z, -BOUND + 4.0, BOUND - 4.0)
 	want.y = maxf(tp.y + _alt + sin(_state_t * 1.3 + _orbit) * 2.0, MIN_ALT)
 	want.y = minf(want.y, MAX_ALT + maxf(tp.y - 8.0, 0.0))
 	var to: Vector3 = want - global_position
 	var desired: Vector3 = to.limit_length(12.0) / 12.0 * data.move_speed
-	if _tick % 6 == 0 and velocity.length() > 2.0:
-		var q := PhysicsRayQueryParameters3D.create(global_position, global_position + velocity.normalized() * 9.0, CollisionLayers.SCENERY)
+	if _tick % 6 == 0:
+		# Parada contra un obstáculo, mira hacia donde quiere ir: si no, nunca lo rodeaba.
+		var ahead: Vector3 = velocity if velocity.length() > 2.0 else Vector3(to.x, 0.0, to.z)
+		var q := PhysicsRayQueryParameters3D.create(global_position, global_position + ahead.normalized() * 9.0, CollisionLayers.SCENERY)
 		_blocked_ahead = not get_world_3d().direct_space_state.intersect_ray(q).is_empty()
 	if _blocked_ahead:   # sube por encima del obstáculo
 		desired = Vector3(desired.x * 0.25, data.move_speed * 0.8, desired.z * 0.25)

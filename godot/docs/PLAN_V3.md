@@ -942,3 +942,10 @@ Una sola fuente, `scripts/ui/MoveList.gd`: lee las teclas y el mando del Input M
 - **Cifras**: `HangarScreen.stat_rows` da km/h, PV y daño/s; `AbilityCallout` muestra la habilidad usada y suma su daño en vivo (cuenta todo el daño del jugador mientras dura).
 - El salto propio del lanzador bajó de 17 a 10,5 m/s: el combo aéreo es más corto.
 - Pruebas: `GODOT_TEST_ONLY=peso` (6). Capturas: `tools/snap_cockpits.tscn -- <carpeta>`.
+
+### E11, segunda entrega: derribo, aviso del salto y Avispa atascada
+- **Oleada que no terminaba**: una Avispa podía salir por encima del muro y quedar atascada fuera (en `LevelBench`, 4 de 14 partidas sin terminar; en la que se registró, quedaba solo ella). `DroneZombie.BOUND` 114 m, y parada mira hacia donde quiere ir. `LevelBench` lista a los enemigos vivos si la partida no termina.
+- **Derribo**: quien cae de AIRBORNE queda tendido (`_down`, `_lying`, `_lay_down`) y se levanta en `DOWN_TIME` 1 s.
+- **Aviso del salto**: `POUNCE_WINDUP` 0,28 s agazapado. Usa WINDUP: no hay estado nuevo en la red.
+- **Masa en los golpes**: `MeleeSystem.heft()` escala arrastre, pausa de impacto y sacudida. El daño no cambia.
+- Medidor `tools/bench/HitBench.tscn` (altura, aire y arrastre por golpe) y capturas `tools/snap_weight.tscn -- <prefijo>` con `--fixed-fps 60`. Pruebas en el filtro `peso`.

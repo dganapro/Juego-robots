@@ -74,6 +74,12 @@ func _run() -> void:
 		await get_tree().physics_frame
 	print("NIVEL %d · semilla %d · %s · combate %.0f s · caídas %d · vida mínima %d %% · aliados %d · %s" % [_level, _seed, "GANA" if _done else "SIN TERMINAR (oleada %d)" % _dir.wave,
 		_dir.combat_time, _falls, int(_low * 100.0), squad.allies.size(), " | ".join(_marks)])
+	if not _done:   # quién quedó vivo y dónde: delata a un enemigo atascado
+		print("  mecha en %s · forma %s" % [_gv3.global_position.round(), _gv3.mode])
+		for n: Node in get_tree().get_nodes_in_group(&"enemies"):
+			var z := n as Zombie
+			if z != null:
+				print("  %s en %s · vel %s · estado %s · vida %.0f" % [z.data.id, z.global_position.round(), z.velocity.round(), Zombie.Z.keys()[z.state], z.health])
 
 func _physics_process(delta: float) -> void:
 	if _dir == null or not is_instance_valid(_gv3):

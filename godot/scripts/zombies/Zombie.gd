@@ -33,6 +33,9 @@ var _gravity: float = 9.8
 var _state_t: float = 0.0
 var _attack_cd: float = 0.0
 var _leap_cd: float = 0.0
+var _pounce: bool = false      # el aviso (WINDUP) termina en salto, no en golpe
+var _down: bool = false        # derribado: tendido y luego se levanta (pasa de AIRBORNE a STAGGER)
+var _lying: float = 0.0        # 0 de pie .. 1 tendido
 var _poise_dmg: float = 0.0
 var _break: float = 0.0
 var _broken_t: float = 0.0
@@ -142,6 +145,9 @@ func activate(pos: Vector3) -> void:
 	_flash_t = 0.0
 	_attack_cd = randf_range(0.3, data.attack_cooldown)
 	_leap_cd = randf_range(0.5, 2.0)
+	_pounce = false
+	_down = false
+	_lying = 0.0
 	_strafe_sign = 1.0 if randf() < 0.5 else -1.0
 	for p: Node3D in _plate_nodes:
 		p.visible = true
@@ -232,7 +238,10 @@ func _physics_process(delta: float) -> void:
 		Z.WINDUP:
 			_brake(delta, 30.0)
 			_face(_target_pos(), delta, 2.0)
-			if _state_t >= _windup_time():
+			if _pounce:
+				if _state_t >= POUNCE_WINDUP:
+					_pounce_go()
+			elif _state_t >= _windup_time():
 				_strike()
 		Z.LEAP:
 			if is_on_floor() and _state_t > 0.15:
@@ -248,7 +257,7 @@ func _physics_process(delta: float) -> void:
 			_brake(delta, 22.0 if _mass >= GROUNDED_MASS else 16.0)
 			if _tick % 10 == 0 and is_on_floor() and Vector2(velocity.x, velocity.z).length() > 5.0:
 				FX.dust(global_position, 0.45 * _mass)   # surco: lo arrastran, no vuela
-			var stun: float = (1.6 if data.role == ZombieData.Role.BRUTE else 0.8)
+			var stun: float = 1.6 if data.role == ZombieData.Role.BRUTE else (DOWN_TIME if _down else 0.8)
 			if _broken_t > 0.0:
 				stun = maxf(stun, data.break_stun)
 			if _state_t >= stun:
@@ -278,6 +287,10 @@ const LAUNCH_APEX: float = 3.0
 const KNOCK_MAX: float = 15.0
 ## Desde esta masa relativa el cuerpo no se despega del suelo (Escudero y Blindado).
 const GROUNDED_MASS: float = 1.7
+## Tiempo (s) agazapado antes de saltar: se ve venir.
+const POUNCE_WINDUP: float = 0.28
+## Tiempo (s) desde que cae derribado hasta que vuelve a atacar; los últimos 0,4 s se levanta.
+const DOWN_TIME: float = 1.0
 ## Golpes de espada que sostienen a un zombi en el aire antes de dejarlo caer.
 const AIR_HITS: int = 3
 var _air_hits: int = 0
@@ -345,7 +358,8 @@ func _chase(delta: float) -> void:
 				return
 			if dist <= data.leap_range and dist > data.attack_range * 1.5 and _leap_cd <= 0.0 and is_on_floor() \
 					and tp.y - global_position.y < LEAP_REACH:
-				_leap(dir, dist)
+				_pounce = true
+				_set_state(Z.WINDUP)
 				return
 			# Oleadas altas: no vienen en fila, abren en arco para rodearte.
 			if skill > 0.0 and dist > 13.0 and dist < 60.0:
@@ -379,6 +393,18 @@ static func victims(tree: SceneTree) -> Array[Node3D]:
 			if not "alive" in n or n.get("alive"):
 				out.append(n as Node3D)
 	return out
+
+## Fin del aviso: salta hacia donde está el blanco ahora, si sigue a su alcance.
+func _pounce_go() -> void:
+	_pounce = false
+	var to: Vector3 = _target_pos() - global_position
+	if not _target_valid() or to.y >= LEAP_REACH:
+		_leap_cd = 1.0
+		_set_state(Z.CHASE)
+		return
+	to.y = 0.0
+	FX.dust(global_position, 0.5)
+	_leap(to.normalized(), minf(to.length(), data.leap_range * 1.2))
 
 func _leap(dir: Vector3, dist: float) -> void:
 	_set_state(Z.LEAP)
@@ -655,7 +681,7 @@ func _animate_death(delta: float) -> void:
 	var k: float = clampf(_state_t / 0.6, 0.0, 1.0)
 	if _model != "":
 		# Ceden las rodillas y cae hacia donde lo empujó el último golpe.
-		_visual.basis = Basis(_fall_axis, 1.45 * k * k)
+		_visual.basis = Basis(_fall_axis, 1.45 * maxf(k * k, _lying))
 		_limp(1.0 - exp(-10.0 * delta))
 	else:
 		_visual.rotation.x = lerpf(0.0, -1.45, k * k)
@@ -706,6 +732,11 @@ func _set_overlay(on: bool) -> void:
 # Navegación (dirección directa + separación + esquiva)
 # =====================================================================
 func _set_state(s: Z) -> void:
+	_down = s == Z.STAGGER and (state == Z.AIRBORNE or (_down and state == Z.STAGGER))
+	if s != Z.WINDUP:
+		_pounce = false
+	if s == Z.AIRBORNE and state != Z.AIRBORNE:
+		_aim_fall()
 	state = s
 	_state_t = 0.0
 	if _glow_mat != null:
@@ -1066,10 +1097,17 @@ func _animate_model(delta: float) -> void:
 		var hip: float = float(st.hip) + sin(ph) * float(st.stride) * gait
 		var knee: float = float(st.knee) - maxf(cos(ph), 0.0) * float(st.lift) * gait
 		var foot: float = float(st.foot) - maxf(-sin(ph), 0.0) * 0.45 * gait
-		if state == Z.LEAP or state == Z.AIRBORNE:
+		if _down and _lying > 0.35:   # tendido: piernas flojas, una más recogida
+			hip = 0.55 + 0.25 * side
+			knee = -0.9 - 0.3 * side
+			foot = -0.2
+		elif state == Z.LEAP or state == Z.AIRBORNE:
 			hip = 1.1 + 0.25 * side
 			knee = -1.7
 			foot = -0.3
+		elif state == Z.WINDUP and _pounce:   # se agazapa
+			hip += 0.55
+			knee -= 1.05
 		elif state == Z.WINDUP:
 			hip += 0.22
 			knee -= 0.40
@@ -1085,7 +1123,7 @@ func _animate_model(delta: float) -> void:
 			foot = b + float(st.foot)
 			down = ln.z * cos(foot) + maxf(-0.46 * sin(foot), 0.18 * sin(foot))
 		reach = maxf(reach, ln.x * cos(a) + ln.y * cos(b) + down)
-	if state != Z.AIRBORNE:
+	if state != Z.AIRBORNE and not _down:
 		_visual.position.y = (reach * _ms - (_pivots[&"Hip_L"] as Node3D).position.y) * _scale_var
 	# Brazos: [hombro izq., codo izq., hombro der., codo der.]
 	var arms := Vector4(0.45, 0.55, 0.30, 0.30) if heavy else Vector4(1.05, 0.55, 0.95, 0.65)
@@ -1095,7 +1133,7 @@ func _animate_model(delta: float) -> void:
 	match state:
 		Z.WINDUP:
 			arms = Vector4(0.9, 0.9, 2.75, 0.55) if heavy else Vector4(2.5, 0.9, 2.2, 1.1)
-			lean = 0.12 if heavy else -0.35
+			lean = 0.12 if heavy else (-1.05 if _pounce else -0.35)
 			push = 0.0
 			jaw = 0.75
 		Z.RECOVER:
@@ -1164,10 +1202,21 @@ func _animate_model(delta: float) -> void:
 		_wall.position = Vector3(0.0, 0.44, -0.98 + _wall_push) * _ms
 	if _sac != null and _sac.visible:
 		_sac.scale = Vector3.ONE * (1.0 + sin(_state_t * (12.0 if state == Z.WINDUP else 4.0)) * 0.05 + (0.12 if state == Z.WINDUP else 0.0))
+	_lay_down(delta)
+
+## Derribo: se inclina hacia donde lo empujaron, queda tendido y se levanta en los últimos 0,4 s.
+func _lay_down(delta: float) -> void:
+	var goal: float = 0.0
 	if state == Z.AIRBORNE:
-		_visual.rotation.x = lerpf(_visual.rotation.x, 0.6, k)
-	elif _visual.rotation.x != 0.0:
-		_visual.rotation.x = lerpf(_visual.rotation.x, 0.0, k)
+		goal = 0.65
+	elif _down and _state_t < DOWN_TIME - 0.4:
+		goal = 1.0
+	if goal == 0.0 and _lying == 0.0:
+		return
+	_lying = move_toward(_lying, goal, delta * (5.0 if goal > _lying else 2.8))
+	if _down or state == Z.AIRBORNE:
+		_visual.position.y = data.height * 0.10 * _lying
+	_visual.basis = Basis(_fall_axis, 1.42 * smoothstep(0.0, 1.0, _lying)).scaled(Vector3.ONE * _scale_var)
 
 ## Retoque de la postura por tipo: [brazos, inclinación, mandíbula, vaivén, cabeceo]. Lo usa el Coloso.
 func _tune_pose(p: Array) -> Array:

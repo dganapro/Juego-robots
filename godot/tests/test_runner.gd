@@ -266,6 +266,10 @@ func _run_only(group: String) -> void:
 			await _test_e11_land_on_horde()
 			await _test_e11_cockpit_kinds()
 			await _test_e11_figures()
+			await _test_knockdown_and_rise()
+			await _test_pounce_warns()
+			await _test_melee_heft()
+			await _test_drone_stays_inside()
 		"deslizar":
 			await _test_e6_steps_then_skate()
 			await _test_e6_sprint_skate()
@@ -8476,3 +8480,68 @@ func _test_afterburner_feel() -> void:
 	await _reset_gv3()
 	_check("Propulsión: con Shift entra la postcombustión (llama, viento y campo de visión) y se apaga al soltar",
 		b0 < 0.05 and b1 > 0.9 and off < 0.05 and fov1 > fov0 + 5.0, "postcombustión %.2f → %.2f → %.2f · FOV %.0f → %.0f" % [b0, b1, off, fov0, fov1])
+
+# =====================================================================
+# Derribo con levantada, aviso del salto, masa en los golpes y Avispa dentro de los muros
+# =====================================================================
+func _test_knockdown_and_rise() -> void:
+	await _reset_gv3(Vector3(-80.0, 0.0, 95.0))
+	var out: Dictionary = {}
+	for id: String in ["runner", "brute"]:
+		var z: Zombie = await _spawn_zombie(id, Vector3(-80.0, 0.0, 60.0))
+		z.health = 1e6
+		z.plates = 0.0
+		await _frames(5)
+		var from: Vector3 = z.global_position
+		z.take_damage(1.0, z.get_aim_point(), Vector3(0.0, 0.25, -1.0).normalized() * 34.0, true, from + Vector3(0.0, 0.0, 9.0), 2.0, 0.0)
+		var lying: float = 0.0
+		var straight: bool = false
+		for f: int in 240:
+			await _frames(1)
+			lying = maxf(lying, z._lying)
+			if f > 5 and z.state != Zombie.Z.AIRBORNE and z.state != Zombie.Z.STAGGER and z._lying == 0.0:
+				straight = z._visual.basis.is_equal_approx(Basis.from_scale(Vector3.ONE * z._scale_var))
+				break
+		out[id] = [lying, straight]
+		z.queue_free()
+	_check("Derribo: el remate deja tendido al Enjambre, que se levanta derecho; el Blindado aguanta de pie",
+		out.runner[0] > 0.95 and out.runner[1] and out.brute[0] == 0.0 and out.brute[1], str(out))
+
+func _test_pounce_warns() -> void:
+	await _reset_gv3(Vector3(-80.0, 0.0, 75.0))
+	var z: Zombie = await _spawn_zombie("runner", Vector3(-80.0, 0.0, 60.0))
+	z._leap_cd = 0.0
+	var warned: int = 0
+	var leapt: bool = false
+	for f: int in 120:
+		await _frames(1)
+		if z.state == Zombie.Z.WINDUP and z._pounce:
+			warned += 1
+		elif z.state == Zombie.Z.LEAP:
+			leapt = true
+			break
+	z.queue_free()
+	_check("Salto del Enjambre: se agazapa al menos 0,2 s antes de saltar", leapt and warned >= 12, "aviso %d cuadros · salta %s" % [warned, leapt])
+
+func _test_melee_heft() -> void:
+	var h: Dictionary = {}
+	for id: String in ["sr5", "gv3", "titan01"]:
+		await _reset_gv3(Vector3(-80.0, 0.0, 95.0))
+		gv3.apply_chassis(_chassis(id))
+		await _frames(3)
+		h[id] = _melee().heft(0.45)
+	gv3.apply_chassis(_chassis("gv3"))
+	await _frames(3)
+	_check("Peso en los golpes: SR-5 < GV-3 = 1 < TITÁN-01", h.sr5 < 1.0 and is_equal_approx(h.gv3, 1.0) and h.titan01 > 1.25, str(h))
+
+func _test_drone_stays_inside() -> void:
+	await _reset_gv3(Vector3(-110.0, 0.0, -70.0))
+	var d: Zombie = await _spawn_zombie("drone", Vector3(124.0, -6.0, -59.0))   # donde se atascaba
+	d.health = 1e6
+	for f: int in 480:
+		gv3.global_position = Vector3(-110.0, 0.0, -70.0)
+		await _frames(1)
+	var x: float = absf(d.global_position.x)
+	var dist: float = d.global_position.distance_to(gv3.global_position)
+	d.queue_free()
+	_check("Avispa: no queda atascada fuera de los muros; vuelve y persigue al mecha", x <= 114.0 and dist < 117.0, "x %.0f · a %.0f m del mecha" % [x, dist])
