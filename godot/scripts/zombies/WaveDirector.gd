@@ -175,7 +175,7 @@ func _begin_wave() -> void:
 	_pending_picks.clear()
 	wave += 1
 	_current = _wave_data(wave)
-	_budget = _current.budget
+	_budget = level.budget_for(wave, _current.budget) if level != null else _current.budget
 	_spawn_t = 0.0
 	if is_boss_wave(wave):
 		_budget = int(_budget * 0.5)   # la escolta es media oleada

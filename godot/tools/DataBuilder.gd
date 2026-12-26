@@ -620,7 +620,7 @@ static func _build_zombies() -> void:
 	s.projectile_damage = 45.0
 	s.threat_cost = 3
 	s.score = 40
-	s.color_skin = Color(0.36, 0.46, 0.18)
+	s.color_skin = Color(0.29, 0.35, 0.17)
 	s.color_glow = Color(0.6, 1.0, 0.2)
 	s.break_gauge = 110.0
 	s.break_stun = 1.4
@@ -628,6 +628,7 @@ static func _build_zombies() -> void:
 	s.break_aoe_damage = 70.0
 	s.part_drop_chance = 0.3
 	s.core_drop_chance = 0.4
+	s.color_paint = Color(0.42, 0.37, 0.18)
 	_save(s, DIR + "zombies/spitter.tres")
 
 	# AVISPA: dron volador, ráfagas con puntería adelantada (DroneZombie).
@@ -655,6 +656,8 @@ static func _build_zombies() -> void:
 	d.break_stun = 1.2
 	d.part_drop_chance = 0.15
 	d.core_drop_chance = 0.3
+	d.color_paint = Color(0.66, 0.47, 0.10)
+	d.color_skin = Color(0.24, 0.21, 0.29)
 	_save(d, DIR + "zombies/drone.tres")
 
 	# ESCUDERO: muro andante. De frente casi no recibe daño; gira despacio.
@@ -677,13 +680,14 @@ static func _build_zombies() -> void:
 	g.plate_damage_reduction = 0.96
 	g.threat_cost = 4
 	g.score = 80
-	g.color_skin = Color(0.28, 0.30, 0.40)
+	g.color_skin = Color(0.27, 0.27, 0.31)
 	g.color_glow = Color(1.0, 0.62, 0.15)
 	g.break_gauge = 260.0
 	g.break_stun = 2.2
 	g.break_damage_taken = 1.8
 	g.part_drop_chance = 0.4
 	g.core_drop_chance = 0.6
+	g.color_paint = Color(0.50, 0.29, 0.13)
 	_save(g, DIR + "zombies/guard.tres")
 
 	# COLOSO: jefe cada 5 oleadas (BossZombie: partes rompibles y ataques propios).
@@ -714,6 +718,7 @@ static func _build_zombies() -> void:
 	c.break_damage_taken = 2.0
 	c.part_drop_chance = 1.0
 	c.core_drop_chance = 1.0
+	c.color_paint = Color(0.42, 0.14, 0.11)
 	_save(c, DIR + "zombies/boss.tres")
 
 # =====================================================================
@@ -781,6 +786,7 @@ static func _build_levels() -> void:
 	l.place = "Sector 7"
 	l.last_wave = 5
 	l.tutorial = true
+	l.budget_mult = [1.0, 1.5, 1.7, 1.5, 1.2]   # medido con tools/bench/LevelBench: antes no apretaba hasta el Coloso
 	_save(l, LevelData.DIR + "level_01.tres")
 
 # =====================================================================

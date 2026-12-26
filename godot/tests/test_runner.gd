@@ -166,6 +166,7 @@ func _run() -> void:
 	await _test_modelos_hull_material()
 	await _test_modelos_merge_zombies()
 	await _test_enemy_models()
+	await _test_enemy_models_own()
 	await _test_t1_loft_outward()
 	await _test_t1_jet_v2_contract()
 	await _test_t1_fold_to_jet()
@@ -359,6 +360,7 @@ func _run_only(group: String) -> void:
 			await _test_ui_no_blockers_after_close()
 		"enemigos":
 			await _test_enemy_models()
+			await _test_enemy_models_own()
 		"modelos":
 			await _test_modelos_hullmesh()
 			await _test_modelos_merge_chassis()
@@ -5159,7 +5161,7 @@ func _test_modelos_merge_zombies() -> void:
 func _test_enemy_models() -> void:
 	var ok: bool = true
 	var detail: PackedStringArray = []
-	for spec: Array in [["runner", 14, 6500, 0], ["brute", 15, 10500, 4]]:
+	for spec: Array in [["runner", 14, 6500, 0], ["brute", 15, 10500, 4], ["spitter", 12, 7200, 0], ["guard", 12, 9000, 1], ["boss", 13, 16000, 0]]:
 		var z := _spawn_zombie_off(String(spec[0]))
 		await _frames(2)
 		var miss: int = 0
@@ -5187,7 +5189,7 @@ func _test_enemy_models() -> void:
 			worst = maxf(worst, absf(low))
 		# Malherido y de vuelta al pool: cambia el material compartido, no crea uno por enemigo.
 		var healthy: Material = z._body_meshes[0].material_override
-		z.take_damage(z.data.max_health * 0.7, z.get_aim_point(), Vector3.ZERO, false, z.global_position + Vector3.BACK * 9.0)
+		z.take_damage(z.data.max_health * (0.7 if spec[0] != "boss" else 0.7 / BossZombie.BODY_ARMOR), z.get_aim_point(), Vector3.ZERO, false, z.global_position + Vector3.BACK * 9.0)
 		var hurt: bool = z._wounded and z._body_meshes[0].material_override != healthy
 		z.deactivate()
 		z.activate(z.global_position)
@@ -5197,6 +5199,48 @@ func _test_enemy_models() -> void:
 		z.queue_free()
 	await _frames(1)
 	_check("Enemigos de Blender: pivotes, presupuesto, pies en el suelo, heridas y placas", ok, " | ".join(detail))
+
+## Lo propio de cada uno: muro a plomo y manos en las asas, saco que revienta, rotores y partes del jefe.
+func _test_enemy_models_own() -> void:
+	var g := _spawn_zombie_off("guard")
+	await _frames(2)
+	g._visual.scale = Vector3.ONE
+	g._scale_var = 1.0
+	for i: int in 40:
+		g._animate(1.0 / 60.0)
+	var tilt: float = g._wall.global_basis.y.angle_to(Vector3.UP)
+	var hand: Vector3 = (g._pivots[&"Elbow_R"] as Node3D).to_global(Vector3(0.0, -0.62, 0.0) * g._ms)
+	var grip: Vector3 = g._wall.to_global(Vector3(0.52, 0.27, 0.32))   # la malla ya va escalada
+	var off: float = Vector2(hand.y - grip.y, hand.z - grip.z).length() / g._ms
+	g._break_plates()
+	var wall_ok: bool = tilt < 0.03 and off < 0.15 and not g._wall.visible
+	var s := _spawn_zombie_off("spitter")
+	s.plates = 0.0
+	var sac_on: bool = s._sac != null and s._sac.visible
+	s._on_break(s.get_aim_point())
+	var sac_ok: bool = sac_on and not s._sac.visible
+	s.deactivate()
+	s.activate(Vector3(0.0, 0.0, 60.0))
+	sac_ok = sac_ok and s._sac.visible
+	var d := _spawn_zombie_off("drone") as DroneZombie
+	var r0: float = d._rotors[0].rotation.y
+	d._animate(1.0 / 60.0)
+	var tris: int = 0
+	for n: Node in d._visual.find_children("*", "MeshInstance3D", true, false):
+		tris += ((n as MeshInstance3D).mesh.surface_get_arrays(0)[Mesh.ARRAY_INDEX] as PackedInt32Array).size() / 3
+	var drone_ok: bool = d._rotors.size() == 2 and not is_equal_approx(r0, d._rotors[0].rotation.y) and _draws(d.get_node("Visual")) <= 5 and tris <= 5000
+	var b := _spawn_zombie_off("boss") as BossZombie
+	var boss_ok: bool = b.parts[&"sac"].hide_nodes == ([b._sac] as Array[Node3D]) and b.parts[&"helm"].hide_nodes.size() == 1
+	b.attack = &"smash"
+	b._set_state(Zombie.Z.WINDUP)
+	for i: int in 60:
+		b._animate(1.0 / 60.0)
+	boss_ok = boss_ok and (b._pivots[&"Shoulder_R"] as Node3D).rotation.x > 2.4
+	for z: Zombie in [g, s, d, b]:
+		z.queue_free()
+	await _frames(1)
+	_check("Enemigos de Blender: muro del Escudero, saco del Escupidor, rotores de la Avispa y partes del Coloso", wall_ok and sac_ok and drone_ok and boss_ok,
+		"muro %.2f rad, mano a %.2f %s · saco %s · avispa %d tri %s · coloso %s" % [tilt, off, wall_ok, sac_ok, tris, drone_ok, boss_ok])
 
 func _spawn_zombie_off(id: String) -> Zombie:
 	var z := Zombie.create(load("res://data/zombies/%s.tres" % id))
@@ -7801,7 +7845,7 @@ func _test_level_victory() -> void:
 	var hud := main.get_node("HUD") as HUD
 	var up := gv3.get_node("Upgrades") as UpgradeManager
 	var l1: LevelData = LevelData.by_number(1)
-	var data_ok: bool = l1 != null and l1.last_wave == 5 and l1.tutorial and LevelData.by_number(0) == null and LevelData.by_number(99) == null
+	var data_ok: bool = l1 != null and l1.last_wave == 5 and l1.tutorial and l1.budget_for(1, 10) == 10 and l1.budget_for(3, 20) > 26 and l1.budget_for(9, 20) == 20 and LevelData.by_number(0) == null and LevelData.by_number(99) == null
 	var wins: Array = []
 	var cb := func(l: LevelData) -> void: wins.append(l.number)
 	d.level_completed.connect(cb)

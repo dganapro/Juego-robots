@@ -27,5 +27,6 @@ break_stun = 2.2
 break_damage_taken = 1.8
 part_drop_chance = 0.4
 core_drop_chance = 0.6
-color_skin = Color(0.28, 0.3, 0.4, 1)
+color_skin = Color(0.27, 0.27, 0.31, 1)
 color_glow = Color(1, 0.62, 0.15, 1)
+color_paint = Color(0.50, 0.29, 0.13, 1)

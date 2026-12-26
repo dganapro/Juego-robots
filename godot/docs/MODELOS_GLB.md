@@ -173,10 +173,15 @@ Fuente: `tools/blender/enemies_build.py` (bpy 5.1.2 y scikit-image) → `art/mod
 |---|---|---|---|
 | Enjambre (`runner`) | 6,1 k | 13 (11) | Depredador flaco con patas de perro, columna de acero y brazo izquierdo de mecha con cuchillas |
 | Blindado (`brute`) | 10,0 k | 15 (15) | Mole con brazo derecho de mecha y tres chapas y yelmo que se rompen; debajo, costillas y núcleo |
+| Escupidor (`spitter`) | 6,8 k | 12 | Zancudo de cuello largo: saco de ácido entre las costillas, tanques y mangueras de mecha hasta la boca |
+| Escudero (`guard`) | 8,5 k | 12 | Achaparrado, con motor en la espalda, detrás de una compuerta de casco con mirilla y dientes (`Plate_wall`) |
+| Avispa (`drone`) | 4,5 k | 5 | Insecto con dos rotores carenados, ojos encendidos, cañón en la boca y aguijón. Se modela en metros |
+| Coloso (`boss`) | 15,3 k | 13 | Restos de varios mechas: bola de demolición, garra de grúa, reactor en el pecho y saco dorsal en una jaula |
 
 - Unidades de diseño: 3,6 de altura; `Zombie.gd` escala por `height / 3.6 × STANCE.size`. Cada malla se llama como su pivote (`Hip_L`, `Knee_L`, `Torso`, `Head`, `Jaw`…). `Plate_*` = placas rompibles.
 - Todo el cuerpo es una superficie por pivote con `enemy_body.gdshader`: UV.x = material (piel, hueso, metal, goma, pintura, luz), UV.y = herida, color R = arista, B = oclusión. Los materiales se comparten por tipo (sano o malherido × brillo).
 - Las versiones livianas a distancia las genera Godot al importar (`meshes/generate_lods`).
 - `Zombie.MODELS` decide quién usa modelo; `STANCE` es la postura de reposo. `_animate_model` apoya siempre el pie más bajo en el suelo. Con menos de 45 % de vida se abren las heridas; al morir cae alejándose del último golpe.
-- El Coloso usa el cuerpo del Blindado hasta tener el suyo. Escupidor, Escudero y Avispa siguen por código.
-- Capturas: `tools/snap_enemies.tscn -- <prefijo> [dusk] [film] [runner,brute]`. Prueba: filtro `enemigos`.
+- Nombres con función: `Sac` (pivote que late y se oculta al reventar), `Plate_wall` (el juego lo mantiene a plomo y lleva las manos a sus asas), `Plate_helm`, `Rotor_L/R` y `Abdomen` (Avispa). Las partes del Coloso cuelgan de `Elbow_R`, `Elbow_L`, `Torso` y `Head`.
+- `BossZombie._tune_pose` da una postura de aviso distinta a cada ataque (maza arriba, garra al frente, agachado para el saco, rugido).
+- Capturas: `tools/snap_enemies.tscn -- <prefijo> [dusk] [film] [runner,brute,spitter,guard,drone,boss]`. Prueba: filtro `enemigos`.

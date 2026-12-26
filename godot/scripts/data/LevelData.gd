@@ -12,6 +12,11 @@ const DIR: String = "res://data/levels/"
 @export var last_wave: int = 5
 ## Muestra el tutorial en la oleada 1 (TutorialCoach) hasta que el jugador lo complete o lo salte.
 @export var tutorial: bool = false
+## Multiplica el presupuesto de amenaza de cada oleada (la 1 es el primer valor); sin dato, 1.
+@export var budget_mult: PackedFloat32Array = []
+
+func budget_for(wave: int, base: int) -> int:
+	return roundi(base * budget_mult[wave - 1]) if wave >= 1 and wave <= budget_mult.size() else base
 
 func title() -> String:
 	return "NIVEL %d" % number

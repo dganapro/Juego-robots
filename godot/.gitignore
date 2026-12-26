@@ -8,3 +8,4 @@ Thumbs.db
 
 # Solo la crea la exportación (addons/build_id)
 /build_id.json
+__pycache__/

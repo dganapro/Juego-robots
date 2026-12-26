@@ -26,4 +26,6 @@ break_gauge = 80.0
 break_stun = 1.2
 part_drop_chance = 0.15
 core_drop_chance = 0.3
+color_skin = Color(0.24, 0.21, 0.29, 1)
 color_glow = Color(1, 0.2, 0.45, 1)
+color_paint = Color(0.66, 0.47, 0.10, 1)
