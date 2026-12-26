@@ -21,7 +21,7 @@ func physics_update(delta: float) -> void:
 	# Control aéreo reducido
 	var dir: Vector3 = mecha.get_move_direction()
 	if dir.length() > 0.1:
-		mecha.accelerate_horizontal(dir * mecha.walk_speed * 1.15, mecha.air_acceleration, delta)
+		mecha.accelerate_horizontal(dir * mecha.walk_speed * 1.15 * mecha.sprint_factor(), mecha.air_acceleration * mecha.sprint_accel(), delta)
 	else:
 		mecha.apply_horizontal_friction(mecha.air_friction, delta)
 

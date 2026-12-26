@@ -41,9 +41,9 @@ func physics_update(delta: float) -> void:
 		var accel: float = mecha.ground_acceleration
 		var brake: float = mecha.ground_friction
 		if mecha.skating:
-			accel *= mecha.skate_grip
+			accel *= mecha.skate_grip * mecha.sprint_accel()
 			brake = mecha.skate_friction() * 0.5
-			thrust(0.85 if sprint else 0.55)
+			thrust(1.0 if sprint else 0.55)
 		else:
 			thrust(0.0)
 			if mecha.can_skate():

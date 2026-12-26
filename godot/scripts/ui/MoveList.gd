@@ -222,6 +222,7 @@ static func live_rows(c: ChassisData, form: int) -> Array:
 	if fly:
 		out.append([[[InputSetup.JUMP_ASCEND, HOLD]], "Subir", &"up"])
 		out.append([[[InputSetup.DESCEND, HOLD]], "Bajar", &"down"])
+		out.append([[[InputSetup.SPRINT, HOLD]], "Postcombustión", &"sprint"])
 	else:
 		out.append([[[InputSetup.SPRINT, HOLD]], "Turbo" if form == VEHICLE else "Correr deslizando", &"sprint"])
 		out.append([[[InputSetup.JUMP_ASCEND, TAP]], "Saltar", &"jump"])

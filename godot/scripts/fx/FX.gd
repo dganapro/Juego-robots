@@ -330,7 +330,7 @@ static func impact(pos: Vector3, normal: Vector3, color: Color, heavy: bool) -> 
 
 ## Polvo al pisar o aterrizar.
 static func dust(pos: Vector3, strength: float) -> void:
-	var p := _particles(pos + Vector3.UP * 0.2, int(8 * strength) + 4, 0.7, Color(0.75, 0.72, 0.66, 0.6), snappedf(1.4 * strength + 0.6, 0.25), 0.3)
+	var p := _particles(pos + Vector3.UP * 0.2, int(8 * strength) + 4, 0.7, Color(0.94, 0.66, 0.42, 0.6), snappedf(1.4 * strength + 0.6, 0.25), 0.0)
 	p.direction = Vector3.UP
 	p.spread = 80.0
 	p.initial_velocity_min = 3.0 * strength
@@ -393,14 +393,17 @@ static func ignite(pos: Vector3, radius: float) -> void:
 
 ## Estela del Quick Boost.
 static func boost_burst(mecha: Node3D, dir: Vector3) -> void:
-	var p := _particles(mecha.global_position + Vector3.UP * 4.5, 22, 0.35, Color(0.55, 0.9, 1.0), 0.9)
+	# Sale de las toberas, con el color de la llama del mecha.
+	var mc := mecha as MechaController
+	var from: Vector3 = mc.thruster_origin() if mc != null else mecha.global_position + Vector3.UP * 4.5
+	var p := _particles(from, 22, 0.35, mc.chassis.color_flame if mc != null and mc.chassis != null else Color(0.55, 0.9, 1.0), 0.6)
 	p.direction = -dir
 	p.spread = 25.0
 	p.initial_velocity_min = 18.0
 	p.initial_velocity_max = 40.0
 	p.gravity = Vector3.ZERO
 	p.emission_shape = CPUParticles3D.EMISSION_SHAPE_SPHERE
-	p.emission_sphere_radius = 1.6
+	p.emission_sphere_radius = 0.8
 	dust(mecha.global_position, 0.8)
 	if mecha is CharacterBody3D and (mecha as CharacterBody3D).is_on_floor():   # en el suelo: chispas de los patines
 		ground_sparks(mecha.global_position, -dir, 0.7)

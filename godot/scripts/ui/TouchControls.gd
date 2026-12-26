@@ -1346,9 +1346,8 @@ func _moba_process() -> void:
 		if now - int(_fire_pending[idx]) >= int(FIRE_HOLD_S * 1000.0):
 			_commit_fire(idx)
 	var bw: SkillWheelButton = _wheels.get(&"boost")
-	if bw != null and bw.is_held_long(now) and _boost_sprint_index < 0 and not _flying():
-		# Robot o vehículo: mantener BOOST = correr rápido (en un salto, al caer sigue corriendo).
-		# En vuelo BOOST solo hace dash: la altura va en SUBIR y BAJAR.
+	if bw != null and bw.is_held_long(now) and _boost_sprint_index < 0:
+		# Mantener BOOST = ir más rápido en todas las formas. En vuelo la altura va en SUBIR y BAJAR.
 		_boost_sprint_index = bw.touch_index
 		if mecha != null:
 			mecha.touch_sprint = true
