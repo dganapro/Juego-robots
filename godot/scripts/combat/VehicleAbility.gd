@@ -20,6 +20,7 @@ signal used(kind: ChassisData.VehicleSpecial)
 ## Embestida con estela: empezó (true) / impactó a n enemigos.
 signal ram_dash_started
 signal ram_dash_hit(count: int)
+var _storm_core: Node3D
 ## Kage-Pyro: shurikens soltados durante la picada (métricas).
 signal dive_shurikens(count: int)
 
@@ -157,7 +158,7 @@ func activate() -> bool:
 
 ## Abanico de shurikens hacia el suelo, por delante del planeador.
 func _dive_fan() -> void:
-	var origin: Vector3 = _mecha.global_position + Vector3.DOWN * 0.5
+	var w := _mecha.get_node("WeaponSystem") as WeaponSystem
 	var flat := Vector3(_dir.x, 0.0, _dir.z).normalized()
 	if flat.length() < 0.1:
 		flat = _forward()
@@ -165,7 +166,8 @@ func _dive_fan() -> void:
 	for i: int in DIVE_FAN_COUNT:
 		var spread: float = lerpf(-25.0, 25.0, float(i) / float(DIVE_FAN_COUNT - 1))
 		var d: Vector3 = (flat.rotated(Vector3.UP, deg_to_rad(spread)) + Vector3.DOWN * 1.3).normalized()
-		Projectile.fire(_mecha, origin, d, 110.0, {
+		# Lanzadores del vientre, alternados. Son discos que caen: no siguen el eje del cañón.
+		Projectile.fire(_mecha, w.launch_tube(dive_fans_fired + i)[0], d, 110.0, {
 			"damage": _damage(), "knockback": 6.0, "poise": 1.8, "splash": 3.0,
 			"mask": CollisionLayers.PLAYER_PROJECTILE_MASK, "color": col, "size": 0.9, "length": 0.9,
 			"lifetime": 1.6, "shape": "shuriken", "spin": 30.0})
@@ -339,14 +341,11 @@ func _hurt(body: Node3D, dmg: float, push: Vector3, color: Color) -> void:
 
 ## Cañón de riel: caja larga y estrecha a lo largo de la mira; lo frena el escenario.
 func _rail_cannon() -> void:
-	var origin: Vector3 = _mecha.global_position + Vector3.UP * 3.2
-	# Apunta a lo que marca la mira (blanco asistido si lo hay), no en paralelo a la cámara.
-	var dir: Vector3 = _dir
-	var w := _mecha.get_node_or_null("WeaponSystem") as WeaponSystem
-	if w != null:
-		var aim: Vector3 = w._target_point(w.target) if is_instance_valid(w.target) else w.aim_point
-		if aim.distance_to(origin) > 2.0:
-			dir = (aim - origin).normalized()
+	# Sale por el cañón del vientre, hacia lo que marca la mira (o el blanco asistido).
+	var w := _mecha.get_node("WeaponSystem") as WeaponSystem
+	var shot: Dictionary = w.ability_shot(w._target_point(w.target) if is_instance_valid(w.target) else w.aim_point)
+	var origin: Vector3 = shot.origin
+	var dir: Vector3 = shot.dir
 	var length: float = RAIL_RANGE
 	var ray := PhysicsRayQueryParameters3D.create(origin, origin + dir * RAIL_RANGE, CollisionLayers.SCENERY, [_mecha.get_rid()])
 	var wall: Dictionary = get_world_3d().direct_space_state.intersect_ray(ray)
@@ -371,7 +370,10 @@ func _rail_cannon() -> void:
 
 ## Cañón de tormenta: cada pulso golpea a todo lo que haya en el cono frontal.
 func _storm_pulse() -> void:
-	var origin: Vector3 = _mecha.global_position + Vector3.UP * 4.0
+	# Los pulsos salen del reactor del pecho, que en el acorazado queda en la proa.
+	if not is_instance_valid(_storm_core):
+		_storm_core = _mecha.visual.find_child("JetStormCore", true, false) as Node3D
+	var origin: Vector3 = _storm_core.global_position if _storm_core != null else _mecha.global_position + Vector3.UP * 4.0
 	var fwd: Vector3 = Vector3(-sin(_mecha.facing_yaw), 0.0, -cos(_mecha.facing_yaw))
 	var cos_min: float = cos(deg_to_rad(STORM_HALF_ANGLE))
 	var color := Color(0.5, 0.95, 1.0)

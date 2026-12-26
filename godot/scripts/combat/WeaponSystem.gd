@@ -106,7 +106,6 @@ var aim_point: Vector3 = Vector3.ZERO
 var _mecha: MechaController
 var _primary_cd: float = 0.0
 var _secondary_cd: float = 0.0
-var _alternate: bool = false
 var _since_shot: float = 99.0
 var _muzzles: Dictionary[StringName, Node3D] = {}
 var _reacquire_t: float = 0.0
@@ -131,6 +130,7 @@ const BARREL_NAMES: PackedStringArray = ["Rifle", "Cannon", "JetGun"]
 const RECOIL: Dictionary = {
 	"primary":   {"dist": 0.32, "rot": 4.0,  "k": 900.0, "c": 34.0, "barrel": 0.18},
 	"secondary": {"dist": 0.95, "rot": 16.0, "k": 260.0, "c": 18.0, "barrel": 0.55},
+	"turret":    {"dist": 0.16, "rot": 0.8,  "k": 700.0, "c": 34.0, "barrel": 0.0},
 	"vehicle":   {"dist": 0.45, "rot": 2.5,  "k": 700.0, "c": 30.0, "barrel": 0.25},
 	"salvo":     {"dist": 0.25, "rot": -6.0, "k": 320.0, "c": 20.0, "barrel": 0.0},
 	# M-9: artillería de hombro. Patada larga, cabeceo fuerte y retorno lento amortiguado.
@@ -150,21 +150,37 @@ func _ready() -> void:
 
 ## Vuelve a buscar las bocas de las armas (al cambiar de chasis cambia el Visual).
 func _bind_muzzles() -> void:
-	_salvo_pod = null
 	_muzzles.clear()
 	_reset_recoil()
 	_recoil.clear()
 	_spinners.clear()
-	for n: StringName in [&"Muzzle_Primary", &"Muzzle_PrimaryB", &"Muzzle_Secondary", &"JetMuzzle_L", &"JetMuzzle_R",
-			&"HeliMuzzle_L", &"HeliMuzzle_R", &"HeliMuzzle_Cannon"]:
-		var m := _mecha.get_node("Visual").find_child(String(n), true, false) as Node3D
-		if m != null:
-			_muzzles[n] = m
-			_register_recoil(n, m)
-	for sn: String in ["MinigunBarrels_R", "MinigunBarrels_L"]:
-		var sp := _mecha.get_node("Visual").find_child(sn, true, false) as Node3D
-		if sp != null:
-			_spinners.append(sp)
+	_spinners_vehicle.clear()
+	_mounts.clear()
+	var vis := _mecha.get_node("Visual") as Node3D
+	for form: int in BATTERIES:
+		for list: Array in BATTERIES[form]:
+			for n: StringName in list:
+				var m := vis.find_child(String(n), true, false) as Node3D
+				if m != null and not _muzzles.has(n):
+					_muzzles[n] = m
+					_register_recoil(n, m)
+					_mounts[n] = _mecha.guns.of(m)
+	for n: StringName in SHOULDER_GUNS:
+		var sm := vis.find_child(String(n), true, false) as Node3D
+		if sm != null:
+			_muzzles[n] = sm
+			_register_recoil(n, sm)
+	for sp: Node in vis.find_children("MinigunBarrels_*", "Node3D", true, false):
+		(_spinners if (_mecha.robot_form != null and _mecha.robot_form.is_ancestor_of(sp)) else _spinners_vehicle).append(sp as Node3D)
+	_salvo_pods.clear()
+	for i: int in 3:
+		var pre: String = ["", "Jet", "Heli"][i]
+		var pods: Array[Node3D] = []
+		for sn: String in ["SalvoOrigin", "SalvoOrigin_L", "SalvoOrigin_R"]:
+			var pod := vis.find_child(pre + sn, true, false) as Node3D
+			if pod != null:
+				pods.append(pod)
+		_salvo_pods.append(pods)
 	var pack := _mecha.get_node("Visual").find_child("Backpack", true, false) as Node3D
 	if pack != null:
 		_recoil[&"Backpack"] = _recoil_entry(pack, Vector3.DOWN, null)
@@ -174,11 +190,38 @@ func _process(delta: float) -> void:
 	# Miniguns (M-9): los cañones giran al disparar y frenan poco a poco.
 	if not _spinners.is_empty():
 		_spin_rate = move_toward(_spin_rate, 0.0, delta * 18.0)
-		for sp: Node3D in _spinners:
+		for sp: Node3D in _spinners + _spinners_vehicle:
 			if is_instance_valid(sp):
 				sp.rotate_y(_spin_rate * delta)
 
+## E9 · Baterías por forma [primaria, secundaria]: las bocas que existen en el modelo, en orden de
+## disparo. Dispara la siguiente que de verdad pueda apuntar al blanco.
+enum Form { ROBOT, VEHICLE, HELI }
+const BATTERIES: Dictionary = {
+	Form.ROBOT: [[&"Muzzle_Primary", &"Muzzle_PrimaryB"], [&"Muzzle_Secondary"]],
+	Form.VEHICLE: [[&"JetMuzzle_L", &"JetMuzzle_R", &"JetMuzzle_L2", &"JetMuzzle_R2", &"JetMuzzle_L3", &"JetMuzzle_R3", &"JetMuzzle_Arm"], [&"JetMuzzle_Cannon"]],
+	Form.HELI: [[&"HeliMuzzle_L", &"HeliMuzzle_R"], [&"HeliMuzzle_Cannon"]],
+}
+## Torretas de hombro del TITÁN-01: la andanada sale de sus seis tubos.
+const SHOULDER_GUNS: Array[StringName] = [&"ShoulderMuzzle_L1", &"ShoulderMuzzle_R1", &"ShoulderMuzzle_L2", &"ShoulderMuzzle_R2", &"ShoulderMuzzle_L3", &"ShoulderMuzzle_R3"]
+## El arma está "en el blanco" a menos de esto; el disparo nunca se aparta más de MAX_OFF_AXIS del cañón.
+const ALIGNED: float = 0.12
+const MAX_OFF_AXIS: float = 0.12
+## Espera máxima a que el brazo suba o la torreta gire (s). Después dispara por donde mire el cañón.
+const ARM_WAIT: float = 0.4
+const TURRET_WAIT: float = 1.4
+## Un toque corto del gatillo se guarda este tiempo mientras el arma termina de apuntar.
+const TRIGGER_BUFFER: float = 0.45
+var _mounts: Dictionary = {}              # boca → soporte de GunAim ({} = brazo)
+var _salvo_pods: Array = []               # por forma: marcadores con −Z hacia afuera y meta "tubes"
+var _bat_i: int = 0
+var _last_primary: StringName = &"Muzzle_Primary"
+var _wait: Array[float] = [0.0, 0.0]      # [primaria, secundaria] s esperando a que el arma apunte
+var _trigger: Array[float] = [0.0, 0.0]
+var _held: Array[bool] = [false, false]
+
 var _spinners: Array[Node3D] = []
+var _spinners_vehicle: Array[Node3D] = []
 var _spin_rate: float = 0.0
 var _primary_b: bool = false
 
@@ -192,6 +235,7 @@ func _physics_process(delta: float) -> void:
 	_primary_cd -= delta
 	_salvo_cd = maxf(_salvo_cd - delta, 0.0)
 	_purge_cd = maxf(_purge_cd - delta, 0.0)
+	_forced_t = maxf(_forced_t - delta, 0.0)
 	_tick_salvo(delta)
 	if _secondary_cd > 0.0:
 		_secondary_cd -= delta
@@ -207,13 +251,44 @@ func _physics_process(delta: float) -> void:
 		elif target != null:
 			_set_target(target, true)
 	if not _can_fire():
+		_trigger = [0.0, 0.0]
+		_wait = [0.0, 0.0]
 		return
-	if _mecha.input.pressed(InputSetup.FIRE_PRIMARY) and _primary_cd <= 0.0 and not overheated:
-		_fire_primary()
-	if _mecha.input.pressed(InputSetup.FIRE_SECONDARY) and _secondary_cd <= 0.0 and not overheated:
-		_fire_secondary()
+	_pull(0, InputSetup.FIRE_PRIMARY, _primary_cd, delta)
+	_pull(1, InputSetup.FIRE_SECONDARY, _secondary_cd, delta)
 	if _mecha.input.just_pressed(InputSetup.SALVO) and not (salvo_blocked.is_valid() and salvo_blocked.call()):
 		use_salvo()
+
+## Gatillo i (0 primaria, 1 secundaria): levanta el arma, espera a que apunte y dispara.
+func _pull(i: int, action: StringName, cd: float, delta: float) -> void:
+	var held: bool = _mecha.input.pressed(action)
+	if held and not _held[i]:
+		_trigger[i] = TRIGGER_BUFFER          # tiro pendiente hasta que salga (o caduque)
+	elif not held:
+		_trigger[i] = maxf(_trigger[i] - delta, 0.0)
+	_held[i] = held
+	if (not held and _trigger[i] <= 0.0) or overheated:
+		_wait[i] = 0.0
+		return
+	if cd > 0.0:
+		return
+	_mecha.aim_hold_time = maxf(_mecha.aim_hold_time, 0.3)
+	if _aim_override_ticks > 0:
+		_aim_override_ticks = maxi(_aim_override_ticks, 2)   # la puntería táctil dura hasta que sale el tiro
+	var shot: Dictionary = _pick(i == 0, primary_speed if i == 0 else secondary_speed)
+	if shot.is_empty():
+		return
+	if float(shot.angle) > ALIGNED:
+		_wait[i] += delta
+		var g: Dictionary = shot.mount
+		var slewing: bool = _wait[i] < ARM_WAIT if g.is_empty() else (_wait[i] < TURRET_WAIT and not GunAim.settled(g))
+		if slewing:
+			return
+	_trigger[i] = 0.0
+	if i == 0:
+		_fire_primary(shot)
+	else:
+		_fire_secondary(shot)
 
 func _can_fire() -> bool:
 	return not BLOCKING_STATES.has(_mecha.state_machine.current_name())
@@ -345,6 +420,89 @@ func _set_target(new_target: Node3D, lock: bool) -> void:
 	_mecha.camera_rig.lock_target = target if hard_lock else null
 	target_changed.emit(target, hard_lock)
 
+## Punto al que irá el disparo (mira + asistencia): hacia ahí apuntan brazos y torretas.
+func fire_point() -> Vector3:
+	var chest: Vector3 = _mecha.global_position + Vector3.UP * (_mecha.chassis.height if _mecha.chassis != null else 8.0) * 0.7
+	if _forced_t > 0.0:
+		return _forced_aim
+	var far: float = chest.distance_to(_target_point(target) if is_instance_valid(target) else aim_point)
+	return chest + _assisted_direction(chest, primary_speed) * maxf(far, 1.0)
+
+var _forced_aim: Vector3 = Vector3.ZERO
+var _forced_t: float = 0.0
+## Las habilidades (Full Burst, cañón de riel) apuntan las armas a su propio blanco.
+func force_aim(point: Vector3, seconds: float) -> void:
+	_forced_aim = point
+	_forced_t = seconds
+	_mecha.aim_hold_time = maxf(_mecha.aim_hold_time, seconds)
+
+## Eje real del cañón en el mundo (−Z del soporte, sin el cabeceo del retroceso).
+func barrel_axis(muzzle: Node3D) -> Vector3:
+	var mount := muzzle.get_parent() as Node3D
+	var local: Vector3 = muzzle.get_meta(&"axis", muzzle.position)
+	var b: Basis = mount.basis
+	for slot: StringName in _recoil:
+		if _recoil[slot].node == mount:
+			b = (_recoil[slot].base as Transform3D).basis
+			break
+	return ((mount.get_parent() as Node3D).global_basis * b * local).normalized()
+
+## Recorta 'want' al cono del cañón: el tiro sale por donde mira el arma.
+static func along_barrel(axis: Vector3, want: Vector3) -> Vector3:
+	var a: float = axis.angle_to(want)
+	if a <= MAX_OFF_AXIS:
+		return want
+	return axis if a > PI - 0.05 else axis.slerp(want, MAX_OFF_AXIS / a).normalized()
+
+## Disparo de una habilidad por el cañón de la forma actual hacia 'point': {origin, dir}.
+func ability_shot(point: Vector3) -> Dictionary:
+	force_aim(point, 0.3)
+	var names: Array = _live_muzzles(BATTERIES[form()][1] + ([&"JetMuzzle_L"] if form() == Form.VEHICLE else []) + BATTERIES[form()][0])
+	if names.is_empty():
+		var o: Vector3 = _mecha.global_position + Vector3.UP * 4.0
+		return {"origin": o, "dir": (point - o).normalized()}
+	var mz: Node3D = _muzzles[names[0]]
+	kick_recoil(names[0], "secondary")
+	return {"origin": mz.global_position, "dir": along_barrel(barrel_axis(mz), (point - mz.global_position).normalized())}
+
+## Punto al que apunta ahora el arma principal, a la distancia de la mira (marca del HUD).
+## reach = false: el soporte llegó a su tope y no alcanza el blanco. {} si el arma no se ve.
+func gun_point() -> Dictionary:
+	var shot: Dictionary = _pick(true, primary_speed)
+	if shot.is_empty():
+		return {}
+	var mz: Node3D = shot.node
+	var far: float = maxf(mz.global_position.distance_to(fire_point()), 12.0)
+	return {"point": mz.global_position + (shot.axis as Vector3) * far, "reach": float(shot.angle) <= MAX_OFF_AXIS + 0.02}
+
+func form() -> Form:
+	if _mecha.mode == MechaController.Mode.JET:
+		return Form.VEHICLE
+	return Form.HELI if _mecha.is_heli_form() else Form.ROBOT
+
+## Siguiente boca de la batería que tiene el blanco en su eje; si ninguna, la que está más cerca.
+## Sin batería secundaria propia dispara el cañón, que en los vehículos va a la izquierda.
+func _pick(primary: bool, speed: float) -> Dictionary:
+	var names: Array = BATTERIES[form()][0 if primary else 1]
+	if not primary and names.all(func(n: StringName) -> bool: return not _muzzles.has(n)):
+		names = [&"JetMuzzle_L"]
+	names = _live_muzzles(names)
+	var best: Dictionary = {}
+	for k: int in names.size():
+		var n: StringName = names[(_bat_i + k) % names.size()] if primary else names[k]
+		var mz: Node3D = _muzzles[n]
+		var axis: Vector3 = barrel_axis(mz)
+		var want: Vector3 = _assisted_direction(mz.global_position, speed)
+		var a: float = axis.angle_to(want)
+		# Un soporte en su tope no llega a este blanco: solo dispara si ninguno llega.
+		var mount: Dictionary = _mounts.get(n, {})
+		var score: float = a + (10.0 if float(mount.get("off", 0.0)) > ALIGNED else 0.0)
+		if best.is_empty() or score < float(best.score) - 0.02:
+			best = {"score": score, "slot": n, "node": mz, "axis": axis, "want": want, "angle": a, "mount": mount, "next": _bat_i + k + 1}
+		if a <= ALIGNED:
+			break
+	return best
+
 ## Dirección de disparo desde 'muzzle': hacia el punto de mira, girada como
 ## máximo N grados hacia la posición futura del blanco (si hay blanco).
 func _assisted_direction(muzzle: Vector3, speed: float) -> Vector3:
@@ -364,31 +522,19 @@ func _assisted_direction(muzzle: Vector3, speed: float) -> Vector3:
 # =====================================================================
 # Disparo
 # =====================================================================
-func _muzzle(primary: bool) -> Node3D:
-	if _mecha.mode == MechaController.Mode.JET:
-		_alternate = not _alternate
-		return _muzzles.get(&"JetMuzzle_L" if _alternate else &"JetMuzzle_R", _mecha) as Node3D
-	if _mecha.is_heli_form() and _muzzles.has(&"HeliMuzzle_L"):
-		if primary:
-			_primary_b = not _primary_b
-			return _muzzles.get(&"HeliMuzzle_R" if _primary_b else &"HeliMuzzle_L", _mecha) as Node3D
-		return _muzzles.get(&"HeliMuzzle_Cannon", _mecha) as Node3D
-	if primary and _dual_primary():
-		_primary_b = not _primary_b   # ráfaga alterna brazo derecho / izquierdo
-		return _muzzles.get(&"Muzzle_PrimaryB" if _primary_b else &"Muzzle_Primary", _mecha) as Node3D
-	return _muzzles.get(&"Muzzle_Primary" if primary else &"Muzzle_Secondary", _mecha) as Node3D
-
-## Ranura de retroceso de la última boca primaria usada (robot).
+## Ranura de retroceso de la última boca primaria usada.
 func _primary_slot() -> StringName:
-	if _mecha.is_heli_form() and _muzzles.has(&"HeliMuzzle_L"):
-		return &"HeliMuzzle_R" if _primary_b else &"HeliMuzzle_L"
-	return &"Muzzle_PrimaryB" if _dual_primary() and _primary_b else &"Muzzle_Primary"
+	return _last_primary
 
-func _fire_primary() -> void:
+func _fire_primary(shot: Dictionary) -> void:
 	var rate: float = primary_rate_jet if _mecha.is_vehicle() else primary_rate_robot
 	_primary_cd = 1.0 / (rate * primary_rate_mult)
-	var muzzle: Vector3 = _muzzle(true).global_position
-	var dir: Vector3 = _assisted_direction(muzzle, primary_speed)
+	_wait[0] = 0.0
+	_bat_i = shot.next
+	_last_primary = shot.slot
+	_primary_b = String(_last_primary).ends_with("B") or String(_last_primary).ends_with("_R")
+	var muzzle: Vector3 = (shot.node as Node3D).global_position
+	var dir: Vector3 = along_barrel(shot.axis, shot.want)
 	dir = _apply_spread(dir, primary_spread_deg * (1.0 + heat / 100.0))
 	Projectile.fire(_mecha, muzzle, dir, primary_speed, {
 		"damage": primary_damage * primary_damage_mult * _gun_affinity(), "knockback": primary_knockback, "mask": CollisionLayers.PLAYER_PROJECTILE_MASK,
@@ -398,29 +544,25 @@ func _fire_primary() -> void:
 	_mecha.play_sfx(&"SFX_FirePrimary", 0.08, -4.0)
 	if not _mecha.is_vehicle():
 		_mecha.camera_rig.impulse(Vector3(0.0, 0.0, 0.07))  # micro-retroceso de la ráfaga
-		kick_recoil(_primary_slot(), "primary")
+	var g: Dictionary = shot.mount
+	kick_recoil(_last_primary, "turret" if bool(g.get("turret", false)) else ("vehicle" if _mecha.mode == MechaController.Mode.JET else "primary"))
 	if not _spinners.is_empty():
 		_spin_rate = minf(_spin_rate + 12.0, 46.0)
-	else:
-		kick_recoil(&"JetMuzzle_L" if _alternate else &"JetMuzzle_R", "vehicle")
 	_mecha.notify_fire(false)
 	fired.emit(false)
 
-func _fire_secondary() -> void:
+func _fire_secondary(shot: Dictionary) -> void:
 	_secondary_cd = secondary_cooldown * secondary_cooldown_mult
-	var muzzle: Vector3 = _muzzle(false).global_position
-	var dir: Vector3 = _assisted_direction(muzzle, secondary_speed)
+	_wait[1] = 0.0
+	var muzzle: Vector3 = (shot.node as Node3D).global_position
+	var dir: Vector3 = along_barrel(shot.axis, shot.want)
 	Projectile.fire(_mecha, muzzle, dir, secondary_speed, {
 		"damage": secondary_damage * secondary_damage_mult * _gun_affinity(), "heavy": true, "knockback": secondary_knockback, "splash_radius": secondary_splash,
 		"mask": CollisionLayers.PLAYER_PROJECTILE_MASK, "color": secondary_color, "size": 0.7, "length": 3.5,
 		"lifetime": max_range / secondary_speed})
 	FX.muzzle_flash(muzzle, dir, secondary_color, true)
 	add_heat(secondary_heat)
-	if _mecha.is_vehicle():
-		kick_recoil(&"JetMuzzle_L" if _alternate else &"JetMuzzle_R", "secondary")
-	else:
-		kick_recoil(&"HeliMuzzle_Cannon" if _mecha.is_heli_form() and _muzzles.has(&"HeliMuzzle_Cannon") else &"Muzzle_Secondary",
-			"artillery" if _mecha.chassis != null and _mecha.chassis.heavy_artillery else "secondary")
+	kick_recoil(shot.slot, "artillery" if _mecha.chassis != null and _mecha.chassis.heavy_artillery else "secondary")
 	_fire_missiles()
 	_mecha.play_sfx(&"SFX_FireHeavy", 0.05)
 	_mecha.notify_fire(true)
@@ -438,10 +580,10 @@ func _fire_missiles() -> void:
 	if missile_count <= 0:
 		return
 	var homing: Node3D = target
-	var origin: Vector3 = _mecha.global_position + Vector3.UP * (_mecha.chassis.height * 0.85 if _mecha.chassis else 7.0)
 	for i: int in missile_count:
-		var up := Vector3(randf_range(-0.6, 0.6), 1.0, randf_range(-0.6, 0.6)).normalized()
-		Projectile.fire(_mecha, origin + up, up, 60.0, {
+		var tube: Array = launch_tube(i)
+		var up: Vector3 = (tube[1] as Vector3) + Vector3(randf_range(-0.12, 0.12), 0.0, randf_range(-0.12, 0.12))
+		Projectile.fire(_mecha, tube[0], up.normalized(), 60.0, {
 			"damage": missile_damage * secondary_damage_mult * _gun_affinity(), "knockback": 8.0, "splash_radius": 4.0,
 			"mask": CollisionLayers.PLAYER_PROJECTILE_MASK, "color": Color(1.0, 0.7, 0.3), "size": 0.35, "length": 2.0,
 			"lifetime": 3.5, "homing": homing, "turn_rate": 6.0})
@@ -518,7 +660,12 @@ func use_salvo() -> String:
 	_salvo_cd = salvo_cooldown
 	_salvo_left = _salvo_n()
 	_salvo_t = 0.0
+	if _turret_salvo():
+		_mecha.guns.elevate_t = 0.3 + salvo_interval * _salvo_n()
+		_salvo_t = 0.24   # las torretas suben antes de la andanada
 	if is_shuriken_salvo():
+		_mecha.aim_hold_time = maxf(_mecha.aim_hold_time, 0.6)
+		_salvo_t = 0.12 if form() == Form.ROBOT else 0.0   # levanta los antebrazos antes de lanzar
 		# Con blanco: ráfaga dirigida que converge. Sin blanco: abanico recto.
 		_salvo_target = target if is_instance_valid(target) else null
 		add_heat(SHURIKEN_HEAT)
@@ -563,15 +710,9 @@ func _tick_salvo(delta: float) -> void:
 ## Un misil: sale hacia arriba y abierto en abanico, cae en parábola y gira hacia el
 ## punto común (homing con giro creciente = convergencia). Pool de proyectiles y FX.
 func _launch_salvo_missile(i: int) -> void:
-	var h: float = _mecha.chassis.height if _mecha.chassis else 8.0
-	var fwd: Vector3 = _mecha.get_camera_forward()
-	var right: Vector3 = fwd.cross(Vector3.UP).normalized()
-	var side: float = (float(i % 2) * 2.0 - 1.0) * (0.35 + 0.12 * float(i / 2))
-	var origin: Vector3 = _mecha.global_position + Vector3.UP * h * 0.95 + right * side * 1.2 - fwd * 0.6
-	var pod := _salvo_origin()
-	if pod != null:
-		origin = pod.global_position + right * side * 0.35   # caja de misiles del hombro (M-9)
-	var dir: Vector3 = (Vector3.UP * 1.0 + fwd * 0.45 + right * side * 0.9).normalized()
+	var tube: Array = launch_tube(i)
+	var origin: Vector3 = tube[0]
+	var dir: Vector3 = tube[1]
 	var aim: Node3D = _salvo_target if is_instance_valid(_salvo_target) else _make_zone_marker()
 	Projectile.fire(_mecha, origin, dir, 58.0, {
 		"damage": salvo_damage * secondary_damage_mult * _gun_affinity(), "knockback": 10.0, "splash_radius": salvo_splash,
@@ -579,26 +720,45 @@ func _launch_salvo_missile(i: int) -> void:
 		"size": 0.4, "length": 2.4, "lifetime": 4.0, "gravity": 14.0, "homing": aim, "turn_rate": 3.2 + 0.25 * float(i)})
 	FX.muzzle_flash(origin, dir, Color(1.0, 0.7, 0.35), false)
 
-func _salvo_origin() -> Node3D:
-	if _mecha.is_heli_form():
-		var hp := _mecha.get_node("Visual").find_child("HeliSalvoOrigin", true, false) as Node3D
-		if hp != null:
-			return hp
-	if _salvo_pod == null or not is_instance_valid(_salvo_pod):
-		_salvo_pod = _mecha.get_node("Visual").find_child("SalvoOrigin", true, false) as Node3D
-	return _salvo_pod
+## Tubo i de la forma actual: [posición, dirección]. Lanzador modelado; si no hay, las torretas de
+## hombro; si no, los cañones de esa forma. Nunca un punto en el aire.
+func launch_tube(i: int) -> Array:
+	var pods: Array = (_salvo_pods[form()] as Array).filter(func(p: Node3D) -> bool: return is_instance_valid(p) and p.is_visible_in_tree()) if _salvo_pods.size() > 0 else []
+	if not pods.is_empty():
+		var pod: Node3D = pods[i % pods.size()]
+		var tubes: Array = pod.get_meta(&"tubes", [Vector3.ZERO])
+		return [pod.global_transform * (tubes[(i / pods.size()) % tubes.size()] as Vector3), -pod.global_basis.z.normalized()]
+	var names: Array = SHOULDER_GUNS.duplicate() if form() == Form.ROBOT else []
+	names.append_array([&"JetMuzzle_L", &"JetMuzzle_R", &"JetMuzzle_L2", &"JetMuzzle_R2", &"JetMuzzle_L3", &"JetMuzzle_R3"] if form() == Form.VEHICLE else [])
+	names = _live_muzzles(names)
+	if names.is_empty():
+		names = _live_muzzles(BATTERIES[form()][0] + BATTERIES[form()][1])
+	if names.is_empty():
+		return [_mecha.global_position + Vector3.UP * 5.0, Vector3.UP]
+	var mz: Node3D = _muzzles[names[i % names.size()]]
+	return [mz.global_position, barrel_axis(mz)]
 
-var _salvo_pod: Node3D
+func _live_muzzles(names: Array) -> Array:
+	return names.filter(func(n: StringName) -> bool:
+		return _muzzles.has(n) and is_instance_valid(_muzzles[n]) and _muzzles[n].is_visible_in_tree())
+
+func _turret_salvo() -> bool:
+	return _muzzles.has(SHOULDER_GUNS[0]) and not is_shuriken_salvo()
+
+func _salvo_origin() -> Node3D:
+	var pods: Array = _salvo_pods[form()]
+	return pods[0] if not pods.is_empty() else null
 
 ## Un shuriken: sale del antebrazo, gira y vuela recto (abanico) o persigue al
 ## blanco con giro fuerte (convergencia). Pool de proyectiles y FX sin luces.
 func _launch_shuriken(i: int, n: int) -> void:
-	var h: float = _mecha.chassis.height if _mecha.chassis else 8.0
-	var m: Node3D = _muzzles.get(&"Muzzle_Primary", null) as Node3D
-	var origin: Vector3 = m.global_position if m != null else _mecha.global_position + Vector3.UP * h * 0.6
-	var fwd: Vector3 = (aim_point - origin).normalized() if aim_point.distance_to(origin) > 2.0 else _mecha.get_camera_forward()
+	var tube: Array = launch_tube(i)
+	var origin: Vector3 = tube[0]
+	var fwd: Vector3 = along_barrel(tube[1], (aim_point - origin).normalized() if aim_point.distance_to(origin) > 2.0 else _mecha.get_camera_forward())
 	var spread: float = 0.0 if n <= 1 else lerpf(-SHURIKEN_FAN_DEG * 0.5, SHURIKEN_FAN_DEG * 0.5, float(i) / float(n - 1))
 	var homing: Node3D = _salvo_target if is_instance_valid(_salvo_target) else null
+	if form() != Form.ROBOT:
+		spread *= 0.25   # del vientre del jet salen casi rectos: el abanico abierto rozaba la proa
 	if homing != null:
 		spread *= 0.5   # salen abiertos y se cierran sobre el blanco
 	var dir: Vector3 = fwd.rotated(Vector3.UP, deg_to_rad(spread)).normalized()
@@ -659,7 +819,11 @@ func _register_recoil(muzzle_name: StringName, muzzle: Node3D) -> void:
 	var mount := muzzle.get_parent() as Node3D
 	if mount == null or mount == _mecha.get_node("Visual"):
 		return
-	var axis: Vector3 = muzzle.position if muzzle.position.length() > 0.01 else Vector3.FORWARD
+	for other: StringName in _recoil:
+		if _recoil[other].node == mount:
+			_recoil[muzzle_name] = _recoil[other]   # varias bocas en la misma torreta: un solo retroceso
+			return
+	var axis: Vector3 = muzzle.get_meta(&"axis", muzzle.position if muzzle.position.length() > 0.01 else Vector3.FORWARD)
 	var barrel: Node3D = null
 	for bn: String in BARREL_NAMES:
 		barrel = mount.get_node_or_null(bn) as Node3D
@@ -685,9 +849,13 @@ func kick_recoil(slot: StringName, profile: String) -> void:
 ## Resorte amortiguado por soporte, en sub-pasos de 1/240 s (estable a 15 FPS).
 func _update_recoil(delta: float) -> void:
 	var dt: float = minf(delta / maxf(Engine.time_scale, 0.001), 0.1)
+	var done: Dictionary = {}
 	for slot: StringName in _recoil:
 		var r: Dictionary = _recoil[slot]
 		var node := r.node as Node3D
+		if done.has(node):
+			continue
+		done[node] = true
 		if not is_instance_valid(node):
 			continue
 		if absf(float(r.off)) < 0.0005 and absf(float(r.vel)) < 0.001 and absf(float(r.rot)) < 0.0005 and absf(float(r.rot_vel)) < 0.001:
