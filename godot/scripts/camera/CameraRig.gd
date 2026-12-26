@@ -201,6 +201,8 @@ func _process(delta: float) -> void:
 		yaw -= look.x * joystick_sensitivity * real_dt
 		pitch -= look.y * joystick_sensitivity * real_dt * (-1.0 if invert_y else 1.0)
 
+	if cockpit != null and _fp > 0.5:
+		yaw += cockpit.steer_follow()
 	# Asistencia hacia el blanco fijado (suave, el jugador sigue mandando)
 	if is_instance_valid(lock_target) and not remote_control:
 		var to_target: Vector3 = lock_target.global_position - camera.global_position
@@ -289,7 +291,7 @@ func _process(delta: float) -> void:
 	var side_v: float = _body.velocity.dot(global_basis.x) / speed_for_max_effect
 	var bank_goal: float = -clampf(side_v * 1.8, -1.0, 1.0) * deg_to_rad(lerpf(bank_ground_deg, bank_air_deg, _air_k)) * (1.0 - obstruction * obstructed_shake_cut)
 	_bank = lerpf(_bank, bank_goal, 1.0 - exp(-4.0 * real_dt))
-	camera.rotation.z += _bank
+	camera.rotation.z += lerpf(_bank, cockpit.view_roll, fps) if _fp > 0.0 else _bank
 	# Vibración fina de propulsores: solo en el aire, según empuje real y velocidad.
 	if _mecha != null and _air_k > 0.05:
 		var rumble: float = _mecha.thrust_level() * clampf(sp01 * 1.4, 0.25, 1.0) * _air_k * (1.0 - obstruction * obstructed_shake_cut)

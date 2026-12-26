@@ -5,6 +5,8 @@ uniform float crack = 0.0;
 uniform float noise = 0.0;
 uniform float boot = 0.0;
 uniform float alert = 0.0;
+uniform float gforce = 0.0;   // caza: la vista se cierra desde los bordes
+uniform float rotor = 0.0;    // helicóptero: sombra de las palas sobre la burbuja
 vec2 r2(vec2 p) { return fract(sin(vec2(dot(p, vec2(127.1, 311.7)), dot(p, vec2(269.5, 183.3)))) * 43758.5453); }
 float edge(vec2 p) {
 	vec2 i = floor(p); vec2 f = fract(p); float a = 9.0; float b = 9.0;
@@ -41,6 +43,15 @@ void fragment() {
 	if (alert > 0.0) {
 		float v = smoothstep(0.42, 1.0, length(p)) * (0.35 + 0.25 * sin(TIME * 7.0));
 		c = mix(c, vec4(1.0, 0.08, 0.05, v), step(c.a, v));
+	}
+	if (gforce > 0.02) {
+		float v = smoothstep(1.02 - 0.50 * gforce, 1.18 - 0.34 * gforce, length(p)) * 0.80 * gforce;
+		c = mix(c, vec4(0.01, 0.01, 0.02, v), step(c.a, v));
+	}
+	if (rotor > 0.0 && UV.y < 0.34) {
+		float x = p.x * 0.55 + (UV.y - 0.34) * 0.9;
+		float v = smoothstep(0.10, 0.0, abs(fract(x + TIME * 2.6) - 0.5) - 0.02) * 0.11 * rotor * smoothstep(0.34, 0.05, UV.y);
+		c = mix(c, vec4(0.0, 0.0, 0.02, v), step(c.a, v));
 	}
 	if (boot > 0.0) {   // se enciende desde el centro hacia arriba y abajo
 		float open = 1.0 - boot;

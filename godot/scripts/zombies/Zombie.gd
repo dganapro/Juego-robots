@@ -9,8 +9,8 @@ extends CharacterBody3D
 ## v3:
 ##   · Barra de ruptura (Break): al llenarse queda roto (aturdido, ×daño recibido),
 ##     suelta pieza/núcleo y, según el tipo, explota en área dañando a OTROS zombis.
-##   · Malabares: un lanzador (knockback.y alto) lo deja en el aire con gravedad baja
-##     para el combo aéreo; aterriza derribado.
+##   · Peso (E11): un lanzador (knockback.y alto) levanta a los ligeros hasta 3 m y caen con
+##     gravedad completa; el resto de golpes arrastra. Escudero y Blindado no se despegan.
 ##   · Muerte con colapso animado (0,6 s) en vez de desaparecer de golpe.
 ##   · Rendimiento: mallas biseladas compartidas (caché), 1 material de piel por tipo,
 ##     sin sombras en piezas pequeñas, rango de visibilidad, separación con rejilla
@@ -181,6 +181,9 @@ func break_ratio() -> float:
 ## Desde esta fracción de la barra de ruptura el zombi avisa que está por romperse.
 const NEAR_BREAK: float = 0.7
 
+func body_radius() -> float:
+	return (_shape.shape as CapsuleShape3D).radius
+
 func get_aim_point() -> Vector3:
 	return global_position + Vector3.UP * data.height * 0.62 * _scale_var
 
@@ -233,7 +236,9 @@ func _physics_process(delta: float) -> void:
 			if _state_t >= 0.45:
 				_set_state(Z.CHASE)
 		Z.STAGGER:
-			_brake(delta, 14.0)
+			_brake(delta, 22.0 if _mass >= GROUNDED_MASS else 16.0)
+			if _tick % 10 == 0 and is_on_floor() and Vector2(velocity.x, velocity.z).length() > 5.0:
+				FX.dust(global_position, 0.45 * _mass)   # surco: lo arrastran, no vuela
 			var stun: float = (1.6 if data.role == ZombieData.Role.BRUTE else 0.8)
 			if _broken_t > 0.0:
 				stun = maxf(stun, data.break_stun)
@@ -242,8 +247,9 @@ func _physics_process(delta: float) -> void:
 		Z.AIRBORNE:
 			_brake(delta, 3.0)
 			if is_on_floor() and _state_t > 0.2 and velocity.y <= 0.0:
-				FX.dust(global_position, 0.6 * _mass)
-				_set_state(Z.STAGGER)  # aterriza derribado
+				FX.dust(global_position, 0.9 * _mass)
+				_play(&"hit", 0.55)
+				_set_state(Z.STAGGER)  # aterriza derribado y resbala
 	move_and_slide()
 	# Lejos, la pose se actualiza cada 2 o 4 ticks (a esa distancia no se nota).
 	var every: int = _anim_interval()
@@ -251,11 +257,52 @@ func _physics_process(delta: float) -> void:
 		_animate(delta * every)
 	_update_halo(delta)
 
+# E11 · Peso: nada flota. La altura de saltos y lanzamientos se fija en metros (no en m/s) y los
+# cuerpos grandes no se levantan: ceden terreno.
+## Altura máxima del salto de ataque del Enjambre (m).
+const LEAP_APEX: float = 2.0
+## Si el blanco está más alto que esto (m) no salta: quien vuela queda fuera de su alcance.
+const LEAP_REACH: float = 4.0
+## Altura (m) a la que llega un zombi ligero con un golpe lanzador (empuje vertical de 19).
+const LAUNCH_APEX: float = 3.0
+## Velocidad horizontal máxima (m/s) que puede dar un golpe, ya dividida por la masa.
+const KNOCK_MAX: float = 15.0
+## Desde esta masa relativa el cuerpo no se despega del suelo (Escudero y Blindado).
+const GROUNDED_MASS: float = 1.7
+## Golpes de espada que sostienen a un zombi en el aire antes de dejarlo caer.
+const AIR_HITS: int = 3
+var _air_hits: int = 0
+
 func _fall(delta: float) -> void:
-	if state == Z.AIRBORNE:
-		velocity.y -= _gravity * 0.45 * delta  # malabares: cae lento para el combo aéreo
-	elif not is_on_floor() or state == Z.LEAP:
+	if state == Z.AIRBORNE or state == Z.LEAP or not is_on_floor():
 		velocity.y -= _gravity * delta
+
+## Velocidad vertical que corresponde a un empuje: de un tropiezo (6) al lanzador (19).
+static func lift_speed(push_y: float, mass: float, gravity: float) -> float:
+	var h: float = lerpf(0.3, LAUNCH_APEX, clampf((push_y - 6.0) / 13.0, 0.0, 1.0)) / maxf(mass, 1.0)
+	return sqrt(2.0 * gravity * h)
+
+## Empuje de un golpe: arrastra a ras de suelo; solo un golpe hacia arriba despega a los ligeros.
+func _shove(knockback: Vector3, melee: bool) -> void:
+	var flat := Vector3(knockback.x, 0.0, knockback.z) / _mass
+	var h := Vector3(velocity.x, 0.0, velocity.z)
+	if knockback.y > 6.0:
+		h *= 0.3
+		if _mass >= GROUNDED_MASS:
+			if state != Z.STAGGER:
+				_set_state(Z.STAGGER)
+		elif state != Z.AIRBORNE:
+			velocity.y = lift_speed(knockback.y, _mass, _gravity)
+			_air_hits = 0
+			_set_state(Z.AIRBORNE)
+	elif state == Z.AIRBORNE:
+		flat *= 0.3
+		if melee and _air_hits < AIR_HITS:
+			_air_hits += 1
+			velocity.y = maxf(velocity.y, 2.0)
+	h = (h + flat).limit_length(maxf(KNOCK_MAX, h.length()))
+	velocity.x = h.x
+	velocity.z = h.z
 
 const ANIM_HALF_DIST: float = 60.0
 const ANIM_QUARTER_DIST: float = 110.0
@@ -287,7 +334,8 @@ func _chase(delta: float) -> void:
 			if dist <= data.attack_range and _attack_cd <= 0.0:
 				_set_state(Z.WINDUP)
 				return
-			if dist <= data.leap_range and dist > data.attack_range * 1.5 and _leap_cd <= 0.0 and is_on_floor():
+			if dist <= data.leap_range and dist > data.attack_range * 1.5 and _leap_cd <= 0.0 and is_on_floor() \
+					and tp.y - global_position.y < LEAP_REACH:
 				_leap(dir, dist)
 				return
 			# Oleadas altas: no vienen en fila, abren en arco para rodearte.
@@ -328,7 +376,7 @@ func _leap(dir: Vector3, dist: float) -> void:
 	_leap_cd = 3.0
 	var t: float = clampf(dist / data.leap_speed, 0.3, 0.8)
 	velocity = dir * (dist / t) * 0.9
-	velocity.y = _gravity * t * 0.5 + (_target_pos().y - global_position.y) / t
+	velocity.y = minf(_gravity * t * 0.5, sqrt(2.0 * _gravity * LEAP_APEX))
 	_play(&"groan", 1.3)
 
 func _strike() -> void:
@@ -413,15 +461,7 @@ func take_damage(amount: float, hit_position: Vector3, knockback: Vector3 = Vect
 	_set_hurt(health < data.max_health * HURT_AT)
 	_poise_dmg += amount * poise_multiplier * (1.5 if heavy else 1.0)
 	_flinch = 1.0
-	# Malabares: un empuje vertical fuerte lo deja en el aire (combo aéreo).
-	if knockback.y > 6.0:
-		velocity = Vector3(velocity.x * 0.3 + knockback.x / _mass, maxf(velocity.y, knockback.y / sqrt(_mass)), velocity.z * 0.3 + knockback.z / _mass)
-		_set_state(Z.AIRBORNE)
-	elif state == Z.AIRBORNE:
-		velocity.y = maxf(velocity.y, 4.5)  # golpes en el aire lo mantienen arriba
-		velocity += Vector3(knockback.x, 0.0, knockback.z) * 0.3 / _mass
-	else:
-		velocity += knockback / _mass
+	_shove(knockback, melee)
 	_flash()
 	var killed: bool = health <= 0.0
 	GameFeelManager.report_hit(hit_position, amount, heavy and melee, false, source_position, killed and data.role == ZombieData.Role.BRUTE)
@@ -536,7 +576,18 @@ func _die(hit_position: Vector3) -> void:
 	_shape.set_deferred("disabled", true)
 	_set_overlay(false)
 	_halo.visible = false
+	_mark_floor()
 	died.emit(self)
+
+var _corpse_floor: float = 0.0
+## Suelo bajo el cuerpo: si muere en el aire cae hasta él en vez de quedarse colgado.
+func _mark_floor() -> void:
+	_corpse_floor = global_position.y
+	if not is_on_floor():
+		var q := PhysicsRayQueryParameters3D.create(global_position + Vector3.UP, global_position + Vector3.DOWN * 40.0, CollisionLayers.SCENERY)
+		var hit: Dictionary = get_world_3d().direct_space_state.intersect_ray(q)
+		if not hit.is_empty():
+			_corpse_floor = (hit.position as Vector3).y
 
 # =====================================================================
 # Red (N1): títere en el cliente
@@ -588,6 +639,7 @@ func net_kill() -> void:
 	_shape.set_deferred("disabled", true)
 	_set_overlay(false)
 	_halo.visible = false
+	_mark_floor()
 
 func _animate_death(delta: float) -> void:
 	_state_t += delta
@@ -602,7 +654,9 @@ func _animate_death(delta: float) -> void:
 	_visual.scale = Vector3.ONE * _scale_var * (1.0 - 0.25 * maxf(k - 0.6, 0.0) / 0.4)
 	velocity.x = move_toward(velocity.x, 0.0, 30.0 * delta)
 	velocity.z = move_toward(velocity.z, 0.0, 30.0 * delta)
-	global_position += Vector3(velocity.x, 0.0, velocity.z) * delta
+	velocity.y = maxf(velocity.y - _gravity * delta, -40.0) if global_position.y > _corpse_floor + 0.01 else 0.0
+	global_position += velocity * delta
+	global_position.y = maxf(global_position.y, _corpse_floor)
 	if _state_t >= 0.75:
 		deactivate()
 

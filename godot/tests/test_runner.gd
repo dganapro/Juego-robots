@@ -204,6 +204,7 @@ func _run() -> void:
 	await _run_only("nivel")
 	await _run_only("canones")
 	await _run_only("propulsion")
+	await _run_only("peso")
 
 	await _test_arcade_suite()
 	_finish()
@@ -253,6 +254,17 @@ func _run_only(group: String) -> void:
 			await _test_e7_fold_stages()
 			await _test_e7_heli_fold()
 			await _test_e7_loops()
+		"caminar":
+			await _test_walk()
+			await _test_quick_boost()
+			await _test_jump_and_hover()
+		"peso":
+			await _test_e11_nobody_flies()
+			await _test_e11_leap_low()
+			await _test_e11_crush_and_turn()
+			await _test_e11_land_on_horde()
+			await _test_e11_cockpit_kinds()
+			await _test_e11_figures()
 		"deslizar":
 			await _test_e6_steps_then_skate()
 			await _test_e6_sprint_skate()
@@ -1127,7 +1139,7 @@ func _test_juggle_and_break() -> void:
 	var amplified: float = b_hp - brute.health
 	var loot: int = get_tree().get_nodes_in_group(&"pickups").size()
 	_check("Ruptura: lanzador deja al zombi en el aire; BREAK aturde, ×2 daño, explota sobre otros zombis y suelta botín",
-		airborne and max_y > 3.0 and broke[0] and stunned and amplified >= 190.0 and near.health < near_hp and loot > 0,
+		airborne and max_y > 2.0 and max_y < 3.4 and broke[0] and stunned and amplified >= 190.0 and near.health < near_hp and loot > 0,
 		"en el aire %s (%.1f m) · break %s · aturdido %s · daño ×%.1f · vecino dañado %s · botín %d" % [airborne, max_y, broke[0], stunned, amplified / 100.0, near.health < near_hp, loot])
 	for z: Zombie in [runner, brute, near]:
 		z.queue_free()
@@ -7736,6 +7748,181 @@ func _test_drone_and_guard() -> void:
 		aloft and shots > 0 and most > 0 and most <= DroneZombie.MAX_SHOOTERS and freed and front < 3.0 and back >= 50.0 and opened and w3 and w5.has(&"drone") and w5.has(&"guard") and ramp,
 		"en vuelo %s · disparos %d · a la vez %d · libera %s · frente %.1f · espalda %.1f · abierto %s · oleadas %s/%s · curva %s" % [
 			aloft, shots, most, freed, front, back, opened, w3, w5.keys(), ramp])
+
+# =====================================================================
+# E11 · Peso, cabinas por forma y cifras
+# =====================================================================
+## Ningún golpe manda a un zombi a volar: ni el lanzador, ni explosiones por debajo, ni una ráfaga.
+func _test_e11_nobody_flies() -> void:
+	await _reset_gv3(Vector3(-80.0, 0.0, 95.0))
+	var tops: Dictionary = {}
+	for r: Array in [["runner", "lanzador"], ["runner", "explosion"], ["runner", "rafaga"], ["guard", "lanzador"], ["brute", "lanzador"]]:
+		var z: Zombie = await _spawn_zombie(r[0], Vector3(-80.0, 0.0, 60.0))
+		z.health = 50000.0
+		z.data = z.data.duplicate()
+		z.data.break_gauge = 1e6
+		await _frames(4)
+		var y0: float = z.global_position.y
+		var top: float = 0.0
+		for f: int in 70:
+			if f == 0 and r[1] == "lanzador":
+				z.take_damage(10.0, z.get_aim_point(), Vector3(0.0, 19.0, 0.0), true, gv3.global_position, 2.0, 0.0)
+			elif f % 10 == 0 and r[1] == "explosion":
+				z.take_damage(10.0, z.get_aim_point(), Vector3(3.0, 32.0, 0.0), true, gv3.global_position, 1.0, 0.0)
+			elif f % 5 == 0 and r[1] == "rafaga":
+				z.take_damage(5.0, z.get_aim_point(), Vector3(0.0, 1.0, -1.0), false, gv3.global_position, 1.0, 0.0)
+			await _frames(1)
+			top = maxf(top, z.global_position.y - y0)
+		tops["%s/%s" % r] = snappedf(top, 0.1)
+		z.queue_free()
+		await _frames(2)
+	_check("Peso: el lanzador levanta al Enjambre hasta 3 m, nada lo pasa de ahí y Escudero y Blindado no despegan",
+		float(tops["runner/lanzador"]) > 2.0 and float(tops["runner/lanzador"]) < 3.4 and float(tops["runner/explosion"]) < 3.6
+			and float(tops["runner/rafaga"]) < 0.5 and float(tops["guard/lanzador"]) < 0.4 and float(tops["brute/lanzador"]) < 0.4, str(tops))
+
+## El salto del Enjambre es rasante y no persigue a quien vuela.
+func _test_e11_leap_low() -> void:
+	await _reset_gv3(Vector3(-80.0, 0.0, 95.0))
+	gv3.invulnerable_time = 60.0
+	var z: Zombie = await _spawn_zombie("runner", Vector3(-80.0, 0.0, 78.0))
+	z.health = 50000.0
+	var top: float = 0.0
+	var leapt: bool = false
+	z._leap_cd = 0.0
+	for f: int in 90:
+		await _frames(1)
+		leapt = leapt or z.state == Zombie.Z.LEAP
+		top = maxf(top, z.global_position.y)
+	z.queue_free()
+	await _reset_gv3(Vector3(-80.0, 0.0, 95.0))
+	gv3.complete_transform(MechaController.Mode.JET)
+	gv3.set_physics_process(false)
+	gv3.global_position = Vector3(-80.0, 22.0, 90.0)
+	var z2: Zombie = await _spawn_zombie("runner", Vector3(-80.0, 0.0, 78.0))
+	z2._leap_cd = 0.0
+	var top2: float = 0.0
+	var leapt2: bool = false
+	for f: int in 90:
+		await _frames(1)
+		leapt2 = leapt2 or z2.state == Zombie.Z.LEAP
+		top2 = maxf(top2, z2.global_position.y)
+	z2.queue_free()
+	gv3.set_physics_process(true)
+	gv3.complete_transform(MechaController.Mode.ROBOT)
+	_check("Peso: el Enjambre salta como máximo 2 m y no salta hacia un mecha que vuela",
+		leapt and top < 2.4 and not leapt2 and top2 < 1.0,
+		"saltó %s (%.1f m) · con el caza a 22 m: saltó %s (%.1f m)" % [leapt, top, leapt2, top2])
+
+## El pie aplasta a los chicos y no a los grandes; un coloso arranca y gira más lento que un ágil.
+func _test_e11_crush_and_turn() -> void:
+	await _reset_gv3(Vector3(-80.0, 0.0, 95.0))
+	var small: Zombie = await _spawn_zombie("runner", Vector3(-80.0, 0.0, 92.5))
+	var big: Zombie = await _spawn_zombie("brute", Vector3(-83.0, 0.0, 95.0))
+	small.health = 5000.0
+	var hp := Vector2(small.health, big.health)
+	gv3._slam(20.0)
+	var hurt: bool = small.health < hp.x and is_equal_approx(big.health, hp.y)
+	small.queue_free()
+	big.queue_free()
+	var acc: Dictionary = {}
+	var turn: Dictionary = {}
+	for id: String in ["sr5", "titan01"]:
+		gv3.apply_chassis(_chassis(id))
+		acc[id] = gv3.walk_accel()
+		gv3.velocity = Vector3.ZERO
+		gv3.facing_yaw = 0.0
+		gv3.camera_rig.yaw = PI * 0.9
+		gv3.aim_hold_time = 5.0
+		for i: int in 15:
+			gv3._update_facing(1.0 / 60.0)
+		turn[id] = absf(angle_difference(0.0, gv3.facing_yaw))
+	gv3.apply_chassis(_chassis("gv3"))
+	gv3.aim_hold_time = 0.0
+	_check("Peso: caer a plomo aplasta a los chicos (no al Blindado) y el TITÁN-01 arranca y gira más lento que el SR-5",
+		hurt and float(acc.sr5) > float(acc.titan01) * 2.0 and float(turn.sr5) > float(turn.titan01) * 1.3 and float(turn.titan01) > 0.4,
+		"aplasta %s · arranque %s · giro en 0,25 s %s" % [hurt, acc, turn])
+
+## Caer sobre la horda: llega al suelo, no sale despedido, los aparta y vuelve a chocar con ellos.
+func _test_e11_land_on_horde() -> void:
+	await _reset_gv3(Vector3(-80.0, 0.0, 95.0))
+	var zs: Array[Zombie] = []
+	for i: int in 5:
+		var z: Zombie = await _spawn_zombie("runner" if i < 4 else "brute", Vector3(-83.0 + 1.6 * i, 0.0, 94.5))
+		z.health = 50000.0
+		zs.append(z)
+	gv3.collision_mask |= CollisionLayers.ENEMIES   # otras pruebas la guardan y restauran en pleno salto
+	gv3.global_position.y = 13.0
+	gv3.velocity = Vector3.ZERO
+	var top: float = 0.0
+	for f: int in 150:
+		await _frames(1)
+		top = maxf(top, gv3.horizontal_speed())
+	var y: float = gv3.global_position.y
+	var solid: bool = (gv3.collision_mask & CollisionLayers.ENEMIES) != 0
+	for z: Zombie in zs:
+		z.queue_free()
+	_check("Peso: al caer sobre la horda el robot llega al suelo, no sale despedido y vuelve a chocar con ella",
+		y < 0.3 and top < 6.0 and solid, "altura %.2f m · velocidad lateral máx. %.1f m/s · choca %s" % [y, top, solid])
+
+func _test_e11_cockpit_kinds() -> void:
+	await _reset_gv3(Vector3(0.0, 0.0, 60.0))
+	var ck: CockpitView = gv3.camera_rig.cockpit
+	Settings.first_person = true
+	var K := CockpitView.Kind
+	var got: Array = []
+	var meshes: Dictionary = {}
+	for r: Array in [["gv3", 0, K.ROBOT], ["gv3", 1, K.JET], ["kage_pyro", 1, K.JET], ["sr5", 1, K.BIKE], ["titan_v", 1, K.TANK], ["titan01", 1, K.TANK],
+			["m9_valkyr", 1, K.JEEP], ["m9_valkyr", 2, K.HELI]]:
+		gv3.apply_chassis(_chassis(r[0]))
+		gv3.complete_transform([MechaController.Mode.ROBOT, MechaController.Mode.JET, MechaController.Mode.GUARDIAN][r[1]])
+		for i: int in 40:
+			await get_tree().process_frame
+		await _seconds(0.45)
+		meshes[ck._mesh.mesh] = true
+		got.append(ck.kind == r[2] and ck.visible and ck._parts.size() == CockpitMesh.parts(r[2]).size())
+	# En la moto, girar inclina la vista; con el balanceo a 0 no.
+	gv3.apply_chassis(_chassis("sr5"))
+	gv3.complete_transform(MechaController.Mode.JET)
+	await _seconds(0.3)
+	var lean: Array[float] = []
+	var bob: float = Settings.cockpit_bob
+	for b: float in [1.0, 0.0]:
+		Settings.cockpit_bob = b
+		gv3.velocity = Vector3(0.0, 0.0, -40.0)
+		for i: int in 40:
+			gv3.camera_rig.yaw += 0.03
+			gv3.velocity = Vector3(-sin(gv3.camera_rig.yaw), 0.0, -cos(gv3.camera_rig.yaw)) * 40.0
+			ck._update_feel(1.0 / 60.0)
+		lean.append(absf(ck.view_roll))
+	Settings.cockpit_bob = bob
+	Settings.first_person = false
+	gv3.apply_chassis(_chassis("gv3"))
+	gv3.complete_transform(MechaController.Mode.ROBOT)
+	await _seconds(0.6)
+	_check("Cabina: seis interiores distintos según la forma; la moto se inclina en la curva y con balanceo 0 no",
+		not got.has(false) and meshes.size() == 6 and lean[0] > 0.15 and lean[1] < 0.02,
+		"formas %s · mallas %d · inclinación %.2f / %.2f rad" % [got, meshes.size(), lean[0], lean[1]])
+
+func _test_e11_figures() -> void:
+	await _reset_gv3(Vector3(-80.0, 0.0, 95.0))
+	var rows: Array = HangarScreen.stat_rows(_chassis("gv3"))
+	var bad: Array = []
+	for id: String in ["gv3", "sr5", "titan_v", "titan01", "ignis01", "kage_pyro", "m9_valkyr"]:
+		for r: Array in HangarScreen.stat_rows(_chassis(id)):
+			if String(r[2]).begins_with("0 ") or String(r[2]) == "" or float(r[1]) <= 0.0:
+				bad.append("%s %s" % [id, r[0]])
+	var gun: float = HangarScreen.gun_dps(_chassis("gv3"))
+	var real: float = gv3.get_node("WeaponSystem").primary_damage * gv3.get_node("WeaponSystem").primary_rate_robot * gv3.chassis.gun_affinity
+	var hud: HUD = main.get_node("HUD") as HUD
+	var ca: AbilityCallout = hud.callout
+	ca.show_ability("Barrena", &"m_drill")
+	GameFeelManager.report_hit(gv3.global_position, 1200.0, false, false)
+	GameFeelManager.report_hit(gv3.global_position, 50.0, false, false)
+	GameFeelManager.report_hit(gv3.global_position, 99.0, false, true)
+	var live: bool = ca.is_showing() and ca.title == "BARRENA" and is_equal_approx(ca.damage, 1250.0) and ca.hits == 2
+	_check("Cifras: el hangar da km/h, PV y daño/s reales de los 7 robots y el rótulo suma el daño de la habilidad",
+		bad.is_empty() and rows.size() == 6 and is_equal_approx(gun, real) and live and AbilityCallout.thousands(1234567.0) == "1 234 567",
+		"vacías %s · ráfaga %.0f/%.0f · rótulo %s (%.0f, %d)" % [bad, gun, real, ca.title, ca.damage, ca.hits])
 
 func _test_cockpit_view() -> void:
 	await _reset_gv3(Vector3(0.0, 0.0, 60.0))

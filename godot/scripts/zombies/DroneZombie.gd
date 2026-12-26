@@ -49,7 +49,7 @@ func get_aim_point() -> Vector3:
 func _fall(delta: float) -> void:
 	# Aturdido o lanzado cae; volando se sostiene solo.
 	if state == Z.STAGGER or state == Z.AIRBORNE:
-		velocity.y -= _gravity * 0.35 * delta
+		velocity.y -= _gravity * 0.6 * delta
 		if state == Z.AIRBORNE and _state_t > 0.9:
 			_set_state(Z.STAGGER)
 

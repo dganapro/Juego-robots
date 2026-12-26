@@ -34,12 +34,12 @@ func physics_update(delta: float) -> void:
 		if mecha.horizontal_speed() < 1.0:
 			go(&"Idle")
 			return
-		mecha.apply_horizontal_friction(mecha.skate_friction() if mecha.skating else mecha.ground_friction, delta)
+		mecha.apply_horizontal_friction(mecha.skate_friction() if mecha.skating else mecha.walk_brake(), delta)
 		thrust(0.35 if mecha.skating else 0.0)
 	else:
 		var top: float = mecha.walk_speed * mecha.sprint_factor()
-		var accel: float = mecha.ground_acceleration
-		var brake: float = mecha.ground_friction
+		var accel: float = mecha.walk_accel()
+		var brake: float = mecha.walk_brake()
 		if mecha.skating:
 			accel *= mecha.skate_grip * mecha.sprint_accel()
 			brake = mecha.skate_friction() * 0.5

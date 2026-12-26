@@ -161,8 +161,15 @@ enum Mode { ROBOT, JET, GUARDIAN }
 @export var input_buffer_time: float = 0.14
 
 @export_group("Animación")
-@export var footstep_trauma: float = 0.07
-@export var landing_trauma_per_speed: float = 0.012
+@export var footstep_trauma: float = 0.10
+@export var landing_trauma_per_speed: float = 0.016
+## E11 · Peso: arranque y frenada en tierra (fracción de ground_acceleration / ground_friction,
+## dividida además por √masa) y giro máximo del cuerpo (rad/s, también por √masa).
+@export var start_weight: float = 0.72
+@export var stop_weight: float = 0.85
+@export var turn_rate_max: float = 4.8
+## La caída del robot tira más que el ascenso: cae a plomo.
+@export var fall_weight: float = 1.3
 
 var mode: Mode = Mode.ROBOT
 var energy: float = 100.0
@@ -398,6 +405,7 @@ func _physics_process(delta: float) -> void:
 		push_warning("[Mecha] Velocidad inválida en %s; se reinicia." % state_machine.current_name())
 		velocity = Vector3.ZERO
 	_fall_speed = -velocity.y
+	_update_air_pass()
 	move_and_slide()
 	_detect_landing()
 	if input.just_pressed(InputSetup.VIEW) and camera_rig.cockpit != null and not loadout.menu_open():
@@ -514,7 +522,7 @@ func can_skate() -> bool:
 	return skate_enabled and mode == Mode.ROBOT
 
 func skate_friction() -> float:
-	return ground_friction * skate_brake_ratio
+	return walk_brake() * skate_brake_ratio
 
 ## Por debajo de esta velocidad, sin empujar el stick, vuelve a andar.
 func skate_exit_speed() -> float:
@@ -578,7 +586,15 @@ func gravity_accel() -> float:
 	return _gravity * gravity_multiplier
 
 func apply_gravity(delta: float, g_scale: float = 1.0) -> void:
-	velocity.y = maxf(velocity.y - gravity_accel() * g_scale * delta, -max_fall_speed)
+	var fall: float = fall_weight if mode == Mode.ROBOT and velocity.y < 0.0 and g_scale >= 1.0 else 1.0
+	velocity.y = maxf(velocity.y - gravity_accel() * g_scale * fall * delta, -max_fall_speed)
+
+## Aceleración y frenada a pie o deslizando según el tonelaje.
+func walk_accel() -> float:
+	return ground_acceleration * start_weight / clampf(sqrt(mass), 0.85, 1.45)
+
+func walk_brake() -> float:
+	return ground_friction * stop_weight / clampf(sqrt(mass), 0.85, 1.45)
 
 func accelerate_horizontal(target: Vector3, acceleration: float, delta: float) -> void:
 	var h := Vector3(velocity.x, 0.0, velocity.z)
@@ -1315,6 +1331,12 @@ func notify_fire(heavy: bool) -> void:
 	_arm_kick = 1.0 if heavy else maxf(_arm_kick, 0.35)
 	if heavy:
 		camera_rig.fov_kick(-3.0)
+		if mode == Mode.ROBOT:
+			# El cuerpo entero encaja el retroceso: el torso se va atrás y los pies levantan polvo.
+			_pose.flinch(global_basis.z, 0.75 * sqrt(mass))
+			if is_on_floor():
+				FX.dust(global_position, 0.5 * sqrt(mass))
+		play_sfx(&"SFX_Landing", 0.05, -9.0, 0.7)
 
 ## La pose de espada la controla MeleeAttack: t = 0..1 del golpe, sweep = dirección.
 func set_melee_pose(active: bool, t: float = 0.0, sweep: int = 1, spin: float = 0.0) -> void:
@@ -1336,11 +1358,13 @@ func _detect_landing() -> void:
 		landed.emit(impact)
 		if impact > 6.0:
 			play_sfx(&"SFX_Landing", 0.08, linear_to_db(clampf(impact / 30.0, 0.3, 1.0)))
-			GameFeelManager.add_trauma(clampf(impact * landing_trauma_per_speed * sqrt(mass), 0.0, 0.55))
+			GameFeelManager.add_trauma(clampf(impact * landing_trauma_per_speed * sqrt(mass), 0.0, 0.7))
 			camera_rig.impulse(Vector3(0.0, -clampf(impact * 0.05, 0.2, 1.4) * sqrt(mass), 0.0))
 			FX.dust(global_position, clampf(impact / 25.0, 0.4, 1.6) * sqrt(mass))
 			if impact > 14.0:   # aterrizaje duro: chispas de las plantas del pie
 				FX.ground_sparks(global_position, Vector3(velocity.x, 0.0, velocity.z), clampf(impact / 30.0, 0.5, 1.4))
+			if impact > 12.0 and mode == Mode.ROBOT:
+				_slam(impact)
 	air_time = 0.0 if on_floor else air_time + get_physics_process_delta_time()
 	_was_on_floor = on_floor
 
@@ -1364,7 +1388,9 @@ func _update_facing(delta: float) -> void:
 			target_yaw = atan2(-velocity.x, -velocity.z)
 	# La masa limita la velocidad de giro: los chasis pesados giran con inercia.
 	var speed_mult: float = (1.6 if is_flying_form() else 1.0) * (2.0 if _melee_active else 1.0) / sqrt(mass)
-	facing_yaw = lerp_angle(facing_yaw, target_yaw, 1.0 - exp(-turn_speed * speed_mult * delta))
+	var turn: float = angle_difference(facing_yaw, target_yaw) * (1.0 - exp(-turn_speed * speed_mult * delta))
+	var turn_cap: float = turn_rate_max * speed_mult * delta
+	facing_yaw = wrapf(facing_yaw + clampf(turn, -turn_cap, turn_cap), -PI, PI)
 	rotation.y = facing_yaw
 
 # =====================================================================
@@ -1848,13 +1874,82 @@ func _sprint_fx(delta: float) -> void:
 		var r: float = chassis.radius if chassis != null else 3.0
 		FX.dust(global_transform * Vector3(_wheel_dust_side * r * 0.55, 0.0, r * 0.9), 0.45 + 0.2 * sqrt(mass))
 
+const STOMP_DAMAGE: float = 34.0
+const SLAM_DAMAGE: float = 5.0
+## Altura máxima (m) de lo que un pie puede aplastar.
+const CRUSH_HEIGHT: float = 5.2
+
+## Un robot no se queda de pie sobre un zombi ni sale despedido al pisarlo: en el aire atraviesa
+## a los enemigos, llega al suelo y los aparta; vuelve a chocar con ellos cuando ya no se solapan.
+var _air_pass: bool = false
+var _air_pass_t: float = 0.0
+func _update_air_pass() -> void:
+	if mode == Mode.ROBOT and not is_on_floor():
+		if not _air_pass and collision_mask & CollisionLayers.ENEMIES:
+			_air_pass = true
+			collision_mask &= ~CollisionLayers.ENEMIES
+		_air_pass_t = 0.0
+		return
+	if not _air_pass:
+		return
+	_air_pass_t += get_physics_process_delta_time()
+	var r: float = (chassis.radius if chassis != null else 2.0) + 0.3
+	var busy: bool = false
+	if mode == Mode.ROBOT and _air_pass_t < 1.0:
+		for e: Node3D in EnemyRegistry.near(get_tree(), global_position, r + 3.0):
+			var z := e as Zombie
+			if z == null or not z.is_targetable():
+				continue
+			var to: Vector3 = z.global_position - global_position
+			if absf(to.y) > 6.0:
+				continue
+			to.y = 0.0
+			var gap: float = r + z.body_radius() - to.length()
+			if gap > 0.0:
+				if to.length() < 0.1:
+					to = -global_basis.z
+				z.move_and_collide(to.normalized() * minf(gap, 16.0 * get_physics_process_delta_time()))
+				busy = true
+	if busy:
+		return
+	_air_pass = false
+	collision_mask |= CollisionLayers.ENEMIES
+
+## Aterrizaje a plomo: agrieta el suelo y aplasta lo que haya debajo.
+func _slam(impact: float) -> void:
+	var r: float = (chassis.radius if chassis != null else 2.0) + 2.2 + 1.2 * mass
+	if not is_in_group(&"allies"):
+		FX.ground_crack(global_position, r * 0.95)
+	FX.shockwave(global_position + Vector3.UP * 0.3, r, Color(0.9, 0.7, 0.45))
+	_crush(global_position, r, impact * SLAM_DAMAGE * sqrt(mass))
+
+## Daña y derriba a los enemigos chicos alrededor de un punto del suelo. Devuelve cuántos.
+func _crush(at: Vector3, r: float, dmg: float) -> int:
+	var n: int = 0
+	for e: Node3D in EnemyRegistry.near(get_tree(), at, r + 1.0).duplicate():
+		var z := e as Zombie
+		if z == null or not z.is_targetable() or z.data.height > CRUSH_HEIGHT:
+			continue
+		var to: Vector3 = z.global_position - at
+		if absf(to.y) > 3.0 or Vector2(to.x, to.z).length() > r:
+			continue
+		to.y = 0.0
+		z.take_damage(dmg, z.global_position + Vector3.UP * 0.6, to.normalized() * 7.0, true, at, 1.6)
+		n += 1
+	return n
+
 func _on_footstep(left: bool) -> void:
 	play_sfx(&"SFX_Footstep", 0.08, 0.0, 1.0 / sqrt(mass))
 	GameFeelManager.add_trauma(footstep_trauma * sqrt(mass))
-	camera_rig.impulse(Vector3(0.0, -0.12 * mass, 0.0))
+	camera_rig.impulse(Vector3(0.0, -0.17 * mass, 0.0))
+	if mass >= 1.15:   # los pesados suman un golpe grave bajo la pisada
+		play_sfx(&"SFX_Landing", 0.06, -13.0 + 3.0 * mass, 0.75)
 	var foot := _foot_fx.get(left) as Node3D
 	if foot != null and is_instance_valid(foot):
-		FX.dust(foot.global_position, 0.35 * sqrt(mass))
+		FX.dust(foot.global_position, 0.45 * sqrt(mass))
+		if mass >= 1.15 and not is_in_group(&"allies"):
+			FX.ground_crack(foot.global_position, 0.9 + 0.6 * mass)
+		_crush(foot.global_position, 1.3 + 0.7 * mass, STOMP_DAMAGE * mass)
 
 # =====================================================================
 # Audio (MechaAudio: variantes, bucles y límite de voces; sin archivo = silencio sin error)

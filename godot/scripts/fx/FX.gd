@@ -497,6 +497,44 @@ static func ground_stain(pos: Vector3, radius: float) -> void:
 	tw.tween_callback(func() -> void: mi.visible = false)
 
 ## Onda expansiva plana (pool de 8).
+## E11 · Suelo agrietado bajo una pisada pesada o un aterrizaje. Pool propio, sin luces.
+const MAX_CRACKS: int = 16
+static var _cracks: Array[MeshInstance3D] = []
+static var _crack_i: int = 0
+static var _crack_plane: PlaneMesh
+static func ground_crack(pos: Vector3, radius: float) -> void:
+	var root: Node = _root()
+	if not _cracks.is_empty() and not is_instance_valid(_cracks[0]):
+		_cracks.clear()
+		_crack_i = 0
+	if _crack_plane == null:
+		_crack_plane = PlaneMesh.new()
+		_crack_plane.size = Vector2(2.0, 2.0)
+	var mi: MeshInstance3D
+	if _cracks.size() < MAX_CRACKS:
+		mi = MeshInstance3D.new()
+		mi.mesh = _crack_plane
+		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		var mat := ShaderMaterial.new()
+		mat.shader = load("res://art/fx/ground_crack.gdshader")
+		mi.material_override = mat
+		root.add_child(mi)
+		_cracks.append(mi)
+	else:
+		_crack_i = (_crack_i + 1) % _cracks.size()
+		mi = _cracks[_crack_i]
+	var m := mi.material_override as ShaderMaterial
+	m.set_shader_parameter(&"seed", randf() * 50.0)
+	m.set_shader_parameter(&"fade", 1.0)
+	mi.visible = true
+	mi.global_position = Vector3(pos.x, pos.y + 0.05, pos.z)
+	mi.rotation.y = randf() * TAU
+	mi.scale = Vector3(radius, 1.0, radius)
+	var tw := _fresh_tween(mi)
+	tw.tween_interval(3.0)
+	tw.tween_method(func(v: float) -> void: m.set_shader_parameter(&"fade", v), 1.0, 0.0, 2.0)
+	tw.tween_callback(mi.hide)
+
 static func shockwave(pos: Vector3, radius: float, color: Color) -> void:
 	var root: Node = _root()
 	if not _rings.is_empty() and not is_instance_valid(_rings[0]):

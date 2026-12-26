@@ -77,6 +77,7 @@ var _heat_bar: HudBar
 var _cannon_bar: HudBar
 var _special_bar: HudBar
 # Etapa 4 · peso y carga
+var callout: AbilityCallout
 var _mass_label: Label
 var _mass_bar: HudBar
 var _enl_label: Label
@@ -348,6 +349,9 @@ func _build() -> void:
 	_centered(_warning, 0.5, Rect2(-220, 70, 440, 30))
 	_center_msg = _label(_root, "", 34, C_DANGER, Vector2.ZERO)
 	_centered(_center_msg, 0.5, Rect2(-400, -130, 800, 50))
+	callout = AbilityCallout.new()
+	callout.hud = self
+	_root.add_child(callout)
 	_banner = _label(_root, "", 46, C_HUD, Vector2.ZERO)
 	_centered(_banner, 0.28, Rect2(-500, -30, 1000, 60))
 	_banner.add_theme_constant_override(&"outline_size", 8)
@@ -516,6 +520,7 @@ func _bind() -> void:
 	director = scene_root.find_child("WaveDirector", true, false) as WaveDirector
 	if director == null and get_parent() != null:
 		director = get_parent().find_child("WaveDirector", true, false) as WaveDirector
+	callout.bind(mecha, melee, weapons)
 	# Con el tutorial a la vista, cruceta abajo lo salta: no cambia además de equipo.
 	mecha.loadout.input_blocked = func() -> bool: return is_picker_open() or (coach.active and coach.visible and uses_pad())
 	mecha.health_changed.connect(_on_health_changed)

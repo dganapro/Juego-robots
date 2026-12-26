@@ -126,6 +126,11 @@ func text(pos: Vector2, s: String, fs: int, col: Color, align: HorizontalAlignme
 	draw_string_outline(font, pos, s, align, w, fs, maxi(int(fs * 0.22), 3), Color(0.0, 0.02, 0.05, 0.8 * col.a))
 	draw_string(font, pos, s, align, w, fs, col)
 
+## Mismo texto con borde, dibujado sobre otro Control (rótulo de habilidad).
+func font_draw(ci: CanvasItem, pos: Vector2, s: String, fs: int, col: Color) -> void:
+	ci.draw_string_outline(font, pos, s, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, maxi(int(fs * 0.22), 3), Color(0.0, 0.02, 0.05, 0.8 * col.a))
+	ci.draw_string(font, pos, s, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, col)
+
 func text_w(s: String, fs: int) -> float:
 	return font.get_string_size(s, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x
 

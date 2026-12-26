@@ -64,7 +64,7 @@ static func _gb4(s: MeleeStep, launch: float = 0.0, self_launch: float = 0.0, br
 static func _heavy_tree(m: MeleeData, k: float, r: float, spd: float, hs: float, tr: float) -> void:
 	var t: float = 1.0 / spd
 	m.heavy_step = _gb4(_step("Tajo pesado", 95.0 * k, 0.18 * t, 0.12, 0.30 * t, r * 1.1, 170.0, 18.0, 1, true, 26.0, hs), 0.0, 0.0, 110.0 * k, 0.0, 0.0, 0.0, 4.0)
-	m.launcher_step = _gb4(_step("Lanzador", 70.0 * k, 0.12 * t, 0.10, 0.28 * t, r, 120.0, 14.0, 0, true, 10.0, hs), 19.0, 17.0, 80.0 * k, 0.0, 0.0, 0.0, 4.0)
+	m.launcher_step = _gb4(_step("Lanzador", 70.0 * k, 0.12 * t, 0.10, 0.28 * t, r, 120.0, 14.0, 0, true, 10.0, hs), 19.0, 10.5, 80.0 * k, 0.0, 0.0, 0.0, 4.0)
 	m.finisher_step = _gb4(_step("Remate", 170.0 * k, 0.20 * t, 0.14, 0.40 * t, r * 1.15, 220.0, 22.0, 0, true, 34.0, hs * 1.4), 0.0, 0.0, 200.0 * k, r * 1.1, 0.0, 0.0, 6.0)
 	m.aerial_combo = [
 		_gb4(_step("Aéreo I", 45.0 * k, 0.06 * t, 0.09, 0.16 * t, r * 0.95, 160.0, 10.0, 1, false, 8.0, hs * 0.8), 6.0, 2.0, -1.0, 0.0, 0.0, 0.0, 2.5),

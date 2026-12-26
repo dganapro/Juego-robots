@@ -481,7 +481,7 @@ func _fill_info(c: ChassisData) -> void:
 	desc.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_section("RENDIMIENTO")
 	for row: Array in stat_rows(c):
-		_stat_bar(row[0], row[1])
+		_stat_bar(row[0], row[1], row[2])
 	_section("PESO Y CARGA")
 	var st: Dictionary = load_state_for(c)
 	var mass_col: Color = C_DANGER if float(st.mass_ratio) > 1.3 else (C_WARN if bool(st.overloaded) else C_OK)
@@ -510,7 +510,7 @@ func _kv(k: String, v: String, col: Color) -> void:
 	var l := _label(_info_box, (k + ": " if k != "" else "") + v, 15, col)
 	l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 
-func _stat_bar(text: String, value: float) -> void:
+func _stat_bar(text: String, value: float, figure: String = "") -> void:
 	var row := HBoxContainer.new()
 	row.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_info_box.add_child(row)
@@ -530,16 +530,62 @@ func _stat_bar(text: String, value: float) -> void:
 	bar.add_theme_stylebox_override(&"fill", fill)
 	bar.add_theme_stylebox_override(&"background", back)
 	row.add_child(bar)
+	if figure != "":
+		var f := _label(row, figure, 15, C_WARN)
+		f.custom_minimum_size = Vector2(118, 0)
+		f.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+		var gap := Control.new()   # la barra de desplazamiento tapaba el final de la cifra
+		gap.custom_minimum_size = Vector2(12, 0)
+		row.add_child(gap)
 
-## [texto, valor 0..1] (mismas fórmulas que las cartas antiguas).
+# E11 · Cifras reales: salen de los mismos datos que usa el juego, sin mejoras ni piezas.
+static var _base: Dictionary = {}
+## Valor de una estadística: la del chasis o la que trae el script por defecto.
+static func base_stat(c: ChassisData, key: String) -> float:
+	if c.stats.has(key):
+		return float(c.stats[key])
+	if _base.is_empty():
+		for o: Object in [MechaController.new(), WeaponSystem.new()]:
+			for p: Dictionary in o.get_property_list():
+				if p.type == TYPE_FLOAT or p.type == TYPE_INT:
+					_base[String(p.name)] = float(o.get(p.name))
+			(o as Node).free()
+	return float(_base.get(key, 0.0))
+
+static func gun_dps(c: ChassisData) -> float:
+	return base_stat(c, "primary_damage") * base_stat(c, "primary_rate_robot") * c.gun_affinity
+
+## Daño por segundo encadenando todo el combo ligero sobre un blanco.
+static func blade_dps(c: ChassisData) -> float:
+	if c.melee == null or c.melee.combo.is_empty():
+		return 0.0
+	var dmg: float = 0.0
+	var t: float = 0.0
+	for s: MeleeStep in c.melee.combo:
+		dmg += s.damage
+		t += s.startup + s.active
+	return dmg * c.melee_affinity / maxf(t + c.melee.combo[-1].recovery * 0.5, 0.05)
+
+## Vida contando la reducción del blindaje.
+static func toughness(c: ChassisData) -> float:
+	return base_stat(c, "max_health") / maxf(1.0 - c.armor, 0.05)
+
+static func kmh(ms: float) -> int:
+	return roundi(ms * 3.6)
+
+## [texto, valor 0..1 de la barra, cifra].
 static func stat_rows(c: ChassisData) -> Array:
 	return [
-		["Velocidad", float(c.stats.get("walk_speed", 17.0)) / 21.0],
-		["Blindaje", (float(c.stats.get("max_health", 1200.0)) / 2000.0) * 0.6 + c.armor * 1.6],
-		["Energía", float(c.stats.get("max_energy", 100.0)) / 120.0],
-		["Espada", c.melee_affinity / 1.3],
-		["Armas", c.gun_affinity / 1.15],
+		["Velocidad", float(c.stats.get("walk_speed", 17.0)) / 21.0, "%d km/h" % kmh(base_stat(c, "walk_speed") * MechaController.TOUCH_SPRINT_MULT)],
+		["Vehículo", _vehicle_speed(c) / 76.0, "%d km/h" % kmh(_vehicle_speed(c)) if c.can_transform else "—"],
+		["Blindaje", (float(c.stats.get("max_health", 1200.0)) / 2000.0) * 0.6 + c.armor * 1.6, "%d PV" % roundi(toughness(c))],
+		["Energía", float(c.stats.get("max_energy", 100.0)) / 120.0, "%d EN" % int(base_stat(c, "max_energy"))],
+		["Espada", c.melee_affinity / 1.3, "%d daño/s" % roundi(blade_dps(c))],
+		["Armas", c.gun_affinity / 1.15, "%d daño/s" % roundi(gun_dps(c))],
 	]
+
+static func _vehicle_speed(c: ChassisData) -> float:
+	return base_stat(c, "flight_speed" if c.vehicle_flies() else "vehicle_speed") if c.can_transform else 0.0
 
 ## Peso y EN de ESTE chasis con las piezas que llevas ahora (LoadModel, Etapa 4).
 func load_state_for(c: ChassisData) -> Dictionary:
@@ -549,8 +595,8 @@ func load_state_for(c: ChassisData) -> Dictionary:
 static func weapon_rows(c: ChassisData) -> Array:
 	var rate: float = float(c.stats.get("primary_rate_robot", 11.0))
 	var out: Array = []
-	out.append(["Ráfaga", ("Miniguns en ambos brazos" if c.dual_primary else "Rifle") + " · %d disparos/s" % int(rate)])
-	out.append(["Cañón", ("Artillería de hombro (retroceso largo)" if c.heavy_artillery else "Cañón pesado con daño en área")])
+	out.append(["Ráfaga", ("Miniguns en ambos brazos" if c.dual_primary else "Rifle") + " · %d disparos/s · %.0f de daño" % [int(rate), base_stat(c, "primary_damage") * c.gun_affinity]])
+	out.append(["Cañón", ("Artillería de hombro (retroceso largo)" if c.heavy_artillery else "Cañón pesado con daño en área") + " · %d de daño cada %.1f s" % [roundi(base_stat(c, "secondary_damage") * c.gun_affinity), base_stat(c, "secondary_cooldown")]])
 	if c.salvo_kind == ChassisData.SalvoKind.SHURIKENS:
 		out.append(["Salva", "6 shurikens: abanico o ráfaga al blanco"])
 	else:
@@ -577,14 +623,19 @@ const VEHICLE_DESC: Dictionary = {
 	ChassisData.VehicleSpecial.SHURIKEN_DIVE: "Picada hacia la mira soltando abanicos de shurikens al suelo; remonta sola.",
 }
 
+static func _special_figure(c: ChassisData) -> String:
+	if c.melee.special_step == null:
+		return ""
+	return " %d de daño por golpe · recarga %.0f s." % [roundi(c.melee.special_step.damage * c.melee_affinity), c.melee.special_cooldown]
+
 ## [título, descripción] de todas las habilidades del chasis.
 static func ability_rows(c: ChassisData) -> Array:
 	var out: Array = []
 	if c.melee != null:
-		out.append(["ESPECIAL · " + c.melee.special_name.to_upper(), String(SPECIAL_DESC.get(c.melee.special, ""))])
+		out.append(["ESPECIAL · " + c.melee.special_name.to_upper(), String(SPECIAL_DESC.get(c.melee.special, "")) + _special_figure(c)])
 	if c.can_transform and c.vehicle != ChassisData.Vehicle.NONE:
 		var v: String = String(VEHICLE_DESC.get(c.vehicle_special, ""))
-		out.append(["%s · %s" % [c.vehicle_name, c.vehicle_special_name.to_upper()], "Forma vehículo (transformar). " + v])
+		out.append(["%s · %s" % [c.vehicle_name, c.vehicle_special_name.to_upper()], "Forma vehículo (transformar). " + v + " %d de daño base · recarga %.0f s." % [roundi(c.vehicle_special_damage * c.gun_affinity), c.vehicle_special_cooldown]])
 	if c.guardian_mode:
 		if c.style == ChassisData.Style.M9:
 			out.append([c.guardian_name, "Tercera forma (T): helicóptero de asalto con miniguns en las alas, artillería y misiles. Sin espadas."])

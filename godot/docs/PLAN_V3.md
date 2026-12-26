@@ -934,3 +934,11 @@ Una sola fuente, `scripts/ui/MoveList.gd`: lee las teclas y el mando del Input M
 - **En línea**: el nivel viaja en la instantánea (`NetCodec.VERSION` 2). Sin Coloso; el invitado ve la victoria y espera al anfitrión. No se puede repetir el nivel dentro de la sala.
 - **Medición** (`Telemetry`): ver `docs/METRICAS.md`.
 - Pruebas: 193 (`GODOT_TEST_ONLY=nivel`, 5). Capturas: `tools/snap_level.tscn -- <carpeta> [touch] [moba]`.
+
+## E11 · Peso, cabinas propias y cifras (2026-12-26)
+- **Zombis** (`Zombie._shove`, `lift_speed`, `_leap`): los empujes se fijan en metros. Lanzador = 3 m (`LAUNCH_APEX`), salto del Enjambre ≤ 2 m (`LEAP_APEX`) y nunca hacia un blanco más de 4 m por encima (`LEAP_REACH`). Gravedad completa en el aire. Desde masa 1,7 (Escudero, Blindado) no se despegan. Antes, una explosión por debajo podía subirlos más de 40 m.
+- **Robot** (`MechaController`): `start_weight`, `stop_weight`, `turn_rate_max` y `fall_weight`, repartidos por √masa. `_slam` (aterrizaje) y `_crush` (pisada) aplastan a los de hasta 5,2 m; `FX.ground_crack` agrieta el suelo (`art/fx/ground_crack.gdshader`). `_update_air_pass`: en el aire atraviesa a los enemigos y al tocar suelo los aparta; antes rebotaba o quedaba de pie sobre ellos.
+- **Cabinas** (`CockpitView.Kind`, mallas en `CockpitMesh`): robot, caza, moto, blindado, jeep y helicóptero. Solo el alabeo mueve la vista, para no desviar la mira. El balanceo de Ajustes en 0 lo quita todo. Conduciendo desde dentro, A/D giran también la vista (`steer_follow`).
+- **Cifras**: `HangarScreen.stat_rows` da km/h, PV y daño/s; `AbilityCallout` muestra la habilidad usada y suma su daño en vivo (cuenta todo el daño del jugador mientras dura).
+- El salto propio del lanzador bajó de 17 a 10,5 m/s: el combo aéreo es más corto.
+- Pruebas: `GODOT_TEST_ONLY=peso` (6). Capturas: `tools/snap_cockpits.tscn -- <carpeta>`.

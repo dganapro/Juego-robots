@@ -13,5 +13,5 @@ func physics_update(delta: float) -> void:
 	if mecha.get_move_input().length() > 0.1:
 		go(&"Walk")
 		return
-	mecha.apply_horizontal_friction(mecha.ground_friction, delta)
+	mecha.apply_horizontal_friction(mecha.walk_brake(), delta)
 	mecha.apply_gravity(delta)

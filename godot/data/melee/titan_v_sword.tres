@@ -184,7 +184,7 @@ hitstop = 0.09
 trauma = 0.42
 sweep = 0
 launch = 19.0
-self_launch = 17.0
+self_launch = 10.5
 break_damage = 108.0
 burst_gain = 4.0
 
