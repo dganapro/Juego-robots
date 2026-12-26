@@ -18,6 +18,9 @@ const KIT_NAME: String = "VehicleKit"
 ## rig: [posición, cabeceo] · dive: cabeceo extra a mitad de camino · pose: pivote → [posición o
 ## null, giro, tramo] · pad: hombrera respecto del robot · guns: armas sobre el suelo · parts: pieza →
 ## [modelo, posición, giro, pivote de salida, desplazamiento, giro de salida, tramo] · wheels: igual.
+## live (E9): armas del robot que siguen vivas en el vehículo, fuera de la malla horneada: nodo →
+## [bocas "origen:nombre", topes de guiñada (+ = izquierda), topes de cabeceo, grados/s, recorrido del riel (opcional)].
+## turret: torreta de 360° para las armas de 'guns' (centro sobre el suelo).
 const SPECS: Dictionary = {
 	&"titan_v": {"vehicle": {
 		"rig": [Vector3(0, -2.55, -1.75), 0.0], "dive": -34.0,
@@ -32,6 +35,7 @@ const SPECS: Dictionary = {
 			"Neck": [Vector3(0, 1.25, 0.1), Vector3.ZERO, Vector2(0.04, 0.34)],
 		},
 		"pad": [Vector3(0.28, -0.62, -0.95), Vector3.ZERO, Vector2(0.24, 0.6)],
+		"turret": Vector3(0, 4.72, 3.4),
 		"guns": {"L": [Vector3(-0.5, 4.72, 3.6), Vector3(90, 0, 0)], "R": [Vector3(0.5, 4.72, 3.3), Vector3(90, 0, 0)]},
 		"parts": [
 			["kit_wall_l", Vector3(2.0, 1.72, 2.9), Vector3.ZERO, "Knee", Vector3(0.15, -0.4, 0.1), Vector3(90, 0, 0), Vector2(0.4, 0.78), 90.0],
@@ -59,6 +63,12 @@ const SPECS: Dictionary = {
 		},
 		"pad": [Vector3(0.05, 0.1, 0.55), Vector3.ZERO, Vector2(0.24, 0.6)],
 		"guns": {},
+		"live": {
+			"WeaponMount_L": ["Muzzle_Secondary:JetMuzzle_Cannon", Vector2(-14, 14), Vector2(-14, 16), 120.0],
+			"WeaponMount_R": ["Muzzle_Primary:JetMuzzle_Arm", Vector2(-14, 14), Vector2(-14, 16), 120.0],
+			"ShoulderTurret_L": ["ShoulderMuzzle_L1:JetMuzzle_L ShoulderMuzzle_L2:JetMuzzle_L2 ShoulderMuzzle_L3:JetMuzzle_L3", Vector2(-40, 175), Vector2(-6, 48), 150.0],
+			"ShoulderTurret_R": ["ShoulderMuzzle_R1:JetMuzzle_R ShoulderMuzzle_R2:JetMuzzle_R2 ShoulderMuzzle_R3:JetMuzzle_R3", Vector2(-175, 40), Vector2(-6, 48), 150.0],
+		},
 		"parts": [
 			["kit_track_l", Vector3(2.72, 0, 0.75), Vector3.ZERO, "Knee", Vector3(-0.2, -0.2, 0.0), Vector3(90, 0, 0), Vector2(0.32, 0.76), 0.0],
 			["kit_stern", Vector3(0, 2.75, 1.7), Vector3.ZERO, "Backpack", Vector3(0, -1.2, 0.2), Vector3(-90, 0, 0), Vector2(0.44, 0.82), 0.0],
@@ -70,7 +80,6 @@ const SPECS: Dictionary = {
 			["3", "kit_wheel", Vector3(3.0, 0.62, 2.05), "Knee", Vector3.ZERO, Vector2(0.32, 0.76)],
 			["4", "kit_wheel", Vector3(3.0, 0.62, 3.4), "Knee", Vector3.ZERO, Vector2(0.32, 0.76)],
 		],
-		"muzzle": Vector3(3.4, 3.5, -6.7),
 		"fx": Vector3(1.05, 1.9, 6.0)}},
 	&"m9_valkyr": {"vehicle": {
 		"rig": [Vector3(0, -2.75, -0.7), 0.0], "dive": -34.0,
@@ -85,6 +94,11 @@ const SPECS: Dictionary = {
 		},
 		"pad": [Vector3(0, 0, 0.25), Vector3.ZERO, Vector2(0.24, 0.6)],
 		"guns": {},
+		"live": {
+			"WeaponMount_L": ["Muzzle_PrimaryB:JetMuzzle_L", Vector2(-20, 35), Vector2(-14, 22), 200.0],
+			"WeaponMount_R": ["Muzzle_Primary:JetMuzzle_R", Vector2(-35, 20), Vector2(-14, 22), 200.0],
+			"ArtilleryYoke": ["Muzzle_Secondary:JetMuzzle_Cannon", Vector2(-150, 150), Vector2(-6, 45), 130.0],
+		},
 		"parts": [
 			["kit_bumper", Vector3(0, 1.25, -1.75), Vector3.ZERO, "Pelvis", Vector3(0, 0.2, 0.2), Vector3(-90, 0, 0), Vector2(0.4, 0.76), 0.0],
 			["kit_bed", Vector3(0, 1.75, 2.9), Vector3.ZERO, "Backpack", Vector3(0, -0.8, -0.2), Vector3(-90, 0, 0), Vector2(0.46, 0.82), 0.0],
@@ -95,7 +109,6 @@ const SPECS: Dictionary = {
 			["F", "kit_wheel", Vector3(2.2, 1.08, -1.15), "Hip", Vector3.ZERO, Vector2(0.34, 0.72)],
 			["B", "kit_wheel", Vector3(2.2, 1.08, 3.25), "Knee", Vector3(0, -0.6, 0), Vector2(0.38, 0.76)],
 		],
-		"muzzle": Vector3(2.6, 2.93, -4.6),
 		"fx": Vector3(0.8, 1.2, 4.9)},
 		"heli": {
 		"rig": [Vector3(0, 3.4, 4.1), -90.0], "dive": 0.0,
@@ -110,6 +123,12 @@ const SPECS: Dictionary = {
 		},
 		"pad": [Vector3(-0.1, 0.1, 0.0), Vector3(0, 0, 0), Vector2(0.24, 0.6)],
 		"guns": {},
+		"live": {
+			"WeaponMount_L": ["Muzzle_PrimaryB:HeliMuzzle_L", Vector2(-20, 35), Vector2(-55, 25), 200.0],
+			"WeaponMount_R": ["Muzzle_Primary:HeliMuzzle_R", Vector2(-35, 20), Vector2(-55, 25), 200.0],
+			"ArtilleryYoke": ["Muzzle_Secondary:HeliMuzzle_Cannon", Vector2(-14, 14), Vector2(-45, 25), 130.0],
+			"MissilePod": ["SalvoOrigin:HeliSalvoOrigin", Vector2(0, 0), Vector2(-92, -50), 160.0, Vector3(-0.7, -1.5, -0.3)],   # plegado mira al suelo: gira al frente
+		},
 		"parts": [
 			["kit_canopy", Vector3(0, 3.4, -2.6), Vector3.ZERO, "Spine", Vector3(0, 1.2, 0.2), Vector3(90, 0, 0), Vector2(0.4, 0.78), 0.0],
 			["kit_tail", Vector3(0, 3.35, 3.9), Vector3.ZERO, "Pelvis", Vector3(0, -0.6, 0), Vector3(90, 0, 0), Vector2(0.42, 0.8), 0.0],
@@ -130,7 +149,7 @@ const SPECS: Dictionary = {
 			"Backpack": [Vector3(0, 1.1, 0.95), Vector3(112, 0, 0), Vector2(0.2, 0.6)],
 		},
 		"pad": [Vector3(-0.1, -0.25, 0.1), Vector3(112, 0, 0), Vector2(0.24, 0.6)],
-		"guns": {"L": [Vector3(-1.5, 2.4, 1.6), Vector3(90, 0, 0)], "R": [Vector3(1.5, 2.4, 1.4), Vector3(90, 0, 0)]},
+		"guns": {"L": [Vector3(-0.85, 3.45, -0.5), Vector3(90, 0, 0)], "R": [Vector3(0.85, 3.45, -0.5), Vector3(90, 0, 0)]},
 		"parts": [
 			["kit_cowl", Vector3(0, 3.7, -1.7), Vector3.ZERO, "Spine", Vector3(0, 1.4, 0.0), Vector3(50, 0, 0), Vector2(0.4, 0.78), 0.0],
 			["kit_seat", Vector3(0, 2.7, 1.0), Vector3.ZERO, "Backpack", Vector3(0, -0.6, 0), Vector3(-90, 0, 0), Vector2(0.42, 0.8), 0.0],
@@ -155,7 +174,7 @@ const SPECS: Dictionary = {
 			"Backpack": [Vector3(0, 0.9, 0.95), Vector3(84, 0, 0), Vector2(0.2, 0.6)],
 		},
 		"pad": [Vector3(0, 0, 0.2), Vector3(90, 0, 0), Vector2(0.24, 0.6)],
-		"guns": {"L": [Vector3(-1.2, 2.2, 0.6), Vector3(90, 0, 0)], "R": [Vector3(1.2, 2.2, 0.6), Vector3(90, 0, 0)]},
+		"guns": {"L": [Vector3(-2.4, 3.5, -1.7), Vector3(90, 0, 0)], "R": [Vector3(2.4, 3.5, -1.7), Vector3(90, 0, 0)]},
 		"parts": [
 			["kit_shell_a", Vector3(0, 3.1, -1.5), Vector3.ZERO, "Backpack", Vector3(0, 0.2, -0.6), Vector3(90, 0, 0), Vector2(0.4, 0.74), 0.0],
 			["kit_shell_b", Vector3(0, 3.1, -0.3), Vector3.ZERO, "Backpack", Vector3(0, 0, -0.6), Vector3(90, 0, 0), Vector2(0.45, 0.79), 0.0],

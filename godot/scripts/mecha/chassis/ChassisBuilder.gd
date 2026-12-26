@@ -274,13 +274,280 @@ func _build(data: ChassisData) -> Node3D:
 		_apply_models(visual)
 		if data.style == ChassisData.Style.KAGE:
 			KageKit.attach(visual, _m, data)
+		_apply_gun_design(visual)
 		if merge_enabled and VehicleMorph.attach_kit(visual, data, _m):
 			_apply_baked(visual)
+	_gimbal_jet_guns(visual)
 	_exhausts(visual)
 	if merge_enabled:
 		_merge(visual)
 	return visual
 
+# =====================================================================
+# E9 · Las bocas son las del diseño
+# =====================================================================
+## Deja las bocas en la punta de los cañones modelados y saca de la malla lo que tiene que moverse:
+## torretas triples del TITÁN-01 y lanzamisiles de los chasis que no traían ninguno.
+func _apply_gun_design(visual: Node3D) -> void:
+	var rig := visual.get_node("RobotForm/Rig") as Node3D
+	for w: Array in [["Rifle", "Muzzle_Primary"], ["Cannon", "Muzzle_Secondary"]]:
+		var mz := rig.find_child(w[1], true, false) as Node3D
+		var gun := mz.get_parent().get_node_or_null(w[0]) as MeshInstance3D if mz != null else null
+		if gun == null or not String(mz.get_parent().name).begins_with("WeaponMount") or _data.style == ChassisData.Style.M9:
+			continue
+		mz.position = gun.transform * _tip(gun.mesh)
+		mz.set_meta(&"axis", Vector3.DOWN)
+	match _data.style:
+		ChassisData.Style.TITAN_01:
+			for s: String in ["L", "R"]:
+				_split_turret(rig.find_child("Shoulder_" + s, true, false).find_child("Plate_pauldron", true, false) as MeshInstance3D, s)
+			_marker(rig.find_child("Spine", true, false), "StormCore", Vector3(0.0, 1.62, -2.25))
+		ChassisData.Style.GV3, ChassisData.Style.SR5, ChassisData.Style.TITAN_V, ChassisData.Style.IGNIS:
+			var pack := rig.find_child("Backpack", true, false) as Node3D
+			_launchers(pack, "")
+			if _data.style == ChassisData.Style.GV3:
+				# El caza del GV-3 es un modelo aparte: lleva los mismos lanzadores donde los deja el plegado.
+				var frame := visual.get_node("JetForm/Airframe") as Node3D
+				var fold := TransformFold.create(visual, _data.height, frame.position.y, _data.vehicle)
+				if fold != null and fold.unified:
+					fold.apply(1.0)
+					var on_jet := _pivot(frame, "JetLaunchers", Vector3.ZERO)
+					on_jet.transform = ModelLibrary.xform_to(frame, visual).affine_inverse() * ModelLibrary.xform_to(pack, visual)
+					_launchers(on_jet, "Jet")
+					fold.reset()
+		ChassisData.Style.M9:
+			for mz: String in ["Muzzle_Primary", "Muzzle_PrimaryB"]:
+				(rig.find_child(mz, true, false) as Node3D).set_meta(&"axis", Vector3.DOWN)
+			(rig.find_child("Muzzle_Secondary", true, false) as Node3D).set_meta(&"axis", Vector3.FORWARD)
+			var so := rig.find_child("SalvoOrigin", true, false) as Node3D
+			so.position = Vector3(0.0, 0.0, -0.99)
+			so.set_meta(&"axis", Vector3.FORWARD)
+			var tubes: Array[Vector3] = []
+			for r: int in 2:
+				for c: int in 4:
+					tubes.append(Vector3(-0.45 + 0.3 * c, 0.22 - 0.44 * r, 0.0))
+			so.set_meta(&"tubes", tubes)
+
+## Punta del cañón (−Y): centro de los vértices más lejanos.
+static func _tip(mesh: Mesh) -> Vector3:
+	var faces: PackedVector3Array = mesh.get_faces()
+	var low: float = INF
+	for v: Vector3 in faces:
+		low = minf(low, v.y)
+	var box := AABB()
+	var first: bool = true
+	for v: Vector3 in faces:
+		if v.y < low + 0.03:
+			box = AABB(v, Vector3.ZERO) if first else box.expand(v)
+			first = false
+	var c: Vector3 = box.get_center()
+	return Vector3(c.x, low, c.z)
+
+const TURRET_CUT: float = 1.17     # altura del aro de la barbeta en upper_arm_l.glb del TITÁN-01
+static var _split_cache: Dictionary = {}
+
+## La torreta triple viene fundida en la hombrera: se separa por altura y cuelga de un pivote propio.
+func _split_turret(plate: MeshInstance3D, s: String) -> void:
+	if plate == null:
+		return
+	var key: String = "%s_%s" % [String(_data.id), s]
+	if not _split_cache.has(key):
+		_split_cache[key] = [_cut(plate.mesh, false), _cut(plate.mesh, true)]
+	var parts: Array = _split_cache[key]
+	var gun_mesh: ArrayMesh = parts[1]
+	if gun_mesh.get_surface_count() == 0:
+		return
+	var box: AABB = gun_mesh.get_aabb()
+	var center := Vector3(box.get_center().x, box.position.y, 0.0)
+	var out: float = signf(center.x)              # hacia afuera, en el espacio (quizá espejado) de la placa
+	var mats: Array[Material] = []
+	for i: int in plate.mesh.get_surface_count():
+		mats.append(plate.get_active_material(i))
+	plate.mesh = parts[0]
+	for i: int in plate.mesh.get_surface_count():
+		plate.set_surface_override_material(i, mats[i])
+	var yaw: Vector2 = Vector2(-170, 35) if out > 0.0 else Vector2(-35, 170)
+	var aim := GunAim.make(plate, "ShoulderTurret_" + s, Transform3D(Basis.IDENTITY, center), yaw, Vector2(-6, 48), 150.0, true)
+	var mount := _pivot(aim, "TurretMount", Vector3.ZERO)
+	var mi := MeshInstance3D.new()
+	mi.name = "TurretGuns"
+	mi.mesh = gun_mesh
+	for i: int in gun_mesh.get_surface_count():
+		mi.set_surface_override_material(i, mats[i])
+	mi.position = -center
+	mi.visibility_range_end = plate.visibility_range_end
+	mount.add_child(mi)
+	for i: int in 3:
+		var mk := _marker(mount, "ShoulderMuzzle_%s%d" % [s, i + 1], Vector3(out * (0.08 + 0.34 * i), 1.462, box.position.z) - center)
+		mk.set_meta(&"axis", Vector3.FORWARD)
+
+## Triángulos por encima (above) o por debajo del corte. Conserva las superficies y sus atributos.
+static func _cut(mesh: Mesh, above: bool) -> ArrayMesh:
+	var out := ArrayMesh.new()
+	for si: int in mesh.get_surface_count():
+		var arr: Array = mesh.surface_get_arrays(si)
+		var v: PackedVector3Array = arr[Mesh.ARRAY_VERTEX]
+		var idx: PackedInt32Array = arr[Mesh.ARRAY_INDEX] if arr[Mesh.ARRAY_INDEX] != null else PackedInt32Array(range(v.size()))
+		var keep := PackedInt32Array()
+		for i: int in range(0, idx.size(), 3):
+			if (minf(v[idx[i]].y, minf(v[idx[i + 1]].y, v[idx[i + 2]].y)) > TURRET_CUT) == above:
+				keep.append_array([idx[i], idx[i + 1], idx[i + 2]])
+		if keep.is_empty():
+			keep = PackedInt32Array([0, 0, 0])       # mantiene el orden de materiales
+		# Solo los vértices usados: la caja de la malla tiene que ser la suya.
+		var remap: Dictionary = {}
+		var order := PackedInt32Array()
+		var nidx := PackedInt32Array()
+		for k: int in keep:
+			if not remap.has(k):
+				remap[k] = order.size()
+				order.append(k)
+			nidx.append(remap[k])
+		if above and keep.size() == 3 and keep[0] == keep[1]:
+			continue
+		var na: Array = []
+		na.resize(Mesh.ARRAY_MAX)
+		for a: int in Mesh.ARRAY_MAX:
+			if arr[a] == null or a == Mesh.ARRAY_INDEX:
+				continue
+			var stride: int = arr[a].size() / v.size()
+			var dst: Variant = arr[a].duplicate()
+			dst.resize(order.size() * stride)
+			for i: int in order.size():
+				for c: int in stride:
+					dst[i * stride + c] = arr[a][order[i] * stride + c]
+			na[a] = dst
+		na[Mesh.ARRAY_INDEX] = nidx
+		var flags: int = 0
+		if arr[Mesh.ARRAY_CUSTOM0] != null:
+			flags = (Mesh.ARRAY_CUSTOM_RGBA_FLOAT << Mesh.ARRAY_FORMAT_CUSTOM0_SHIFT) | (Mesh.ARRAY_CUSTOM_RGBA_FLOAT << Mesh.ARRAY_FORMAT_CUSTOM1_SHIFT)
+		out.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, na, [], {}, flags)
+	return out
+
+## Lanzador de 4 tubos a cada lado de la mochila: por chasis [posición (derecha), giro, tamaño].
+const LAUNCHERS: Dictionary = {
+	ChassisData.Style.GV3: [Vector3(1.22, 0.78, -0.35), Vector3(-52, 0, -30), 0.9],
+	ChassisData.Style.SR5: [Vector3(0.56, 0.62, -0.05), Vector3(-28, 0, -8), 0.72],
+	ChassisData.Style.TITAN_V: [Vector3(1.1, 0.8, 0.1), Vector3(-24, 0, -8), 1.15],
+	ChassisData.Style.IGNIS: [Vector3(0.78, 0.6, 0.1), Vector3(-28, 0, -8), 0.85],
+}
+
+func _launchers(pack: Node3D, pre: String) -> void:
+	var e: Array = LAUNCHERS[_data.style]
+	for s: String in ["L", "R"]:
+		var sd: float = -1.0 if s == "L" else 1.0
+		var at: Vector3 = e[0]
+		var rot: Vector3 = e[1]
+		_launcher(pack, s, Transform3D(Basis.from_euler(Vector3(rot.x, rot.y * sd, rot.z * sd) * (PI / 180.0)).scaled_local(Vector3.ONE * float(e[2])),
+			Vector3(at.x * sd, at.y, at.z)), pre + "SalvoOrigin_" + s)
+
+## Caja con 4 tubos que miran a +Y; la boca (−Z hacia afuera) queda a ras de los tubos.
+func _launcher(parent: Node3D, s: String, t: Transform3D, marker: String) -> void:
+	var box := _mesh(parent, "LauncherBox", BevelMesh.box(Vector3(0.5, 0.86, 0.5)), Vector3.ZERO, "secondary", Vector3.ZERO)
+	box.transform = t * box.transform
+	var lid := _mesh(parent, "LauncherBand", BevelMesh.box(Vector3(0.54, 0.1, 0.54)), Vector3(0.0, 0.2, 0.0), "accent", Vector3.ZERO)
+	lid.transform = t * lid.transform
+	var tubes: Array[Vector3] = []
+	for i: int in 4:
+		var x: float = -0.115 + 0.23 * float(i % 2)
+		var z: float = -0.115 + 0.23 * float(i / 2)
+		var tube := _cyl(parent, "LauncherTube", 0.09, 0.14, Vector3(x, 0.47, z), "dark")
+		(tube.mesh as CylinderMesh).rings = 0
+		(tube.mesh as CylinderMesh).radial_segments = 8
+		tube.transform = t * tube.transform
+		tubes.append(Vector3(x, z, 0.0))
+	var mk := _marker(parent, marker, Vector3.ZERO)
+	# −Z = +Y del lanzador; X se conserva.
+	mk.transform = (t * Transform3D(Basis(Vector3.RIGHT, PI * 0.5), Vector3(0.0, 0.55, 0.0))).orthonormalized()
+	for i: int in tubes.size():
+		tubes[i] = Vector3(tubes[i].x, -tubes[i].y, 0.0) * t.basis.get_scale().x
+	mk.set_meta(&"tubes", tubes)
+
+## Armas de los vehículos que cuelgan de JetWeaponMount: cada una recibe un soporte que apunta.
+## Yaw hacia afuera / hacia adentro, cabeceo y velocidad según cuánto las deja girar el casco.
+const JET_GIMBAL: Dictionary = {
+	ChassisData.Vehicle.JET: [22.0, 16.0, Vector2(-55, 30), 260.0],
+	ChassisData.Vehicle.KUNAI_GLIDER: [22.0, 16.0, Vector2(-55, 20), 260.0],
+	ChassisData.Vehicle.METEOR: [22.0, 10.0, Vector2(-50, 25), 260.0],
+	ChassisData.Vehicle.BIKE: [28.0, 6.0, Vector2(-16, 22), 240.0],
+	ChassisData.Vehicle.APC: [20.0, 20.0, Vector2(-8, 20), 200.0],
+	ChassisData.Vehicle.LAND_SHIP: [20.0, 20.0, Vector2(-8, 20), 200.0],
+	ChassisData.Vehicle.JEEP: [20.0, 20.0, Vector2(-8, 20), 200.0],
+}
+
+func _gimbal_jet_guns(visual: Node3D) -> void:
+	var frame := visual.get_node_or_null("JetForm/Airframe") as Node3D
+	if frame == null or not JET_GIMBAL.has(_data.vehicle):
+		return
+	var turret := frame.get_node_or_null("Turret") as Node3D
+	if turret != null and turret.find_child("JetWeaponMount_*", false, false) != null:
+		GunAim.setup(turret, turret.transform, Vector2(-180, 180), Vector2(-12, 40), 230.0, true)
+		return
+	var g: Array = JET_GIMBAL[_data.vehicle]
+	for s: String in ["L", "R"]:
+		var mount := frame.get_node_or_null("JetWeaponMount_" + s) as Node3D
+		if mount == null:
+			continue
+		var yaw: Vector2 = Vector2(-float(g[1]), float(g[0])) if s == "L" else Vector2(-float(g[0]), float(g[1]))
+		var aim := GunAim.make(frame, "GunAim_" + s, Transform3D(Basis.IDENTITY, mount.position), yaw, g[2], g[3])
+		mount.reparent(aim, false)
+		mount.position = Vector3.ZERO
+
+## Armas del robot plegado que siguen vivas (VehicleMorph "live"): copia en su postura plegada,
+## bajo un soporte que apunta. También lleva al vehículo las salidas de misiles y el reactor.
+func _mount_live(visual: Node3D, frame: Node3D, fname: String, spec: Dictionary, k: float) -> void:
+	var heli: bool = fname == "heli"
+	var pre: String = "Heli" if heli else "Jet"
+	var morph := VehicleMorph.create(visual)
+	morph.apply(0.0 if heli else 1.0, 1.0 if heli else 0.0, false)
+	var yoke := morph.rig.find_child("ArtilleryYoke", true, false) as Node3D
+	if yoke != null:
+		yoke.rotation = Vector3(-morph.rig.rotation.x, 0.0, 0.0)
+	var kit := visual.get_node(VehicleMorph.KIT_NAME) as Node3D
+	var to_frame: Transform3D = Transform3D(Basis.from_scale(Vector3.ONE * k), -frame.position) * kit.transform.affine_inverse()
+	var live: Dictionary = spec.get("live", {})
+	if not live.is_empty():
+		for old: Node in frame.find_children("JetWeaponMount_*", "Node3D", true, false) + frame.find_children("HeliMuzzle_*", "Node3D", true, false) + frame.find_children("HeliSalvoOrigin", "Node3D", true, false):
+			old.get_parent().remove_child(old)
+			old.free()
+	for src_name: String in live:
+		var e: Array = live[src_name]
+		var src := morph.rig.find_child(src_name, true, false) as Node3D
+		var t: Transform3D = to_frame * ModelLibrary.xform_to(src, visual)
+		var copy := src.duplicate() as Node3D
+		copy.name = "LiveGun"
+		copy.remove_meta(GunAim.META)
+		var first: Node3D = null
+		for pair: String in String(e[0]).split(" "):
+			var mz := copy.find_child(pair.get_slice(":", 0), true, false) as Node3D
+			mz.name = pair.get_slice(":", 1)
+			first = mz if first == null else first
+		var up: Transform3D = ModelLibrary.xform_to(first.get_parent() as Node3D, copy)
+		var axis: Vector3 = (t.basis * up.basis * (first.get_meta(&"axis") as Vector3)).normalized()
+		# La boca descansa donde la deja el plegado: el tope de giro se cuenta desde el frente.
+		var aim := GunAim.make(frame, "GunAim_" + String(first.name), Transform3D(GunAim.facing(axis), t.origin), e[1], e[2], e[3], src_name.contains("Turret"))
+		if e.size() > 4:
+			(aim.get_meta(GunAim.META) as Dictionary)["slide"] = (e[4] as Vector3) * k
+		aim.add_child(copy)
+		copy.transform = aim.transform.affine_inverse() * t
+	for mk: String in ["SalvoOrigin", "SalvoOrigin_L", "SalvoOrigin_R", "StormCore"]:
+		var src := morph.rig.find_child(mk, true, false) as Node3D
+		if src == null or live.has(String(src.get_parent().name)):
+			continue
+		var old: Node = frame.find_child(pre + mk, true, false)
+		if old != null:
+			old.get_parent().remove_child(old)
+			old.free()
+		var m := _marker(frame, pre + mk, Vector3.ZERO)
+		m.transform = (to_frame * ModelLibrary.xform_to(src, visual)).orthonormalized()
+		if src.has_meta(&"tubes"):
+			var tubes: Array[Vector3] = []
+			for q: Vector3 in src.get_meta(&"tubes"):
+				tubes.append(q * k)
+			m.set_meta(&"tubes", tubes)
+	morph.reset()
+	if yoke != null:
+		yoke.rotation = Vector3.ZERO
 ## Toberas de pantorrilla (unidades de diseño, dentro de Knee): boca, eje del gas, radio y si la
 ## pieza ya viene modelada en el .glb (GV-3 y Firelord).
 const LEG_JETS: Dictionary = {
@@ -357,12 +624,10 @@ func _mount_baked(visual: Node3D, fname: String, spec: Dictionary, mesh: ArrayMe
 			var copy := src.duplicate() as Node3D
 			copy.scale = Vector3.ONE * k
 			w.add_child(copy)
-	if heli:   # rotor de cola en la deriva y bocas en las armas reales de los brazos y del hombro
+	if heli:   # rotor de cola en la deriva
 		(frame.get_node("TailRotor") as Node3D).position = Vector3(0.42, 4.95, 6.65) * k - frame.position
-		for at: Array in [["HeliMuzzle_L", Vector3(-2.6, 3.05, -4.4)], ["HeliMuzzle_R", Vector3(2.6, 3.05, -4.4)],
-				["HeliMuzzle_Cannon", Vector3(1.45, 3.75, -7.95)], ["HeliSalvoOrigin", Vector3(-1.9, 4.3, -0.4)]]:
-			var mz := frame.find_child(at[0], true, false) as Node3D
-			mz.position = (at[1] as Vector3) * k - frame.position - (mz.get_parent() as Node3D).position
+	if spec.has("turret"):
+		(frame.get_node("Turret") as Node3D).position = (spec.turret as Vector3) * k - frame.position
 	for s: String in ["L", "R"]:
 		var sd: float = -1.0 if s == "L" else 1.0
 		var fx := frame.find_child("JetThrusterFX_" + s, true, false) as Node3D
@@ -370,6 +635,7 @@ func _mount_baked(visual: Node3D, fname: String, spec: Dictionary, mesh: ArrayMe
 			var at: Vector3 = spec.fx
 			fx.position = Vector3(at.x * sd, at.y, at.z) * k - frame.position
 		_place_guns(visual, frame, spec, s, k)
+	_mount_live(visual, frame, fname, spec, k)
 
 ## Bocas del vehículo: con las mismas armas del robot (retroceden) o en la punta de los brazos.
 func _place_guns(visual: Node3D, frame: Node3D, spec: Dictionary, s: String, k: float) -> void:
@@ -381,13 +647,11 @@ func _place_guns(visual: Node3D, frame: Node3D, spec: Dictionary, s: String, k: 
 	var muzzle := mount.get_node("JetMuzzle_" + s) as Node3D
 	var src_muzzle := visual.find_child("Muzzle_Secondary" if s == "L" else "Muzzle_Primary", true, false) as Node3D
 	if not (spec.guns as Dictionary).has(s):
-		var m: Vector3 = spec.get("muzzle", Vector3(1.0, 2.0, -3.0))
-		mount.position = Vector3((-m.x if s == "L" else m.x), m.y, m.z + 1.0) * k - off
-		muzzle.position = Vector3(0.0, 0.0, -k)
-		return
+		return   # sus armas vienen vivas del robot (_mount_live)
 	var g: Array = spec.guns[s]
 	mount.position = (g[0] as Vector3) * k - off
 	muzzle.position = Basis.from_euler((g[1] as Vector3) * (PI / 180.0)) * src_muzzle.position * k
+	muzzle.set_meta(&"axis", Basis.from_euler((g[1] as Vector3) * (PI / 180.0)) * Vector3.DOWN)
 	var gun := visual.find_child("Cannon" if s == "L" else "Rifle", true, false) as MeshInstance3D
 	var jet_gun := MeshInstance3D.new()
 	jet_gun.name = "JetGun"
@@ -508,7 +772,9 @@ func _apply_fold_models(visual: Node3D, set_id: StringName, loaded: PackedString
 		for i: int in gun.mesh.get_surface_count():
 			jet_gun.set_surface_override_material(i, gun.get_surface_override_material(i))
 		jet_gun.transform = Transform3D(Basis(Vector3.RIGHT, -PI * 0.5) * Basis(Vector3.BACK, PI), Vector3.ZERO)
-		(mount.get_node("JetMuzzle_" + s) as Node3D).position = Vector3(0.0, 0.0, -3.0 if s == "L" else -2.4)
+		var jet_tip: Vector3 = jet_gun.transform * _tip(gun.mesh)
+		(mount.get_node("JetMuzzle_" + s) as Node3D).position = jet_tip
+		(mount.get_node("JetMuzzle_" + s) as Node3D).set_meta(&"axis", Vector3.FORWARD)
 	loaded.append_array(ModelLibrary.FOLD_SLOTS)
 
 ## Piezas por código que conviven con el modelo: las anima, oculta o busca el juego.

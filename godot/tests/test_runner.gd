@@ -200,6 +200,7 @@ func _run() -> void:
 	await _run_only("cuerpo")
 	await _run_only("comandos")
 	await _run_only("nivel")
+	await _run_only("canones")
 	await _run_only("propulsion")
 
 	_finish()
@@ -219,6 +220,11 @@ func _run_only(group: String) -> void:
 			await _test_level_tutorial()
 			await _test_level_telemetry()
 			await _test_level_online_guest()
+		"canones":
+			await _test_guns_by_design()
+			await _test_guns_arc()
+			await _test_guns_trigger()
+			await _test_guns_abilities()
 		"propulsion":
 			await _test_sprint_every_form()
 			await _test_jets_from_nozzles()
@@ -1154,7 +1160,7 @@ func _test_parts_build() -> void:
 	weapons.heat = 0.0
 	weapons.overheated = false
 	Input.action_press(IN.FIRE_SECONDARY)
-	await _frames(3)
+	await _frames(30)   # E9: el tiro sale cuando el brazo termina de subir
 	Input.action_release(IN.FIRE_SECONDARY)
 	var heat_from_missiles: bool = weapons.heat > 0.0
 	# Recogida con imán
@@ -3670,7 +3676,7 @@ func _test_moba_wheel_gestures() -> void:
 		and is_equal_approx(w.secondary_ready_ratio(), sec0) and is_equal_approx(w.heat, heat0) and int(tc.gesture_counts.get(&"wheel_cancel", 0)) == 1
 	# 2) Toque: cañón al blanco fijado suave.
 	await _tap_btn(0, cp)
-	await _frames(6)
+	await _frames(30)   # E9: el tiro sale cuando el brazo termina de subir
 	var tap_ok: bool = tc.last_wheel.get("result", -1) == SkillWheelButton.Result.TAP and tc.last_wheel.get("action") == &"fire_secondary" \
 		and w.secondary_ready_ratio() < 1.0
 	# 3) Mantener + arrastrar la SALVA hacia la derecha: indicador de área y apuntado manual.
@@ -7556,6 +7562,162 @@ func _test_level_online_guest() -> void:
 	_level_teardown(d)
 	_check("Red: el invitado ve el nivel superado sin botones ni marca propia y sigue cuando el anfitrión continúa",
 		codec and seen and back, "códec %s · resultado %s · sigue %s" % [codec, seen, back])
+
+# =====================================================================
+# E9 · Cada disparo sale por un cañón del diseño (auditoría completa: tools/audit_guns.tscn)
+# =====================================================================
+## Dispara 'act' con la cámara a 'yaw' grados del frente y devuelve [[origen, dirección, eje, boca visible]].
+func _gun_shots(act: StringName, yaw: float, frames: int = 45) -> Array:
+	var w := _weapons()
+	var out: Array = []
+	Projectile.net_hook = func(sh: Node, o: Vector3, d: Vector3, _s: float, _p: Dictionary) -> void:
+		if sh != gv3:
+			return
+		var best: float = INF
+		var axis := Vector3.ZERO
+		var slot: String = ""
+		for n: StringName in w._muzzles:
+			var mz: Node3D = w._muzzles[n]
+			if mz.is_visible_in_tree() and mz.global_position.distance_to(o) < best:
+				best = mz.global_position.distance_to(o)
+				axis = w.barrel_axis(mz)
+				slot = n
+		for i: int in 10:
+			var tube: Array = w.launch_tube(i)
+			if (tube[0] as Vector3).distance_to(o) < best:
+				best = (tube[0] as Vector3).distance_to(o)
+				axis = tube[1]
+				slot = "tubo"
+		out.append({"o": o, "d": d.normalized(), "gap": best, "off": rad_to_deg(axis.angle_to(d)), "slot": slot})
+	w._secondary_cd = 0.0
+	w._salvo_cd = 0.0
+	if gv3.is_ground_vehicle():
+		gv3.camera_rig.yaw = gv3.facing_yaw + deg_to_rad(yaw)
+		await _frames(4)
+	if act == IN.SALVO:
+		await _tap(act)
+	else:
+		Input.action_press(act)
+	for i: int in frames:
+		w.heat = 0.0
+		w.overheated = false
+		gv3.velocity = Vector3.ZERO
+		gv3.camera_rig.yaw = gv3.facing_yaw + deg_to_rad(yaw) if gv3.is_ground_vehicle() else gv3.camera_rig.yaw
+		await _frames(1)
+	Input.action_release(act)
+	await _seconds(0.5)
+	Projectile.net_hook = Callable()
+	return out
+
+func _gun_form(id: String, mode: MechaController.Mode) -> void:
+	await _reset_gv3(Vector3(20.0, 0.0, 100.0))
+	gv3.apply_chassis(_chassis(id))
+	_clear_build(gv3.get_node("Build") as BuildManager)
+	gv3.complete_transform(mode)
+	var hud := main.get_node("HUD") as HUD
+	if hud.is_picker_open():
+		hud._close_picker()   # con el selector abierto la tecla de salva elige carta
+	await _seconds(0.5)
+
+func _test_guns_by_design() -> void:
+	var bad: PackedStringArray = []
+	var n: int = 0
+	for c: ChassisData in _all_chassis():
+		for mode: int in [MechaController.Mode.ROBOT, MechaController.Mode.JET, MechaController.Mode.GUARDIAN]:
+			if mode == MechaController.Mode.GUARDIAN and not c.guardian_mode:
+				continue
+			await _gun_form(String(c.id), mode as MechaController.Mode)
+			for act: StringName in [IN.FIRE_PRIMARY, IN.FIRE_SECONDARY, IN.SALVO]:
+				var shots: Array = await _gun_shots(act, 0.0)
+				n += shots.size()
+				var cone: float = 40.0 if act == IN.SALVO and c.salvo_kind == ChassisData.SalvoKind.SHURIKENS else 9.0
+				if shots.is_empty():
+					bad.append("%s/%d/%s no dispara" % [c.id, mode, act])
+				for s: Dictionary in shots:
+					if s.gap > 0.35 or s.off > cone:
+						bad.append("%s/%d/%s a %.2f m y %.0f° del cañón" % [c.id, mode, act, s.gap, s.off])
+						break
+	gv3.apply_chassis(_chassis("gv3"))
+	await _reset_gv3()
+	_check("E9: los 7 chasis, en todas sus formas, disparan ráfaga, cañón y salva desde un cañón o tubo visible y en su dirección",
+		bad.is_empty() and n > 150, "%d disparos · %s" % [n, " · ".join(bad)])
+
+func _test_guns_arc() -> void:
+	# Cañones fijos (moto): con la mira a 90° disparan al tope de su giro, nunca de lado.
+	await _gun_form("sr5", MechaController.Mode.JET)
+	var fwd := -gv3.global_basis.z
+	var bike: float = 0.0
+	for s: Dictionary in await _gun_shots(IN.FIRE_PRIMARY, 90.0, 70):
+		bike = maxf(bike, rad_to_deg(fwd.angle_to(s.d)))
+	# Torreta del transporte: 360°. Mira atrás = dispara atrás.
+	await _gun_form("titan_v", MechaController.Mode.JET)
+	fwd = -gv3.global_basis.z
+	var back: Array = await _gun_shots(IN.FIRE_PRIMARY, 170.0, 110)
+	var apc: float = rad_to_deg(fwd.angle_to(back[-1].d)) if not back.is_empty() else 0.0
+	# Acorazado: a la izquierda solo alcanza la torreta izquierda.
+	await _gun_form("titan01", MechaController.Mode.JET)
+	var only_left: bool = true
+	var side: Array = await _gun_shots(IN.FIRE_PRIMARY, 90.0, 110)
+	for s: Dictionary in side:
+		only_left = only_left and String(s.slot).begins_with("JetMuzzle_L")
+	# Jeep: el cañonazo sale de la artillería, no de la ametralladora.
+	await _gun_form("m9_valkyr", MechaController.Mode.JET)
+	var art: Array = await _gun_shots(IN.FIRE_SECONDARY, 40.0, 60)
+	var art_ok: bool = art.size() == 1 and art[0].slot == "JetMuzzle_Cannon" and art[0].off < 9.0
+	gv3.apply_chassis(_chassis("gv3"))
+	await _reset_gv3()
+	_check("E9: cada soporte respeta sus topes (moto al frente, torreta del transporte 360°, torretas del acorazado por banda, artillería del jeep)",
+		bike > 5.0 and bike < 40.0 and apc > 150.0 and side.size() > 2 and only_left and art_ok,
+		"moto %.0f° · transporte %.0f° · acorazado %d tiros, solo banda %s · jeep %s" % [bike, apc, side.size(), only_left, art_ok])
+
+func _test_guns_trigger() -> void:
+	await _gun_form("gv3", MechaController.Mode.ROBOT)
+	var w := _weapons()
+	await _seconds(1.2)
+	# Un toque con el brazo abajo: espera a que suba y sale UN tiro, ya apuntado.
+	var tap: Array = await _gun_shots(IN.FIRE_PRIMARY, 0.0, 2)
+	# Soltar tras una ráfaga no deja tiros de más.
+	var count: Array[int] = [0]
+	var cb := func(_h: bool) -> void: count[0] += 1
+	Input.action_press(IN.FIRE_PRIMARY)
+	await _seconds(0.6)
+	Input.action_release(IN.FIRE_PRIMARY)
+	await _frames(2)
+	w.fired.connect(cb)
+	await _seconds(0.6)
+	w.fired.disconnect(cb)
+	w.heat = 0.0
+	_check("E9: el tiro espera a que el arma apunte (un toque = un disparo recto) y al soltar no salen disparos de más",
+		tap.size() == 1 and tap[0].off < 9.0 and count[0] == 0,
+		"toque %d tiros a %.1f° · de más %d" % [tap.size(), tap[0].off if not tap.is_empty() else -1.0, count[0]])
+
+func _test_guns_abilities() -> void:
+	# Full Burst: misiles por los lanzadores y rayo por el cañón, en los 7 chasis.
+	var bad: PackedStringArray = []
+	var e := _activate("Enemy_Static", Vector3(20.0, 0.0, 60.0))
+	for c: ChassisData in _all_chassis():
+		await _gun_form(String(c.id), MechaController.Mode.ROBOT)
+		e.health = 9000.0
+		gv3.burst = gv3.burst_max
+		var shots: Array = []
+		var w := _weapons()
+		Projectile.net_hook = func(sh: Node, o: Vector3, _d: Vector3, _s: float, _p: Dictionary) -> void:
+			if sh == gv3:
+				var best: float = INF
+				for i: int in 16:
+					best = minf(best, (w.launch_tube(i)[0] as Vector3).distance_to(o))
+				for n: StringName in w._muzzles:
+					best = minf(best, (w._muzzles[n] as Node3D).global_position.distance_to(o))
+				shots.append(best)
+		gv3.state_machine.transition_to(&"FullBurst")
+		await _seconds(2.5)
+		Projectile.net_hook = Callable()
+		if shots.size() < 20 or shots.max() > 0.35:
+			bad.append("%s %d tiros, peor %.2f m" % [c.id, shots.size(), shots.max() if not shots.is_empty() else -1.0])
+	_park(e)
+	gv3.apply_chassis(_chassis("gv3"))
+	await _reset_gv3()
+	_check("E9: el Full Burst sale de los lanzadores y del cañón, no de un punto en el aire", bad.is_empty(), " · ".join(bad))
 
 # =====================================================================
 # Propulsión: Shift en todas las formas y chorros que salen de sus toberas

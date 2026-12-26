@@ -1440,6 +1440,7 @@ class HudOverlay extends Control:
 			draw_arc(center, 46.0, deg_to_rad(140.0), deg_to_rad(220.0), 24, HUD.C_HUD_DIM, 2.0, true)
 			draw_arc(center, 46.0, deg_to_rad(220.0 - 80.0 * cd), deg_to_rad(220.0), 24, HUD.C_HUD if cd >= 1.0 else HUD.C_HUD_DIM, 4.0, true)
 			_draw_target(w)
+			_draw_gun_mark(w, center)
 		var m: MeleeSystem = hud.melee
 		if m != null and m.data != null:
 			var full: float = maxf(m.data.special_cooldown * m.special_cooldown_mult, 0.01)
@@ -1475,6 +1476,29 @@ class HudOverlay extends Control:
 		var pos: Vector2 = center + Vector2(-tw * 0.5, -78.0)
 		draw_string_outline(font, pos, txt, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, 5, Color(0, 0, 0, 0.75))
 		draw_string(font, pos, txt, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, Color(col, 0.6 + 0.4 * pulse))
+
+	## Vehículos: círculo donde apunta de verdad el cañón. Naranja si el soporte llegó a su tope:
+	## hay que girar el vehículo para tener ese blanco en el arma.
+	func _draw_gun_mark(w: WeaponSystem, center: Vector2) -> void:
+		if hud.mecha.net_puppet or not hud.mecha.is_ground_vehicle() or hud.mecha.is_folding():
+			return
+		var g: Dictionary = w.gun_point()
+		var cam: Camera3D = get_viewport().get_camera_3d()
+		if g.is_empty() or cam == null:
+			return
+		var col: Color = HUD.C_HUD if g.reach else HUD.C_WARN
+		if cam.is_position_behind(g.point) or not Rect2(Vector2.ZERO, size).grow(-24.0).has_point(cam.unproject_position(g.point)):
+			# Fuera de pantalla: flecha hacia el lado al que mira el cañón.
+			var l: Vector3 = cam.global_basis.inverse() * ((g.point as Vector3) - cam.global_position)
+			var sd: float = 1.0 if l.x > 0.0 else -1.0
+			var tip: Vector2 = center + Vector2(sd * 108.0, 0.0)
+			draw_polyline(PackedVector2Array([tip + Vector2(-sd * 12.0, -10.0), tip, tip + Vector2(-sd * 12.0, 10.0)]), col, 3.0, true)
+			return
+		var p: Vector2 = cam.unproject_position(g.point)
+		if g.reach and p.distance_to(center) < 16.0:
+			return   # alineado con la mira: no estorba
+		draw_arc(p, 11.0, 0.0, TAU, 24, col, 2.5, true)
+		draw_circle(p, 2.5, col)
 
 	func _draw_target(w: WeaponSystem) -> void:
 		if not is_instance_valid(w.target):

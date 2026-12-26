@@ -251,6 +251,8 @@ var _air_pose: Vector2 = Vector2.ZERO
 var _robot_form_base: Vector3 = Vector3.ZERO
 ## T1: plegado mecánico (null si el chasis no lo tiene).
 var _fold: TransformFold = null
+## E9: soportes de armas que giran hacia la mira (vehículos y torretas de hombro).
+var guns := GunAim.new()
 var _fold_p: float = 0.0
 var _fold_target: float = 0.0
 ## Guardián tipo GERWALK (Robotech) sobre el mismo plegado: 0 … 1.
@@ -853,6 +855,7 @@ func _bind_visual() -> void:
 				if sm != null and not _hull_materials.has(sm):
 					_hull_materials.append(sm)
 	_update_residue_material()
+	guns.bind(visual)
 	if zones != null:
 		zones.bind()
 
@@ -1343,6 +1346,7 @@ func _animate(delta: float) -> void:
 		_animate_jet(delta)
 	if _heli_rotor != null:
 		_animate_rotor(delta)
+	guns.update(delta, aim_target(), _fold_running or _transforming)
 	if not _scarf_wings.is_empty() and (mode == Mode.JET or _transforming):
 		# Las cintas de bufanda del jet ondean más rápido cuanto más rápido vuela.
 		var t: float = Time.get_ticks_msec() * 0.001
@@ -1468,9 +1472,13 @@ func aim_target() -> Vector3:
 	var chest: Vector3 = global_position + Vector3.UP * (chassis.height if chassis != null else 8.0) * 0.7
 	var ws := get_node_or_null("WeaponSystem") as WeaponSystem
 	if ws != null and not net_puppet:
-		var to: Vector3 = ws.aim_point - chest
-		if to.length() > 14.0:
-			return ws.aim_point
+		# Donde va a ir el disparo (con la asistencia), no solo donde está la mira: así el arma ya
+		# apunta ahí cuando dispara. A quemarropa se aleja el punto para no cruzar los brazos.
+		var to: Vector3 = ws.fire_point() - chest
+		if to.length() > 7.0:
+			return chest + to
+		if to.length() > 1.5 and to.normalized().dot(Basis.from_euler(Vector3(camera_rig.pitch, camera_rig.yaw, 0.0)) * Vector3.FORWARD) > 0.3:
+			return chest + to.normalized() * 7.0
 	return chest + Basis.from_euler(Vector3(camera_rig.pitch, camera_rig.yaw, 0.0)) * Vector3.FORWARD * 120.0
 
 func _animate_jet(delta: float) -> void:
