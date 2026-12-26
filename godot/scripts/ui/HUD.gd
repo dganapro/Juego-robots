@@ -1142,7 +1142,7 @@ func set_touch_layout(on: bool) -> void:
 	_arms_panel.anchor_bottom = _arms_panel.anchor_top
 	_arms_panel.offset_top = 124.0 if on else -186.0
 	_arms_panel.offset_bottom = _arms_panel.offset_top + (ARMS_TOUCH_H if on else ARMS_H)
-	_arms_panel.offset_left = -404.0 if on else -404.0
+	_arms_panel.offset_left = -584.0 if on else -404.0   # celular: bajo el puntaje, a la izquierda del radar
 	_arms_panel.offset_right = _arms_panel.offset_left + 380.0
 	# En táctil la recarga ya se ve en el anillo de cada botón: solo queda la Temperatura
 	# (que además se toca para purgar), sin teclas de PC.

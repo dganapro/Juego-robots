@@ -1164,6 +1164,17 @@ func _draw_icon(ci: Control, id: StringName, c: Vector2, s: float, col: Color) -
 		&"jump", &"vertical":   # flecha arriba (SALTO / SUBIR)
 			ci.draw_line(c + Vector2(0, s), c + Vector2(0, -s * 0.8), col, w, true)
 			ci.draw_polyline(PackedVector2Array([c + Vector2(-s * 0.6, -s * 0.2), c + Vector2(0, -s * 0.85), c + Vector2(s * 0.6, -s * 0.2)]), col, w, true)
+		&"shield", &"swap":   # escudo alargado; EQUIPO lleva además la hoja cruzada
+			var k: PackedVector2Array = [c + Vector2(0, -s), c + Vector2(s * 0.7, -s * 0.65), c + Vector2(s * 0.6, s * 0.3), c + Vector2(0, s),
+				c + Vector2(-s * 0.6, s * 0.3), c + Vector2(-s * 0.7, -s * 0.65), c + Vector2(0, -s)]
+			ci.draw_polyline(k, col, w, true)
+			if id == &"swap":
+				ci.draw_line(c + Vector2(-s, s * 0.9), c + Vector2(s, -s * 0.9), col, w * 1.2, true)
+			else:
+				ci.draw_colored_polygon(k.slice(0, 6), Color(col, col.a * 0.35))
+		&"view":   # visor de cabina
+			ci.draw_polyline(PackedVector2Array([c + Vector2(-s, -s * 0.6), c + Vector2(s, -s * 0.6), c + Vector2(s * 0.8, s * 0.45), c + Vector2(-s * 0.8, s * 0.45), c + Vector2(-s, -s * 0.6)]), col, w, true)
+			ci.draw_line(c + Vector2(-s, s * 0.85), c + Vector2(s, s * 0.85), col, w, true)
 		&"descend":
 			ci.draw_line(c + Vector2(0, -s), c + Vector2(0, s * 0.8), col, w, true)
 			ci.draw_polyline(PackedVector2Array([c + Vector2(-s * 0.6, s * 0.2), c + Vector2(0, s * 0.85), c + Vector2(s * 0.6, s * 0.2)]), col, w, true)
