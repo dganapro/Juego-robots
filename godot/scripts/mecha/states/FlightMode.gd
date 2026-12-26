@@ -44,14 +44,14 @@ func physics_update(delta: float) -> void:
 	if ab != null and ab.overrides_movement():
 		return
 	var guardian: bool = mecha.mode == MechaController.Mode.GUARDIAN
-	var top: float = mecha.flight_speed * (0.55 if guardian else 1.0)
+	var top: float = mecha.flight_speed * (0.55 if guardian else 1.0) * mecha.sprint_factor()
 	var dir: Vector3 = mecha.get_move_direction()
 	var moving: bool = dir.length() > 0.1
 	var ascending: bool = pressed(InputSetup.JUMP_ASCEND)
 	# Régimen de propulsores: el empuje no es instantáneo (pesa con la masa).
 	var spool: float = mecha.update_spool(moving or ascending or pressed(InputSetup.DESCEND), delta)
 	if moving:
-		mecha.thrust_horizontal(dir * top, mecha.flight_acceleration * (1.4 if guardian else 1.0), delta)
+		mecha.thrust_horizontal(dir * top, mecha.flight_acceleration * (1.4 if guardian else 1.0) * mecha.sprint_accel(), delta)
 	else:
 		# Soltar: arrastre e inercia (planea), el guardián frena más para quedar estable.
 		mecha.drag_horizontal(mecha.flight_brake * (1.0 if guardian else mecha.flight_release_brake), delta)

@@ -178,9 +178,13 @@ var frontal_invulnerable_deg: float = 0.0
 var damage_taken_multiplier: float = 1.0
 var move_speed_multiplier: float = 1.0
 ## Etapa 4.5: sprint del joystick táctil (empujar el pulgar al borde). Solo robot.
-## E6: 1,3 → 1,6 en robot (se desliza); los vehículos de tierra conservan 1,3.
-const TOUCH_SPRINT_MULT: float = 1.6
-const VEHICLE_SPRINT_MULT: float = 1.3
+## Shift en todas las formas: más punta (…_MULT) y más empuje para llegar a ella (…_ACCEL).
+const TOUCH_SPRINT_MULT: float = 1.8
+const VEHICLE_SPRINT_MULT: float = 1.55
+const FLIGHT_SPRINT_MULT: float = 1.45
+const SPRINT_ACCEL: float = 1.4
+const VEHICLE_SPRINT_ACCEL: float = 1.9
+const FLIGHT_SPRINT_ACCEL: float = 1.8
 ## Deslizando sobre el suelo (lo escribe el estado Walk). Para animar, usar is_skating().
 var skating: bool = false
 var touch_sprint: bool = false
@@ -263,6 +267,10 @@ var _skate_ms: int = -100000
 var _skate_fx_t: float = 0.0
 var _skate_foot: bool = false
 var _foot_jets: Array[Node3D] = []
+var _jets: Thrusters = null
+var _burning: bool = false
+var _wheel_dust_t: float = 0.0
+var _wheel_dust_side: float = 1.0
 ## M-9: rotor del helicóptero (se despliega y gira en la forma guardián).
 var _heli_rotor: Node3D
 var _rotor_folded: Node3D
@@ -458,15 +466,21 @@ func get_move_direction() -> Vector3:
 	return camera_rig.get_yaw_basis() * Vector3(v.x, 0.0, v.y)
 
 ## Correr rápido: joystick táctil al borde, mantener BOOST (táctil) o Shift / B.
-## Robot y vehículo de tierra (en vuelo, mantener BOOST sube).
+## Vale en robot, vehículo de tierra, caza, guardián y helicóptero.
 func sprint_factor() -> float:
 	if not (touch_sprint or (input != null and input.sprint_held())):
 		return 1.0
 	if mode == Mode.ROBOT:
 		return TOUCH_SPRINT_MULT
-	if mode == Mode.JET and not is_flying_form() and not is_heli_form():
-		return VEHICLE_SPRINT_MULT
-	return 1.0
+	return FLIGHT_SPRINT_MULT if is_flying_form() else VEHICLE_SPRINT_MULT
+
+## Aceleración extra con el sprint pulsado (1 = sin sprint).
+func sprint_accel() -> float:
+	if sprint_factor() <= 1.0:
+		return 1.0
+	if mode == Mode.ROBOT:
+		return SPRINT_ACCEL
+	return FLIGHT_SPRINT_ACCEL if is_flying_form() else VEHICLE_SPRINT_ACCEL
 
 # --- E6: deslizamiento en tierra ---
 func can_skate() -> bool:
@@ -809,6 +823,8 @@ func _bind_visual() -> void:
 	if jet_form != null:
 		for mk: Node in jet_form.find_children("JetThrusterFX_*", "Node3D", true, false):
 			_trail_markers.append(mk as Node3D)
+	_jets = Thrusters.new(self)
+	_jets.bind(_foot_jets)
 	FX.ribbon_release(self)
 	_airframe_base_y = _pivots[&"Airframe"].position.y if _pivots.has(&"Airframe") else 3.2
 	_fold = TransformFold.create(visual, chassis.height if chassis != null else 8.0, _airframe_base_y,
@@ -1296,9 +1312,10 @@ func _update_facing(delta: float) -> void:
 func _animate(delta: float) -> void:
 	_anim_time += delta
 	_thrust = lerpf(_thrust, thrust_target(), 1.0 - exp(-14.0 * delta))
-	_update_flames()
+	_update_flames(delta)
+	_sprint_fx(delta)
 	if _thrust > 0.25:
-		start_loop(&"SFX_ThrusterLoop", linear_to_db(clampf(_thrust, 0.2, 1.0)), 0.8 + _thrust * 0.5)
+		start_loop(&"SFX_ThrusterLoop", linear_to_db(clampf(_thrust, 0.2, 1.0)), 0.8 + _thrust * 0.5 + 0.3 * afterburn())
 	else:
 		stop_loop(&"SFX_ThrusterLoop")
 	if audio != null:
@@ -1646,21 +1663,11 @@ func _air_fx(delta: float) -> void:
 			low_flight_dust_count += 1
 			_air_fx_t = 0.14
 
-## Llamas de talón para deslizar: copia de la llama de la mochila (misma malla y material).
+## Chorros de las piernas: cuelgan de la tobera de cada pantorrilla (ChassisBuilder.LEG_JETS).
 func _bind_foot_jets() -> void:
 	_foot_jets.clear()
-	if _flames_robot.is_empty():
-		return
-	for left: bool in [true, false]:
-		var foot := _foot_fx.get(left) as Node3D
-		if foot == null:
-			continue
-		var jet := _flames_robot[0].duplicate() as Node3D
-		jet.name = "HeelJet"
-		jet.visible = false
-		jet.position = Vector3(0.0, 0.22, 0.55)
-		foot.add_child(jet)
-		_foot_jets.append(jet)
+	for f: Node in visual.find_children("HeelJet", "Node3D", true, false):
+		_foot_jets.append(f as Node3D)
 
 ## Deslizando: llamas de talón, polvo, estela en el suelo y chispas al derrapar o frenar.
 ## Reutiliza los pools; la escuadra aliada no gasta cintas y levanta menos polvo.
@@ -1668,12 +1675,6 @@ func _skate_fx(delta: float) -> void:
 	var on: bool = is_skating()
 	var speed: float = horizontal_speed()
 	var s: float = clampf(speed / maxf(walk_speed * TOUCH_SPRINT_MULT, 1.0), 0.0, 1.3)
-	var flicker: float = 0.85 + randf() * 0.3
-	for j: Node3D in _foot_jets:
-		j.visible = on and _thrust > 0.2
-		if j.visible:
-			var w: float = 0.45 + 0.5 * _thrust
-			j.scale = Vector3(w, maxf((0.35 + 0.9 * s) * _thrust * flicker, 0.01), w)
 	if not on or speed < 4.0:
 		return
 	var ally: bool = is_in_group(&"allies")
@@ -1701,19 +1702,73 @@ func _skate_fx(delta: float) -> void:
 	if along < -14.0 or (acc - dir * along).length() > 20.0:
 		FX.ground_sparks(at, dir, 0.4 + 0.4 * s)
 
-func _update_flames() -> void:
-	var flicker: float = 0.85 + randf() * 0.3
-	# El ancho crece con el empuje: con poco empuje el cono visto desde atrás era un
-	# disco blanco que tapaba la silueta del GV-3 (lectura de espalda en combate).
-	var rw: float = 0.25 + _thrust * 0.85
+func _update_flames(delta: float) -> void:
+	_jets.update(delta)
+	var want: Vector3 = _jets.exhaust_dir()
 	var prone: bool = _fold != null and not _fold.unified and (_fold_running or _gerwalk(mode)) and _fold.rig.rotation.x < -0.5
 	for f: Node3D in _flames_robot:
-		f.visible = _thrust > 0.08 and not (prone and _flames_back.has(f))
-		f.scale = Vector3(rw, maxf(_thrust * flicker * 1.4, 0.001), rw)
-	var jet_level: float = (maxf(_thrust, 0.25) if vehicle_flies() else _thrust) if mode == Mode.JET else _thrust
+		_jets.drive(f, 0.0 if prone and _flames_back.has(f) else _thrust, want)
+	# Piernas: al deslizar, en el aire con empuje y en el guardián del GV-3.
+	var legs: bool = not prone and (is_skating() or (mode != Mode.JET and not is_heli_form() and not is_on_floor() and _thrust > 0.3))
+	for j: Node3D in _foot_jets:
+		_jets.drive(j, _thrust * 0.85 if legs and _thrust > 0.2 else 0.0, want, 0.35)
+	var jet_level: float = (maxf(_thrust, 0.25) if vehicle_flies() else _thrust) if mode == Mode.JET else 0.0
 	for f: Node3D in _flames_jet:
-		f.visible = jet_level > 0.03
-		f.scale = Vector3(0.7 + jet_level * 0.5, maxf(jet_level * flicker * 2.0, 0.001), 0.7 + jet_level * 0.5)
+		# Vehículo y caza: escape fijo, siempre por el eje de la tobera.
+		_jets.drive(f, jet_level, (f.get_parent() as Node3D).global_basis.z.normalized())
+
+## Chorros del robot (mochila) y del vehículo.
+func flame_nodes() -> Array[Node3D]:
+	return _flames_robot + _flames_jet
+
+## Postcombustión 0..1 (Shift, BOOST mantenido o dash): cámara, viento y sonido la siguen.
+func afterburn() -> float:
+	return _jets.burn if _jets != null else 0.0
+
+## ¿Propulsores a tope? En títeres de red se deduce de la velocidad.
+func is_afterburning() -> bool:
+	if not alive or _transforming:
+		return false
+	if state_machine.current_name() == &"QuickBoost":
+		return true
+	var top: float = walk_speed
+	if mode == Mode.JET:
+		top = flight_speed if vehicle_flies() else vehicle_speed
+	elif is_flying_form():
+		top = flight_speed * 0.55
+	if net_puppet and horizontal_speed() > top * 1.12:
+		return true
+	return sprint_factor() > 1.0 and get_move_input().length() > 0.1 and horizontal_speed() > top * 0.25 and not vehicle_reversing
+
+func exhaust_dir() -> Vector3:
+	return _jets.exhaust_dir()
+
+## Punto medio de las toberas encendidas (o de la espalda): de ahí sale la ráfaga del dash.
+func thruster_origin() -> Vector3:
+	var sum := Vector3.ZERO
+	var n: int = 0
+	for f: Node3D in (_flames_jet if mode == Mode.JET else _flames_robot):
+		if is_instance_valid(f) and f.is_inside_tree():
+			sum += f.global_position
+			n += 1
+	return sum / float(n) if n > 0 else global_position + Vector3.UP * (chassis.height if chassis != null else 8.0) * 0.55
+
+## Encendido de la postcombustión y polvo de las ruedas en vehículo y vuelo (el robot: skate_ignite).
+func _sprint_fx(delta: float) -> void:
+	var on: bool = mode != Mode.ROBOT and is_afterburning() and state_machine.current_name() != &"QuickBoost"
+	if on and not _burning:
+		var now: int = Time.get_ticks_msec()
+		if now - _skate_ms > 500:
+			_skate_ms = now
+			play_sfx(&"SFX_QuickBoost", 0.08, -8.0, 0.8)
+			camera_rig.fov_kick(3.0)
+	_burning = on
+	_wheel_dust_t = maxf(_wheel_dust_t - delta, 0.0)
+	if on and is_ground_vehicle() and is_on_floor() and _wheel_dust_t <= 0.0 and horizontal_speed() > vehicle_speed * 0.4:
+		_wheel_dust_t = 0.4 if is_in_group(&"allies") else 0.13
+		_wheel_dust_side = -_wheel_dust_side
+		var r: float = chassis.radius if chassis != null else 3.0
+		FX.dust(global_transform * Vector3(_wheel_dust_side * r * 0.55, 0.0, r * 0.9), 0.45 + 0.2 * sqrt(mass))
 
 func _on_footstep(left: bool) -> void:
 	play_sfx(&"SFX_Footstep", 0.08, 0.0, 1.0 / sqrt(mass))

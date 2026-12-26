@@ -268,16 +268,52 @@ func _build(data: ChassisData) -> Node3D:
 	for marker_name: String in ["ThrusterFX_L", "ThrusterFX_R", "ThrusterFX_C", "JetThrusterFX_L", "JetThrusterFX_R"]:
 		var mk := visual.find_child(marker_name, true, false) as Node3D
 		if mk != null:
-			_flame(mk, 1.4 if marker_name.begins_with("Jet") else 1.0)
+			_flame(mk, 1.4 if marker_name.begins_with("Jet") else 1.0, 0.36 if marker_name.begins_with("Jet") else 0.3)
+	_leg_jets(visual)
 	if data.model_set != &"" and ModelLibrary.enabled and merge_enabled:
 		_apply_models(visual)
 		if data.style == ChassisData.Style.KAGE:
 			KageKit.attach(visual, _m, data)
 		if merge_enabled and VehicleMorph.attach_kit(visual, data, _m):
 			_apply_baked(visual)
+	_exhausts(visual)
 	if merge_enabled:
 		_merge(visual)
 	return visual
+
+## Toberas de pantorrilla (unidades de diseño, dentro de Knee): boca, eje del gas, radio y si la
+## pieza ya viene modelada en el .glb (GV-3 y Firelord).
+const LEG_JETS: Dictionary = {
+	ChassisData.Style.SR5: [Vector3(0.0, -1.02, 1.2), Vector3(0.0, -0.55, 0.83), 0.19, false],
+	ChassisData.Style.TITAN_V: [Vector3(0.0, -1.0, 1.05), Vector3(0.0, -0.55, 0.83), 0.27, false],
+	ChassisData.Style.TITAN_01: [Vector3(0.0, -0.95, 1.2), Vector3(0.0, -0.55, 0.83), 0.32, false],
+	ChassisData.Style.IGNIS: [Vector3(0.0, -0.9, 1.32), Vector3(0.0, -0.55, 0.83), 0.22, false],
+	ChassisData.Style.M9: [Vector3(0.0, -1.0, 1.05), Vector3(0.0, -0.55, 0.83), 0.26, false],
+	ChassisData.Style.KAGE: [Vector3(0.03, -1.30, 0.86), Vector3(0.0, -0.32, 0.34), 0.19, true],
+}
+const LEG_JET_GV3: Array = [Vector3(0.02, -1.40, 1.12), Vector3(0.0, -0.34, 0.26), 0.20, true]
+
+func _leg_jets(visual: Node3D) -> void:
+	var spec: Array = LEG_JETS.get(_data.style, LEG_JET_GV3)
+	for s: String in ["L", "R"]:
+		var knee := visual.find_child("Knee_" + s, true, false) as Node3D
+		if knee == null:
+			continue
+		var at: Vector3 = spec[0]
+		var mk := _pivot(knee, "LegJetFX_" + s, Vector3(at.x if s == "L" else -at.x, at.y, at.z))
+		mk.basis = Basis(Quaternion(Vector3.BACK, (spec[1] as Vector3).normalized()))
+		if not spec[3]:
+			_nozzle(mk, "LegNozzle", spec[2], spec[2] * 2.6, Vector3(0.0, 0.0, -spec[2] * 1.3), Vector3(90.0, 0.0, 0.0))
+		_flame(mk, 1.0, spec[2], "HeelJet")
+
+## Vehículos de tierra sin escape modelado: la llama sale de una tobera, no del parachoques.
+func _exhausts(visual: Node3D) -> void:
+	if not _data.vehicle in [ChassisData.Vehicle.APC, ChassisData.Vehicle.LAND_SHIP, ChassisData.Vehicle.JEEP]:
+		return
+	for s: String in ["L", "R"]:
+		var mk := visual.find_child("JetThrusterFX_" + s, true, false) as Node3D
+		if mk != null:
+			_nozzle(mk, "Exhaust", 0.36, 1.1, Vector3(0.0, 0.0, -0.5), Vector3(90.0, 0.0, 0.0))
 
 ## E8: el casco de las formas vehículo es el robot plegado, horneado (tools/bake_vehicles.tscn). Se
 ## conservan los nodos que usa el juego (Airframe, bocas, toberas, rotor); lo demás se reemplaza.
@@ -499,12 +535,17 @@ func _attach_model(visual: Node3D, pivot: Node3D, model: Node3D, slot: String, m
 	pivot.add_child(model)
 	# Sockets: mueve los marcadores del rig (bocas, propulsores, pies...) al modelo.
 	for sock_name: String in ModelLibrary.sockets(model):
-		var target := visual.find_child(sock_name, true, false) as Node3D
+		# Pieza derecha = izquierda espejada: su socket _L es el _R. (Sin esto el ancla del pie
+		# izquierdo acababa en la pierna derecha y sus llamas y polvo salían de otro sitio.)
+		var node_name: String = sock_name.trim_suffix("_L") + "_R" if mirrored and sock_name.ends_with("_L") else sock_name
+		var target := visual.find_child(node_name, true, false) as Node3D
 		if target == null or target.get_parent() == null:
 			continue
 		var sock: Node3D = ModelLibrary.sockets(model)[sock_name]
 		var parent_xf: Transform3D = ModelLibrary.xform_to(target.get_parent() as Node3D, visual) if target.get_parent() is Node3D else Transform3D.IDENTITY
 		target.transform = parent_xf.affine_inverse() * ModelLibrary.xform_to(sock, visual)
+		if mirrored:
+			target.basis = Basis.IDENTITY   # un marcador espejado apuntaría al revés
 
 func _design_height() -> float:
 	match _data.style:
@@ -1554,14 +1595,9 @@ func _make_materials() -> void:
 	tire.albedo_color = Color(0.07, 0.075, 0.085)
 	tire.roughness = 0.9
 	_m["tire"] = tire
-	var flame := StandardMaterial3D.new()
-	flame.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	flame.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
-	flame.albedo_color = _data.color_flame
-	flame.emission_enabled = true
-	flame.emission = _data.color_flame
-	flame.emission_energy_multiplier = 3.2  # 5.0 saturaba el bloom en web
-	flame.cull_mode = BaseMaterial3D.CULL_DISABLED
+	var flame := ShaderMaterial.new()
+	flame.shader = load("res://art/mecha/thruster_plume.gdshader")
+	flame.set_shader_parameter(&"tint", _data.color_flame)
 	_m["flame"] = flame
 
 # =====================================================================
@@ -1646,21 +1682,16 @@ func _mesh(parent: Node, n: String, mesh: Mesh, pos: Vector3, role: String, rot:
 	parent.add_child(mi)
 	return mi
 
-func _flame(marker: Node3D, length: float) -> void:
+func _flame(marker: Node3D, length: float, radius: float, pivot_name: String = "Flame") -> void:
 	var pivot := Node3D.new()
-	pivot.name = "Flame"
+	pivot.name = pivot_name
 	pivot.rotation_degrees = Vector3(90.0, 0.0, 0.0)
 	pivot.visible = false
 	marker.add_child(pivot)
-	var cone := CylinderMesh.new()
-	cone.top_radius = 0.03
-	cone.bottom_radius = 0.34
-	cone.height = 1.6 * length
-	cone.radial_segments = 12
 	var core := MeshInstance3D.new()
 	core.name = "Core"
-	core.mesh = cone
+	core.mesh = Thrusters.plume_mesh()
 	core.material_override = _m["flame"]
 	core.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	core.position = Vector3(0.0, 0.8 * length, 0.0)
+	core.scale = Vector3(radius, 2.6 * length * (radius / 0.3), radius)
 	pivot.add_child(core)

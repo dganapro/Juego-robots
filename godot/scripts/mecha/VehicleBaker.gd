@@ -23,7 +23,7 @@ static func pieces(v: Node3D, data: ChassisData, fname: String) -> Array[MeshIns
 		var up: Node = mi
 		while up != v:
 			var un: String = up.name
-			skip = skip or un.begins_with("Flame") or un.begins_with("HeelJet") or un.begins_with("%s_W" % fname) \
+			skip = skip or un.begins_with("Flame") or un.begins_with("LegJetFX") or un.begins_with("%s_W" % fname) \
 				or (un.begins_with("WeaponMount") and not (spec.guns as Dictionary).is_empty())
 			up = up.get_parent()
 		if not skip:

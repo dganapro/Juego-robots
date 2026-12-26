@@ -27,8 +27,8 @@ extends Node3D
 @export var base_fov: float = 70.0
 @export var speed_fov_bonus: float = 14.0
 @export var speed_for_max_effect: float = 60.0
-## FOV extra al deslizar con sprint (E6).
-@export var skate_fov_bonus: float = 5.0
+## FOV extra con Shift (postcombustión), en todas las formas.
+@export var skate_fov_bonus: float = 9.0
 @export var dynamic_sharpness: float = 4.0
 
 @export_group("Vuelo")
@@ -99,6 +99,7 @@ var max_lag_seen: float = 0.0
 var _prev_lag_len: float = -1.0
 # Colisión propia: el SpringArm3D solo coloca la cámara a la longitud calculada aquí.
 var _cam_mask: int = 1
+var _streaks: SpeedStreaks = null
 var _probe: SphereShape3D = SphereShape3D.new()
 var _probe_q: PhysicsShapeQueryParameters3D = PhysicsShapeQueryParameters3D.new()
 var _ray_q: PhysicsRayQueryParameters3D = PhysicsRayQueryParameters3D.new()
@@ -241,7 +242,12 @@ func _process(delta: float) -> void:
 	_desired_len = lerpf(_desired_len, base_spring_length + speed_spring_bonus * s, dyn_k)
 	_resolve_collision(real_dt)
 	_fov_kick = lerpf(_fov_kick, 0.0, 1.0 - exp(-7.0 * real_dt))
-	var skate: float = skate_fov_bonus if _mecha != null and _mecha.is_skating() and _mecha.sprint_factor() > 1.0 else 0.0
+	var skate: float = skate_fov_bonus * _mecha.afterburn() if _mecha != null else 0.0
+	if _streaks == null and _mecha != null and not remote_control and camera.current:
+		_streaks = SpeedStreaks.new()
+		camera.add_child(_streaks)
+	if _streaks != null:
+		_streaks.update(_body.velocity, _mecha.afterburn() if camera.current else 0.0, real_dt)
 	_dynamic_fov = lerpf(_dynamic_fov, base_fov + speed_fov_bonus * s + skate, dyn_k)
 	camera.fov = clampf(_dynamic_fov + _fov_kick, 40.0, max_total_fov)
 
