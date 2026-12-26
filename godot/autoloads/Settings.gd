@@ -160,8 +160,8 @@ func _ready() -> void:
 	detected_quality = det.quality
 	detected_reason = det.reason
 	quality = detected_quality
-	if OS.has_feature("web") or OS.has_feature("mobile") or DisplayServer.is_touchscreen_available():
-		render_scale = 0.8
+	# App de escritorio: la escala del perfil detectado. Un notebook con pantalla táctil no es un celular.
+	render_scale = 0.8 if is_web_or_mobile() else float(PROFILES[int(quality)].scale)
 	if is_web_or_mobile():
 		# Con cuadros lentos, repetir hasta 8 ticks de física por cuadro empeora la caída.
 		Engine.max_physics_steps_per_frame = 4
@@ -549,6 +549,13 @@ static func classify(web: bool, web_mobile: bool, native_mobile: bool, adapter_t
 		if n.contains(k):
 			return {"quality": Quality.MEDIUM, "reason": "GPU integrada"}
 	return {"quality": Quality.MEDIUM, "reason": "GPU desconocida"}
+
+## Tarjeta gráfica que está usando la app, para confirmar en Pausa que no sea la integrada.
+func gpu_text() -> String:
+	var t: String = "GPU en uso: %s · %s" % [RenderingServer.get_video_adapter_name(), RenderingServer.get_current_rendering_driver_name()]
+	if RenderingServer.get_video_adapter_type() == RenderingDevice.DEVICE_TYPE_INTEGRATED_GPU:
+		t += "\nEs la integrada. Si tu equipo tiene otra: Windows → Pantalla → Gráficos → Escuadrón Gaviota → Alto rendimiento."
+	return t
 
 ## Modo de escalado 3D según el renderizador: FSR2 solo en Forward+, FSR1 en
 ## Forward+/Mobile; Compatibility (web) y el renderizador de pruebas usan bilinear.

@@ -12,7 +12,7 @@ la misma red o cada uno en su casa. Sin VPN y sin abrir puertos.
 
 **Los demás**: **JUGAR EN LÍNEA** → escriben el código → **Entrar** → eligen mecha.
 
-En Windows, descomprime **toda** la carpeta: `libwebrtc_native…dll` debe quedar junto al `.exe`.
+En Windows, usa el instalador `EscuadronGaviota-Setup.exe`. Con el `.zip`, descomprime **toda** la carpeta: `libwebrtc_native…dll` debe quedar junto al `.exe`.
 Si Windows pregunta por el firewall, permite el juego.
 
 ## 2. Versiones

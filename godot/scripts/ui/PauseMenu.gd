@@ -592,6 +592,9 @@ func _build_settings(area: Control) -> Control:
 				Settings.set_quality(i - 1))
 	_quality_info = _label(gfx, "", 18, C_DIM)
 	_quality_info.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	if not Settings.is_web_or_mobile():
+		var gpu := _label(gfx, Settings.gpu_text(), 18, C_DIM)
+		gpu.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	var live2 := _label(gfx, "", 18, C_OK)
 	live2.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_live_labels.append(live2)

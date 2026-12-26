@@ -2,7 +2,8 @@ name: Build Windows
 
 # Exporta EscuadronGaviota.exe (multijugador incluido) para jugar con amigos.
 # · En cada push a main que toque godot/: artefacto descargable en Actions.
-# · Con una etiqueta v* (p. ej. v0.5.0): además publica una Release con el .exe.
+# · Instalador EscuadronGaviota-Setup.exe (tools/windows/installer.nsi), probado en un Windows real.
+# · Con una etiqueta v* (p. ej. v0.6.0): además publica una Release con el instalador y el .zip.
 on:
   push:
     branches: [main]
@@ -35,6 +36,14 @@ jobs:
         run: |
           timeout 300 $GODOT --headless --path . --import || true
           timeout 300 $GODOT --headless --path . -s res://tools/build_scenes_cli.gd
+      - name: Versión (la de la etiqueta; sin etiqueta, la de export_presets.cfg)
+        run: |
+          case "$GITHUB_REF" in
+            refs/tags/v*) V="${GITHUB_REF_NAME#v}"; sed -i -E "s/^(application\/(file|product)_version)=\"[0-9.]+\"/\1=\"$V.0\"/" export_presets.cfg ;;
+            *) V=$(sed -nE 's/^application\/file_version="([0-9]+\.[0-9]+\.[0-9]+).*/\1/p' export_presets.cfg) ;;
+          esac
+          echo "$V" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+$'
+          echo "VERSION=$V" >> $GITHUB_ENV
       - name: Exportar
         run: |
           mkdir -p build/windows
@@ -45,14 +54,67 @@ jobs:
           $GODOT --headless --path . -s res://tools/online/build_id_cli.gd -- /tmp/version.json
           cat /tmp/version.json
           ls -la build/windows
+      - name: Instalador
+        run: |
+          sudo apt-get update -qq && sudo apt-get install -y -qq nsis > /dev/null
+          mkdir -p build/setup
+          makensis -V2 -INPUTCHARSET UTF8 -DVERSION=$VERSION -DSRC="$PWD/build/windows" -DOUT="$PWD/build/setup/EscuadronGaviota-Setup.exe" tools/windows/installer.nsi
+          ls -la build/setup
+      - uses: actions/upload-artifact@v4
+        with:
+          name: EscuadronGaviota-setup
+          path: godot/build/setup/
+      - uses: actions/upload-artifact@v4
+        with:
+          name: version
+          path: /tmp/version.json
       - uses: actions/upload-artifact@v4
         with:
           name: EscuadronGaviota-windows
           path: godot/build/windows/
-      - name: Release (solo etiquetas v*)
-        if: startsWith(github.ref, 'refs/tags/v')
-        env:
-          GH_TOKEN: ${{ github.token }}
+
+  probar-instalador:
+    needs: windows
+    runs-on: windows-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: EscuadronGaviota-setup
+      - name: Instalar, abrir y desinstalar
+        shell: pwsh
         run: |
-          cd build/windows && zip -q ../EscuadronGaviota-windows.zip *
-          gh release create "${GITHUB_REF_NAME}" ../EscuadronGaviota-windows.zip /tmp/version.json --title "Escuadrón Gaviota ${GITHUB_REF_NAME}" --notes "Versión de PC con multijugador cooperativo (hasta 4). Ver LEEME_MULTIJUGADOR.md."
+          $ErrorActionPreference = "Stop"
+          $dir = "$env:LOCALAPPDATA\Programs\EscuadronGaviota"; $exe = "$dir\EscuadronGaviota.exe"
+          $key = "HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\EscuadronGaviota"
+          foreach ($vez in "instalar", "actualizar encima") {
+            $p = Start-Process .\EscuadronGaviota-Setup.exe "/S" -Wait -PassThru
+            if ($p.ExitCode -ne 0) { throw "$vez`: código $($p.ExitCode)" }
+          }
+          Get-ChildItem $dir | Format-Table Name, Length
+          (Get-Item $exe).VersionInfo | Format-List ProductName, CompanyName, FileVersion
+          Get-ItemProperty $key | Format-List DisplayName, DisplayVersion, EstimatedSize
+          if ((Get-Item $exe).VersionInfo.CompanyName -ne "GanaDev Games") { throw "el .exe no lleva sus datos" }
+          $lnk = @([Environment]::GetFolderPath("Desktop"), [Environment]::GetFolderPath("Programs")) | ForEach-Object { Get-ChildItem $_ -Filter "Escuadr*.lnk" }
+          if ($lnk.Count -ne 2) { throw "faltan accesos directos" }
+          $gpu = (Get-ItemProperty "HKCU:\Software\Microsoft\DirectX\UserGpuPreferences").$exe
+          if ($gpu -ne "GpuPreference=2;") { throw "sin preferencia de GPU: $gpu" }
+          $p = Start-Process $exe "--headless --quit-after 600 --log-file $env:RUNNER_TEMP\juego.log" -Wait -PassThru
+          Get-Content "$env:RUNNER_TEMP\juego.log" | Select-Object -First 40
+          if ($p.ExitCode -ne 0) { throw "el juego salió con código $($p.ExitCode)" }
+          if (Select-String "SCRIPT ERROR" "$env:RUNNER_TEMP\juego.log") { throw "errores de script" }
+          Start-Process "$dir\Desinstalar.exe" "/S" -Wait
+          for ($i = 0; $i -lt 20 -and (Test-Path $dir); $i++) { Start-Sleep 1 }
+          if ((Test-Path $dir) -or (Test-Path $key)) { throw "la desinstalación dejó restos" }
+
+  release:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: [windows, probar-instalador]
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/download-artifact@v4
+      - run: |
+          (cd EscuadronGaviota-windows && zip -q ../EscuadronGaviota-windows.zip *)
+          gh release create "$GITHUB_REF_NAME" -R "$GITHUB_REPOSITORY" EscuadronGaviota-setup/EscuadronGaviota-Setup.exe EscuadronGaviota-windows.zip version/version.json --title "Escuadrón Gaviota $GITHUB_REF_NAME" --notes "Descarga **EscuadronGaviota-Setup.exe**: instala sin pedir administrador. El .zip es la versión sin instalar. Cooperativo de hasta 4 jugadores."
