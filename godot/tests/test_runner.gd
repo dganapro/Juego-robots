@@ -7144,7 +7144,8 @@ func _test_cmd_panel() -> void:
 	await _frames(3)
 	_check("Comandos en partida: el panel cambia con la forma y con el mando, se apaga en Ajustes y cabe en pantalla",
 		robot.contains("Barrena") and jet.contains("Cañón de riel") and pad and off and fits,
-		"robot «%s» · caza «%s» · mando %s · apagado %s · cabe %s" % [robot, jet, pad, off, fits])
+		"robot «%s» · caza «%s» · mando %s · apagado %s · cabe %s (arriba %.0f, límite %.0f, radar hasta %.0f)" % [robot, jet, pad, off, fits,
+			top, limit, hud.visor.radar().position.y + hud.visor.radar().size.y])
 
 func _test_cmd_moves_screen() -> void:
 	await _reset_gv3(Vector3(20.0, 0.0, 100.0))

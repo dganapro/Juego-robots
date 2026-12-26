@@ -110,7 +110,7 @@ func _process(delta: float) -> void:
 		queue_redraw()
 	size = Vector2(W, TITLE_H + STEPS.size() * ROW + FOOT)
 	# Arriba está el visor (oleada y puntaje) y, en celular, el riel de botones.
-	position = Vector2((hud.root_size().x - W) * 0.5, 128.0 if touch else 130.0)
+	position = Vector2((hud.root_size().x - W) * 0.5, 128.0 if touch else hud.visor.score_rect().end.y + 14.0)
 
 func _current() -> int:
 	for i: int in STEPS.size():

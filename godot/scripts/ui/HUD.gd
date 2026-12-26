@@ -1271,6 +1271,7 @@ func _process(delta: float) -> void:
 	_refresh_special()
 	_refresh_salvo()
 	_refresh_loadout()
+	_zone_hud.position.y = visor.forms_bottom() + 10.0
 	if _debug.visible:
 		_debug.text = "FPS %d · estado %s · vel %s · energía %.0f · time_scale %.2f\n%s" % [
 			Engine.get_frames_per_second(), mecha.state_machine.current_name(), mecha.velocity.snapped(Vector3.ONE * 0.1),
@@ -1382,7 +1383,8 @@ func _update_command_panel() -> void:
 	if not on:
 		return
 	command_panel.refresh(mecha, dev)
-	command_panel.position = Vector2(room.x - CommandPanel.W - 24.0, 232.0)
+	command_panel.position = Vector2(room.x - CommandPanel.W - 24.0,
+		24.0 if in_cockpit() else visor.radar().position.y + visor.radar().size.y + 18.0)
 	command_panel.modulate.a = combat_focus()
 
 ## Primera vez en celular: la guía dice qué hace cada botón antes de la primera oleada.

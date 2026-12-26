@@ -104,6 +104,10 @@ func wave_text() -> String:
 	var goal: String = " / %d" % hud.director.level.last_wave if hud.director.level != null else ""
 	return "%02d" % hud.director.wave + goal
 
+## Borde inferior de la barra de formas (la silueta de daño va debajo).
+func forms_bottom() -> float:
+	return 154.0 * _k
+
 func radar() -> Radar:
 	return _radar
 
