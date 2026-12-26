@@ -1,0 +1,168 @@
+<!doctype html>
+<html lang="es">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover" />
+    <title>Escuadrón Gaviota</title>
+    <link
+      rel="stylesheet"
+      href="https://fonts.googleapis.com/css2?family=Oxanium:wght@500;700&family=Rajdhani:wght@500;600;700&family=Share+Tech+Mono&display=swap"
+    />
+    <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/build/three.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/shaders/CopyShader.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/shaders/LuminosityHighPassShader.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/postprocessing/EffectComposer.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/postprocessing/ShaderPass.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/postprocessing/RenderPass.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/postprocessing/UnrealBloomPass.js"></script>
+    <link rel="stylesheet" href="css/estilos.css" />
+  </head>
+  <body>
+    <div id="stage">
+      <div id="hud" hidden>
+        <div id="visor">
+          <div id="speed"></div>
+          <div id="shieldfx"></div>
+          <svg id="cracks" viewBox="0 0 1000 600" preserveAspectRatio="none">
+            <path d="M0 80L60 95L92 68L140 112M60 95L72 150L40 192M92 68L122 22L170 0M140 112L190 130" />
+            <path d="M1000 470L930 492L898 458L842 502M930 492L918 552L962 600M898 458L860 420L872 378" />
+            <path d="M1000 118L948 140L928 108L900 122" />
+            <path d="M0 520L46 508L70 540L118 530" />
+          </svg>
+          <div id="vig"></div>
+          <div id="invuln"></div>
+          <div id="pulse"></div>
+        </div>
+        <div id="rig">
+          <div class="side-l">
+            <div class="panel bootable" id="modes" style="--d: 0.55; --dd: 0.1">
+              <span class="lbl">CONFIGURACIÓN GV-3</span>
+              <div class="tabs">
+                <span class="tab" data-m="0"
+                  ><svg viewBox="0 0 24 24">
+                    <path d="M12 2L14 10L22 15V17L14 15L13 20L16 22H8L11 20L10 15L2 17V15L10 10Z" /></svg
+                  ><span>CAZA</span></span
+                >
+                <span class="tab" data-m="1"
+                  ><svg viewBox="0 0 24 24">
+                    <path d="M12 3L14 8L22 10V12.5L15 12V19H13L12 15L11 19H9V12L2 12.5V10L10 8Z" /></svg
+                  ><span>GUARDIÁN</span></span
+                >
+                <span class="tab" data-m="2"
+                  ><svg viewBox="0 0 24 24">
+                    <path d="M10 1H14V4H10ZM7 5H17L18 12H15V22H13V16H11V22H9V12H6Z" /></svg
+                  ><span>ROBOT</span></span
+                >
+              </div>
+              <div id="morphwrap" hidden>
+                <span class="lbl">TRANSFORMANDO</span>
+                <div id="morph"><i></i></div>
+              </div>
+            </div>
+            <div class="panel bootable" id="mechpanel" style="--d: 0.95; --dd: 0.05">
+              <div class="schemwrap">
+                <span class="lbl">INTEGRIDAD</span><svg id="schem" viewBox="0 0 120 140"></svg>
+              </div>
+              <div class="wcard" id="wL" data-side="BRAZO IZQ"></div>
+            </div>
+          </div>
+          <div class="side-r">
+            <canvas
+              id="radar"
+              class="bootable"
+              width="232"
+              height="232"
+              style="--d: 0.6; --dd: 0.15"
+            ></canvas>
+            <div class="panel bootable" id="wRpanel" style="--d: 1; --dd: 0.05">
+              <div class="wcard" id="wR" data-side="BRAZO DER"></div>
+            </div>
+          </div>
+          <div class="panel bootable" id="wavebox" style="--d: 0.45; --dd: 0.2">
+            <div class="wv">
+              <span class="lbl">OLEADA</span><b id="wave">01</b>
+              <div id="wtime"><i></i></div>
+            </div>
+            <div class="sc">
+              <span class="lbl">PUNTAJE</span>
+              <div id="score"></div>
+            </div>
+          </div>
+          <div class="panel" id="bossplate" hidden>
+            <div class="row">
+              <span class="nm">COLOSO</span
+              ><span class="mods" id="mods"><span></span><span></span><span></span><span></span></span
+              ><span class="lbl" id="corelock">NÚCLEO BLINDADO</span>
+            </div>
+            <div id="bossbar"><u></u><i></i></div>
+          </div>
+          <div id="center" class="bootable" style="--d: 1.3; --dd: 0.3"></div>
+          <div id="banner"></div>
+          <div id="prompt" class="panel" hidden></div>
+        </div>
+        <div id="world"></div>
+        <div id="scanline"></div>
+        <div id="boot" hidden></div>
+        <div id="lost" hidden>SEÑAL PERDIDA</div>
+      </div>
+      <div id="touch" hidden>
+        <div id="joyzone"></div>
+        <div id="joy"><div id="knob"></div></div>
+        <button class="rb" id="tgrab" hidden>TOMAR ARMA</button>
+        <div class="tright">
+          <div class="tsmall">
+            <button class="rb" id="tmode">MODO</button><button class="rb" id="tab">HAB.</button
+            ><button class="rb" id="tslash">ESPADA</button><button class="rb" id="ttab">BLANCO</button>
+            <button class="rb" id="tmis">MISIL</button><button class="rb" id="tturbo">TURBO</button
+            ><button class="rb" id="tup">SUBIR</button>
+          </div>
+          <div class="tbig">
+            <button class="rb" id="tfl">IZQ</button><button class="rb" id="tfr">DER</button>
+          </div>
+        </div>
+      </div>
+      <div id="overlay"><div class="card" id="card"></div></div>
+      <div id="rotate">
+        <svg viewBox="0 0 64 64" aria-hidden="true">
+          <rect
+            x="20"
+            y="8"
+            width="24"
+            height="44"
+            rx="4"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="3"
+          />
+          <path d="M50 40a18 18 0 0 1-14 14" fill="none" stroke="currentColor" stroke-width="3" />
+          <path d="M34 50l3 5 5-3" fill="none" stroke="currentColor" stroke-width="3" />
+        </svg>
+        <p>Gira el teléfono para jugar en horizontal</p>
+      </div>
+    </div>
+
+    <!-- Código del juego: el orden importa (cada archivo usa lo definido en los anteriores) -->
+    <script src="js/nucleo/utilidades.js"></script>
+    <script src="js/motor/render.js"></script>
+    <script src="js/motor/escenario.js"></script>
+    <script src="js/motor/particulas.js"></script>
+    <script src="js/motor/superficies.js"></script>
+    <script src="js/motor/materiales.js"></script>
+    <script src="js/pilotos/gv3.js"></script>
+    <script src="js/pilotos/sr5.js"></script>
+    <script src="js/pilotos/titan-v.js"></script>
+    <script src="js/pilotos/titan01-core.js"></script>
+    <script src="js/pilotos/titan-01.js"></script>
+    <script src="js/pilotos/comun.js"></script>
+    <script src="js/juego/estado.js"></script>
+    <script src="js/juego/entrada.js"></script>
+    <script src="js/juego/combate.js"></script>
+    <script src="js/juego/enemigos.js"></script>
+    <script src="js/juego/jugador.js"></script>
+    <script src="js/juego/ia.js"></script>
+    <script src="js/motor/camara.js"></script>
+    <script src="js/interfaz/hud.js"></script>
+    <script src="js/interfaz/pantallas.js"></script>
+    <script src="js/main.js"></script>
+  </body>
+</html>

@@ -15,6 +15,10 @@ Pilotos: **GV-3 Gaviota · SR-5 Centella · TITÁN-V · TITÁN-01**. Todos los d
   Fichas de los robots (controles, habilidades, y nombres e historias por proponer): [`godot/docs/FICHAS_ROBOTS.docx`](godot/docs/FICHAS_ROBOTS.docx).
 - Build web lista en [`horda/`](horda/) (generada con `godot/tools/web/build_web.sh`).
 
+> **El juego actual es el de Godot** (carpeta `godot/`): la dirección principal abre la versión estable
+> (`horda/`). El prototipo Three.js que describe este archivo está en `prototipo/`, y todas las rutas de
+> abajo (`index.html`, `js/`, `css/`, `src/`) son relativas a esa carpeta.
+
 ## Cómo jugar / probar (versión Three.js)
 
 - **Doble clic en `index.html`**: funciona directamente, no necesita servidor.
