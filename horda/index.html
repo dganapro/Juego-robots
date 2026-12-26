@@ -102,7 +102,7 @@ body.touch .tkeys{display:grid}
   <div id="art" aria-hidden="true"><img class="on" src="loading/desliza.webp?v=2e4f5d9cd0" alt="" fetchpriority="high" style="object-position:50% 50%"></div>
   <div class="ui">
     <div class="top">
-      <h1>Escuadrón Gaviota<span>Horda · build 2026-12-26 00:39</span></h1>
+      <h1>Escuadrón Gaviota<span>Horda · build 2026-12-26 01:00</span></h1>
       <button class="alt" id="openControls" type="button">Controles</button>
     </div>
     <div class="foot">
@@ -135,6 +135,8 @@ body.touch .tkeys{display:grid}
       <li><kbd>Clic der.</kbd>Cañón pesado</li>
       <li><kbd>X</kbd>Salva de misiles · purga con calor alto</li>
       <li><kbd>V</kbd>Full Burst (barra llena)</li>
+      <li><kbd>G</kbd>Dos armas ↔ espada y escudo</li>
+      <li><kbd>B</kbd>Vista de cabina</li>
       <li><kbd>F</kbd>Espada (combo) · mantener: golpe pesado</li>
       <li><kbd>R</kbd>Especial del mecha</li>
       <li><kbd>E</kbd>Fijar blanco</li>
@@ -345,7 +347,7 @@ window.GavGuard = (() => {
       const ext = gl.getExtension('WEBGL_debug_renderer_info');
       gpu = gl.getParameter(ext ? ext.UNMASKED_RENDERER_WEBGL : gl.RENDERER);
     } catch (e) { gpu = 'sin WebGL'; }
-    return ['Escuadrón Gaviota · build 2026-12-26 00:39', navigator.userAgent, 'GPU: ' + gpu,
+    return ['Escuadrón Gaviota · build 2026-12-26 01:00', navigator.userAgent, 'GPU: ' + gpu,
       `Pantalla: ${innerWidth}×${innerHeight} @${devicePixelRatio} · memoria: ${navigator.deviceMemory || '?'} GB`,
       'Cierres seguidos: ' + st.crashes, ...st.lines].join('\n');
   };
@@ -393,7 +395,7 @@ document.getElementById('canvas').addEventListener('webglcontextlost', (e) => {
   // se publica en partes y aquí se reensambla antes de entregarlo a Godot.
   const PARTS = [{"file": "index.wasm", "size": 39514754}];
   // El juego (index.pck.js) se descarga a la vez que el motor y cuenta en la misma barra.
-  const PCK = { file: 'index.pck.js', size: 16951647 };
+  const PCK = { file: 'index.pck.js', size: 20927319 };
   const FILES = PARTS.concat(PCK);
   const TOTAL = FILES.reduce((a, p) => a + p.size, 0);
   const fill = document.getElementById('fill');
@@ -470,7 +472,7 @@ document.getElementById('canvas').addEventListener('webglcontextlost', (e) => {
   // contexto aparte: quedan en la caché del navegador y el juego los encuentra listos.
   // index.shaders.json lo genera tools/web/capture_shaders.py. Si falta, no coincide o el
   // navegador no puede, el juego arranca igual (compila como antes).
-  const SHADERS = "index.shaders.json?v=258eeaae6f";
+  const SHADERS = "index.shaders.json?v=af95583a02";
   const EXTENSIONS = ["ANGLE_instanced_arrays", "EXT_blend_minmax", "EXT_disjoint_timer_query", "EXT_frag_depth", "EXT_shader_texture_lod", "EXT_sRGB", "OES_element_index_uint", "OES_fbo_render_mipmap", "OES_standard_derivatives", "OES_texture_float", "OES_texture_half_float", "OES_texture_half_float_linear", "OES_vertex_array_object", "WEBGL_color_buffer_float", "WEBGL_depth_texture", "WEBGL_draw_buffers", "EXT_color_buffer_float", "EXT_conservative_depth", "EXT_disjoint_timer_query_webgl2", "EXT_texture_norm16", "NV_shader_noperspective_interpolation", "WEBGL_clip_cull_distance", "EXT_clip_control", "EXT_color_buffer_half_float", "EXT_depth_clamp", "EXT_float_blend", "EXT_polygon_offset_clamp", "EXT_texture_compression_bptc", "EXT_texture_compression_rgtc", "EXT_texture_filter_anisotropic", "KHR_parallel_shader_compile", "OES_texture_float_linear", "WEBGL_blend_func_extended", "WEBGL_compressed_texture_astc", "WEBGL_compressed_texture_etc", "WEBGL_compressed_texture_etc1", "WEBGL_compressed_texture_s3tc", "WEBGL_compressed_texture_s3tc_srgb", "WEBGL_multi_draw", "WEBGL_polygon_mode", "WEBGL_draw_instanced_base_vertex_base_instance", "WEBGL_multi_draw_instanced_base_vertex_base_instance", "OCULUS_multiview", "OVR_multiview2"];
   const WARM_LIMIT_MS = 45000;
   const warmShaders = async () => {
@@ -529,7 +531,7 @@ document.getElementById('canvas').addEventListener('webglcontextlost', (e) => {
     state.textContent = 'Error';
   };
 
-  const config = {"args": [], "canvasResizePolicy": 2, "emscriptenPoolSize": 8, "ensureCrossOriginIsolationHeaders": false, "executable": "index", "experimentalVK": false, "fileSizes": {"index.pck": 12713716, "index.wasm": 39514754}, "focusCanvas": true, "gdextensionLibs": [], "godotPoolSize": 4, "serviceWorker": "index.service.worker.js"};
+  const config = {"args": [], "canvasResizePolicy": 2, "emscriptenPoolSize": 8, "ensureCrossOriginIsolationHeaders": false, "executable": "index", "experimentalVK": false, "fileSizes": {"index.pck": 15695472, "index.wasm": 39514754}, "focusCanvas": true, "gdextensionLibs": [], "godotPoolSize": 4, "serviceWorker": "index.service.worker.js"};
   config.onPrintError = (...a) => { console.error(...a); window.GavGuard.engineError(a.join(' ')); };
   const engine = new Engine(config);
   document.getElementById('crashReload').addEventListener('click', () => location.reload());
@@ -564,11 +566,18 @@ document.getElementById('canvas').addEventListener('webglcontextlost', (e) => {
       'Arrastra CAÑÓN o SALVA para apuntar. Llévalo a la X para cancelar.',
       'TRANSFORMAR: un toque cambia de forma. Mantén para elegirla.',
       'Toca a un enemigo para fijarlo como blanco.',
+      'ESCUDO cambia a espada y escudo. Mantén el botón para cubrirte de frente.',
+      'En caza vuelas hacia donde miras. Mantén IMPULSO para el turbo.',
+      'CABINA te pone dentro del robot. El balanceo se ajusta en Pausa.',
       'Cada 5 oleadas llega el Coloso. Rompe su maza, su garra, su saco y su casco para quitarle ataques.',
       'La partida se guarda al superar cada oleada.',
     ] : [
-      'Mantén Shift para ir a máxima velocidad, también en vehículo y en vuelo. C es un dash para esquivar.',
-      'Q transforma a tu mecha. En caza, Espacio sube y Z baja.',
+      'Mantén Shift para ir a máxima velocidad en todas las formas. C es un dash para esquivar.',
+      'Q transforma a tu mecha. En caza vuelas hacia donde miras; Espacio sube y Z baja.',
+      'G cambia a espada y escudo. Clic izquierdo corta y mantener el derecho te cubre de frente.',
+      'Sube el escudo justo antes del impacto para devolver el disparo.',
+      'B te pone en la cabina del piloto. El balanceo se ajusta en Pausa.',
+      'El Escudero solo cae por la espalda o con golpes pesados.',
       'F encadena golpes de espada; mantenla para el golpe pesado. R lanza el especial de tu mecha.',
       'E fija un blanco para que no se te escape entre la horda.',
       'Pulsa H para abrir el hangar y cambiar de mecha.',
