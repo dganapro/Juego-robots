@@ -127,7 +127,7 @@ func _process(_delta: float) -> void:
 		if visible and _from_hangar and Input.is_action_just_pressed(InputSetup.PAUSE):
 			close()
 		return   # el hangar usa Esc para volver; la pausa no se abre encima
-	if Input.is_action_just_pressed(InputSetup.PAUSE):
+	if Input.is_action_just_pressed(InputSetup.PAUSE) and not (get_viewport().gui_get_focus_owner() is LineEdit and not visible):
 		toggle()
 
 ## F1: abre los combos del robot actual; otra vez, vuelve al juego.
@@ -414,7 +414,7 @@ func _hangar_allowed() -> bool:
 func _hangar_block() -> String:
 	if director == null or not director.is_running() or director.phase == WaveDirector.Phase.INTERMISSION:
 		return ""
-	if director.phase == WaveDirector.Phase.VICTORY or NetSession.is_online():
+	if director.phase in [WaveDirector.Phase.VICTORY, WaveDirector.Phase.OVER] or NetSession.is_online():
 		return "entre oleadas"
 	return "" if mecha == null or mecha.alive else "al reaparecer"
 
@@ -526,7 +526,7 @@ func _refresh() -> void:
 	(_first_focus["main"] as Button).text = "Reanudar" if touch else "Reanudar  (Esc)"
 	_guide_btn.visible = touch
 	_moves_btn.text = "Combos y comandos" + ("  (F1)" if hud != null and hud.input_device() == MoveList.Device.PC else "")
-	_restart_btn.disabled = director == null or not director.is_running() or NetSession.is_client()
+	_restart_btn.disabled = director == null or not director.is_running() or NetSession.is_client() or director.endurance
 	var block: String = _hangar_block()
 	_hangar_btn.disabled = block != ""
 	_hangar_btn.text = "Cambiar robot" + (" (%s)" % block if block != "" else "")

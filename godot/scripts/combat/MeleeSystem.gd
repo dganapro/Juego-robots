@@ -156,6 +156,7 @@ func _on_chassis_changed(chassis: ChassisData) -> void:
 
 func _physics_process(delta: float) -> void:
 	_combo_timer = maxf(_combo_timer - delta, 0.0)
+	bite = move_toward(bite, 0.0, BITE_DECAY * delta)
 	_air_timer = maxf(_air_timer - delta, 0.0)
 	if _chain_t > 0.0:
 		_chain_t -= delta
@@ -529,17 +530,26 @@ func _apply_hit(body: Node3D, step: MeleeStep, dir: Vector3) -> void:
 		push = dir * step.knockback * 0.25 * berserk_push
 		push.y = step.launch
 	var broke: bool = false
+	var surface: FX.Surface = FX.surface_of(body)   # antes del daño: el golpe puede arrancar la placa
+	var bite_pos: Vector3 = contact_point(body, hit_pos)
 	if body is Zombie:
 		var z := body as Zombie
 		var was_broken: bool = z.is_broken()
 		z.take_damage(dmg, hit_pos, push, step.heavy, _mecha.global_position, step.poise_multiplier,
 			step.break_value() * break_mult * _charge_mult * (FUSION_BREAK if fusion_active else 1.0))
 		broke = not was_broken and z.is_broken()
-		FX.gore(hit_pos, dir, step.heavy)
+		if surface == FX.Surface.FLESH:
+			FX.gore(bite_pos, dir, step.heavy)
 		_mecha.add_residue(0.035 if step.heavy else 0.015)
 	else:
 		body.call(&"take_damage", dmg, hit_pos, push, step.heavy, _mecha.global_position, step.poise_multiplier)
-	FX.slash_impact(hit_pos, dir, FUSION_COLOR if fusion_active else data.blade_color, step.heavy)
+	# El corte se ve donde toca la hoja, en el sentido en que venía, y queda al rojo.
+	var along: Vector3 = blade_motion(step)
+	var face: Vector3 = (_mecha.global_position + Vector3.UP * (bite_pos.y - _mecha.global_position.y) - bite_pos).normalized()
+	FX.slash_impact(bite_pos, (along + face * 0.4).normalized(), FUSION_COLOR if fusion_active else data.blade_color, step.heavy)
+	if surface == FX.Surface.METAL:
+		FX.metal_sparks(bite_pos, along, 1.3 if step.heavy else 0.7)
+	FX.hot_cut(body, bite_pos, along, face, target_size(body) * (0.85 if step.heavy else 0.6))
 	if fusion_active:
 		# Filo fundido: chispas extra y calor por golpe.
 		FX.impact(hit_pos, -dir, FUSION_COLOR, step.heavy)
@@ -555,13 +565,15 @@ func _apply_hit(body: Node3D, step: MeleeStep, dir: Vector3) -> void:
 	_chain_t = 2.5
 	if not _contact_this_swing:
 		_contact_this_swing = true
-		_mecha.play_sfx(&"SFX_SwordHit", 0.08, 0.0, 1.0 + minf(_chain_hits, 30) * 0.006)
+		_mecha.play_sfx(&"SFX_MetalCut" if surface == FX.Surface.METAL else &"SFX_SwordHit", 0.08, 0.0,
+			(1.0 + minf(_chain_hits, 30) * 0.006) / heft(0.22))
+		_brake_on(body, step)
 		# Contundencia creciente: el hit-stop y la sacudida suben con la cadena de golpes
 		# (tope +35 %). Cada tipo de golpe tiene su perfil (FEEL): el ligero casi no
 		# sacude, el remate/cargado congela más y acerca la cámara, el lanzador la eleva.
 		var f: Dictionary = feel_for(last_label)
 		var chain_k: float = 1.0 + minf(float(_chain_hits) * 0.012, 0.35)
-		last_hitstop = step.hitstop * float(f.hitstop) * chain_k * heft(0.35)
+		last_hitstop = step.hitstop * float(f.hitstop) * chain_k * heft(0.35) * clampf(pow(target_mass(body), 0.35), 1.0, 1.4)
 		GameFeelManager.hit_stop(last_hitstop)
 		_mecha.camera_rig.add_trauma(step.trauma * float(f.trauma) * chain_k * heft(0.35))
 		# Empujón de cámara hacia el golpe (lateral según la dirección del blanco).
@@ -570,6 +582,55 @@ func _apply_hit(body: Node3D, step: MeleeStep, dir: Vector3) -> void:
 		_mecha.camera_rig.impulse(Vector3(local_dir.x * float(f.side), float(f.up), float(f.fwd)) * push_k)
 		if float(f.fov) != 0.0:
 			_mecha.camera_rig.fov_kick(float(f.fov))
+
+# --- Contacto: la hoja encuentra resistencia ---
+## Cuánto se retrasa la pose del golpe (fracción del golpe): la hoja se clava y sigue.
+## Solo se ve: los tiempos, el daño y las cancelaciones no cambian.
+var bite: float = 0.0
+const BITE_DECAY: float = 1.1
+
+static func target_mass(body: Node3D) -> float:
+	if body is BossPart:
+		return 3.0
+	return clampf((body as Zombie).data.height / 3.6, 0.8, 3.0) if body is Zombie else 1.5
+
+static func target_size(body: Node3D) -> float:
+	if body is BossPart:
+		return (body as BossPart).radius * 1.8
+	return clampf((body as Zombie).body_radius() * 2.4, 1.6, 7.0) if body is Zombie else 3.0
+
+## Punto del cuerpo que toca la hoja: el tramo de hoja más cercano al centro, llevado a la piel.
+func contact_point(body: Node3D, center: Vector3) -> Vector3:
+	var r: float = target_size(body) * 0.34
+	var near: Vector3 = _mecha.global_position
+	near.y = center.y
+	if _blade_root != null and is_instance_valid(_blade_root) and _blade_tip != null:
+		near = Geometry3D.get_closest_point_to_segment(center, _blade_root.global_position, _blade_tip.global_position)
+	var off: Vector3 = near - center
+	if off.length() <= r:
+		off = _mecha.global_position - center   # la hoja ya está dentro: la herida, del lado del mecha
+		off.y = 0.0
+	off.y = clampf(off.y, -r, r)
+	return center + (off.normalized() * r if off.length() > 0.01 else Vector3.ZERO)
+
+## Dirección en que viaja la hoja (de la estela; al empezar, la del barrido del paso).
+func blade_motion(step: MeleeStep) -> Vector3:
+	var n: int = _trail_points.size()
+	if n >= 2:
+		var v: Vector3 = _trail_points[n - 1][1] - _trail_points[n - 2][1]
+		if v.length() > 0.05:
+			return v.normalized()
+	var side: Vector3 = _flat_forward().cross(Vector3.UP) * (-1.0 if step.sweep < 0 else 1.0)
+	return (side + Vector3.DOWN * (0.9 if step.sweep == 0 else 0.35)).normalized()
+
+## Golpear algo macizo frena la embestida y clava la hoja; el robot pesado casi no lo nota.
+func _brake_on(body: Node3D, step: MeleeStep) -> void:
+	var k: float = target_mass(body) / maxf(heft(1.0), 0.5)
+	bite = clampf(0.05 * k * (1.3 if step.heavy else 1.0), 0.03, 0.16)
+	if k > 1.3 and _mecha.is_on_floor():
+		var keep: float = clampf(1.0 - 0.3 * (k - 1.0), 0.35, 1.0)
+		_mecha.velocity.x *= keep
+		_mecha.velocity.z *= keep
 
 ## Cuánto pesa el mecha en sus golpes: masa del chasis (GV-3 = 1) elevada a un exponente suave.
 func heft(exponent: float) -> float:

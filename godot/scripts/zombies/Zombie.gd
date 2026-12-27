@@ -71,6 +71,8 @@ var _net_hp: float = 1.0
 var killed_by_ally: bool = false
 ## Dificultad 0..1 que fija WaveDirector: puntería, cadencia y rodeos. 0 = primeras oleadas.
 var skill: float = 0.0
+## Daño de toda la horda (Resistencia lo sube con las oleadas; en los demás modos vale 1).
+static var threat: float = 1.0
 ## Modelo de Blender (tools/blender/enemies_build.py). Sin entrada = cuerpo por código.
 const MODELS: Dictionary = {&"runner": "runner", &"brute": "brute", &"spitter": "spitter", &"guard": "guard", &"drone": "drone", &"boss": "boss"}
 ## Postura de reposo en radianes: muslo, rodilla, pie y largo de cada tramo. "foot" es el giro del
@@ -442,7 +444,7 @@ func _hit_player(pl: Node3D, heavy: bool) -> void:
 	var dir: Vector3 = pl.global_position - global_position
 	dir.y = 0.0
 	dir = dir.normalized()
-	pl.call(&"take_damage", data.attack_damage, pl.global_position + Vector3.UP * 4.0,
+	pl.call(&"take_damage", data.attack_damage * threat, pl.global_position + Vector3.UP * 4.0,
 		dir * data.attack_knockback + Vector3.UP * (6.0 if heavy else 1.0), heavy, global_position)
 
 func _spit() -> void:
@@ -458,14 +460,14 @@ func _spit() -> void:
 	var v: Vector3 = (tp - mouth) / flight
 	v.y += 0.5 * g * flight
 	Projectile.fire(self, mouth, v.normalized(), v.length(), {
-		"damage": data.projectile_damage, "heavy": false, "knockback": 8.0,
+		"damage": data.projectile_damage * threat, "heavy": false, "knockback": 8.0,
 		"mask": CollisionLayers.ENEMY_PROJECTILE_MASK, "color": data.color_glow,
 		"size": 0.8, "length": 0.8, "lifetime": 6.0, "gravity": g, "splash_radius": 5.0})
 	# Oleadas altas: un segundo escupitajo corta la salida hacia un lado.
 	if skill > 0.45:
 		var v2: Vector3 = v + v.cross(Vector3.UP).normalized() * 9.0 * _strafe_sign / flight
 		Projectile.fire(self, mouth, v2.normalized(), v2.length(), {
-			"damage": data.projectile_damage * 0.7, "heavy": false, "knockback": 6.0,
+			"damage": data.projectile_damage * 0.7 * threat, "heavy": false, "knockback": 6.0,
 			"mask": CollisionLayers.ENEMY_PROJECTILE_MASK, "color": data.color_glow,
 			"size": 0.6, "length": 0.6, "lifetime": 6.0, "gravity": g, "splash_radius": 4.0})
 	_play(&"groan", 1.6)
@@ -498,7 +500,7 @@ func take_damage(amount: float, hit_position: Vector3, knockback: Vector3 = Vect
 	_poise_dmg += amount * poise_multiplier * (1.5 if heavy else 1.0)
 	_flinch = 1.0
 	_shove(knockback, melee)
-	_flash()
+	_flash(heavy)
 	var killed: bool = health <= 0.0
 	GameFeelManager.report_hit(hit_position, amount, heavy and melee, false, source_position, killed and data.role == ZombieData.Role.BRUTE)
 	if _broken_t <= 0.0:
@@ -697,10 +699,14 @@ func _animate_death(delta: float) -> void:
 		deactivate()
 
 ## Destello blanco al recibir daño (sin Tweens: temporizador en el tick).
-func _flash() -> void:
+## Fogonazo del impacto sobre el cuerpo. Antes era blanco casi opaco en cada bala: con la ráfaga
+## el enemigo quedaba hecho una silueta. Ahora la bala apenas lo ilumina y el golpe pesado, más.
+var _flash_a: float = 0.0
+func _flash(strong: bool = false) -> void:
 	_flash_t = 0.1
+	_flash_a = 0.42 if strong else 0.16
 	_set_overlay(true)
-	_flash_mat.albedo_color = Color(1.0, 1.0, 1.0, 0.8)
+	_flash_mat.albedo_color = Color(1.0, 0.86, 0.66, _flash_a)
 
 func _update_flash(delta: float) -> void:
 	if _flash_t <= 0.0:
@@ -718,7 +724,7 @@ func _update_flash(delta: float) -> void:
 		return
 	_flash_t -= delta
 	_flinch = maxf(_flinch - delta * 6.0, 0.0)
-	_flash_mat.albedo_color.a = clampf(_flash_t / 0.1, 0.0, 1.0) * 0.8
+	_flash_mat.albedo_color.a = clampf(_flash_t / 0.1, 0.0, 1.0) * _flash_a
 	if _flash_t <= 0.0:
 		_set_overlay(false)
 

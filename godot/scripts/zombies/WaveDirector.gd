@@ -17,12 +17,15 @@ signal upgrade_offered(player_index: int, choices: Array)
 signal boss_spawned(boss: BossZombie)
 ## Se superó la última oleada del nivel. La horda espera en VICTORY a que el jugador decida.
 signal level_completed(level: LevelData)
+## Resistencia: se perdió una vida (quedan `lives`) y fin de la partida.
+signal life_lost(lives: int)
+signal endurance_over
 
 ## Cada cuántas oleadas aparece el jefe (solo partida local: sus partes no viajan por red).
 const BOSS_EVERY: int = 5
 const BOSS_ID: StringName = &"boss"
 
-enum Phase { IDLE, SPAWNING, CLEARING, INTERMISSION, VICTORY }
+enum Phase { IDLE, SPAWNING, CLEARING, INTERMISSION, VICTORY, OVER }
 
 @export var autostart: bool = false
 @export var first_delay: float = 2.5
@@ -41,6 +44,29 @@ var best_wave: int = 0
 var level: LevelData = null
 ## Segundos de combate de esta partida (los descansos no cuentan): marca del nivel.
 var combat_time: float = 0.0
+
+# --- Resistencia: vidas contadas, sin aliados y con puntaje para el TOP ---
+const LIVES: int = 3
+## Otra baja antes de este tiempo sube la cadena (×0,05 por baja, hasta ×2).
+const CHAIN_WINDOW: float = 4.0
+const CHAIN_MAX: int = 20
+## El tiempo vivo solo puntúa los primeros segundos de cada oleada: esconderse no rinde.
+const TIME_CAP_S: float = 90.0
+const CLEAR_BONUS: int = 50
+const FLAWLESS_BONUS: int = 100
+## Desde esta oleada la horda pega más fuerte cada vez: la partida siempre termina.
+const THREAT_FROM: int = 5
+const THREAT_STEP: float = 0.07
+var endurance: bool = false
+var lives: int = 0
+var chain: int = 0
+var best_chain: int = 0
+## Puntos por origen (pantalla final): kills, chain, time, clear, flawless.
+var points: Dictionary = {}
+var _chain_t: float = 0.0
+var _wave_time: float = 0.0
+var _time_points: float = 0.0
+var _wave_hurt: bool = false
 
 var _waves: Array[WaveData] = []
 var _types: Dictionary = {}           # id → ZombieData
@@ -97,12 +123,65 @@ func start(p_level: LevelData = null) -> void:
 	_alive.clear()
 	_pending_picks.clear()
 	level = p_level
+	endurance = false
+	lives = 0
+	chain = 0
+	best_chain = 0
+	points = {"kills": 0, "chain": 0, "time": 0, "clear": 0, "flawless": 0}
+	_time_points = 0.0
+	Zombie.threat = 1.0
 	combat_time = 0.0
 	wave = 0
 	kills = 0
 	score = 0
 	phase = Phase.INTERMISSION
 	_phase_t = intermission_time - first_delay
+
+## Partida de Resistencia: oleadas sin fin con LIVES vidas.
+func start_endurance() -> void:
+	if net_proxy != null:
+		return
+	start()
+	endurance = true
+	lives = LIVES
+
+func chain_mult() -> float:
+	return 1.0 + 0.05 * float(clampi(chain - 1, 0, CHAIN_MAX))
+
+func _award(kind: String, pts: int) -> void:
+	score += pts
+	points[kind] = int(points.get(kind, 0)) + pts
+
+## El HUD avisa cuando cae el mecha del jugador. true = era la última vida.
+func lose_life() -> bool:
+	if not endurance or phase == Phase.OVER:
+		return false
+	lives = maxi(lives - 1, 0)
+	chain = 0
+	_wave_hurt = true
+	life_lost.emit(lives)
+	if lives > 0:
+		return false
+	phase = Phase.OVER
+	_pending_picks.clear()
+	endurance_over.emit()
+	return true
+
+## El jugador recibió daño: esta oleada ya no da el bono de "sin daño".
+func note_hurt() -> void:
+	_wave_hurt = true
+
+func _tick_endurance(delta: float) -> void:
+	if _chain_t > 0.0:
+		_chain_t -= delta
+		if _chain_t <= 0.0:
+			chain = 0
+	if (phase == Phase.SPAWNING or phase == Phase.CLEARING) and _wave_time < TIME_CAP_S:
+		_wave_time += delta
+		_time_points += delta * float(wave)
+		if _time_points >= 1.0:
+			_award("time", int(_time_points))
+			_time_points -= floorf(_time_points)
 
 ## Continúa una partida guardada (RunSave): la oleada `cleared` ya estaba superada.
 func resume(cleared: int, p_score: int, p_kills: int, p_level: LevelData = null, p_time: float = 0.0) -> void:
@@ -116,8 +195,8 @@ func resume(cleared: int, p_score: int, p_kills: int, p_level: LevelData = null,
 ## Menú de pausa → "Reiniciar oleada": retira la horda viva y vuelve a empezar
 ## la oleada actual tras una cuenta atrás corta (las mejoras se conservan).
 func restart_wave() -> void:
-	if net_proxy != null:
-		return
+	if net_proxy != null or endurance:
+		return   # en Resistencia no hay segunda oportunidad
 	for z: Zombie in _alive.duplicate():
 		z.deactivate()
 	_alive.clear()
@@ -152,6 +231,8 @@ func _physics_process(delta: float) -> void:
 		combat_time += delta
 	if net_proxy != null:
 		return
+	if endurance:
+		_tick_endurance(delta)
 	_phase_t += delta
 	match phase:
 		Phase.SPAWNING:
@@ -177,6 +258,10 @@ func _begin_wave() -> void:
 	_current = _wave_data(wave)
 	_budget = level.budget_for(wave, _current.budget) if level != null else _current.budget
 	_spawn_t = 0.0
+	_wave_time = 0.0
+	_wave_hurt = false
+	if endurance:
+		Zombie.threat = 1.0 + THREAT_STEP * float(maxi(wave - THREAT_FROM, 0))
 	if is_boss_wave(wave):
 		_budget = int(_budget * 0.5)   # la escolta es media oleada
 		_spawn_boss()
@@ -201,6 +286,10 @@ func _on_wave_cleared() -> void:
 	var won: bool = level != null and wave >= level.last_wave
 	if won:
 		phase = Phase.VICTORY   # antes de avisar: el guardado ya no ofrece repetir este nivel a medias
+	if endurance:
+		_award("clear", CLEAR_BONUS * wave)
+		if not _wave_hurt:
+			_award("flawless", FLAWLESS_BONUS * wave)
 	wave_cleared.emit(wave)
 	# Entre oleadas el equipo repara: vuelven las placas y se quitan las penalizaciones.
 	for g: StringName in [&"player", &"allies"]:
@@ -375,7 +464,15 @@ func add_to_pool(id: StringName) -> Zombie:
 func _on_zombie_died(z: Zombie) -> void:
 	_alive.erase(z)
 	kills += 1
-	score += z.data.score * maxi(wave, 1)
+	var pts: int = z.data.score * maxi(wave, 1)
+	if endurance and phase != Phase.OVER:
+		chain += 1
+		best_chain = maxi(best_chain, chain)
+		_chain_t = CHAIN_WINDOW
+		_award("kills", pts)
+		_award("chain", int(float(pts) * (chain_mult() - 1.0)))
+	elif phase != Phase.OVER:
+		score += pts
 	zombie_killed.emit(z)
 	alive_changed.emit(_alive.size(), _budget)
 

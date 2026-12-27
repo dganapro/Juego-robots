@@ -13,6 +13,7 @@ const BANK: Dictionary = {
 	&"SFX_FirePrimary": [3, Vector3(0.0, 5.0, -1.0), 25, 0], &"SFX_FireHeavy": [1, Vector3(0.0, 5.0, -1.0), 40, 1],
 	&"SFX_Missile": [2, Vector3(0.0, 7.0, 0.0), 60, 1], &"SFX_Explosion": [1, Vector3(0.0, 4.0, 0.0), 60, 1],
 	&"SFX_SwordSwing": [1, Vector3(0.0, 5.0, -1.0), 40, 1], &"SFX_SwordHit": [1, Vector3(0.0, 5.0, -2.0), 45, 1],
+	&"SFX_MetalCut": [1, Vector3(0.0, 5.0, -2.0), 45, 1],
 	&"SFX_Special": [1, Vector3(0.0, 5.0, 0.0), 60, 1], &"SFX_Charge": [1, Vector3(0.0, 5.0, 0.0), 60, 1],
 	&"SFX_Pickup": [2, Vector3(0.0, 4.0, 0.0), 50, 0], &"SFX_Servo": [1, Vector3(0.0, 5.0, 0.0), 120, 0],
 	&"SFX_Transform": [1, Vector3(0.0, 5.0, 0.0), 60, 1],

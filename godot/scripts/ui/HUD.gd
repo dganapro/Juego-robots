@@ -134,6 +134,8 @@ var squad: SquadController
 ## Tutorial del nivel 1 y pantalla de victoria.
 var coach: TutorialCoach
 var result: LevelResult
+var endurance_result: EnduranceResult
+var leaderboard: Leaderboard
 var telemetry: Telemetry
 var _touch_layout_on: bool = false
 
@@ -160,6 +162,15 @@ func _ready() -> void:
 	_root.add_child(result)
 	result.continue_pressed.connect(_continue_survival)
 	result.repeat_pressed.connect(_repeat_level)
+	leaderboard = Leaderboard.new()
+	leaderboard.name = "Leaderboard"
+	add_child(leaderboard)
+	endurance_result = EnduranceResult.new()
+	endurance_result.name = "EnduranceResult"
+	endurance_result.board_source = leaderboard
+	_root.add_child(endurance_result)
+	endurance_result.again_pressed.connect(_endurance_again)
+	endurance_result.hangar_pressed.connect(func() -> void: Settings.restart_scene())
 	hangar_screen = HangarScreen.new()
 	hangar_screen.name = "HangarScreen"
 	hangar_screen.hud = self
@@ -530,7 +541,7 @@ func _bind() -> void:
 	mecha.mode_changed.connect(func(_m: MechaController.Mode) -> void: _refresh_mode())
 	mecha.chassis_changed.connect(func(_d: ChassisData) -> void: _refresh_mode())
 	mecha.state_changed.connect(func(s: StringName) -> void: _state_label.text = String(STATE_NAMES.get(s, String(s).to_upper())))
-	mecha.died.connect(func() -> void: _center_msg.text = "SISTEMAS CAÍDOS · REINICIANDO")
+	mecha.died.connect(_on_mecha_died)
 	mecha.respawned.connect(func() -> void: _center_msg.text = "")
 	if weapons != null:
 		weapons.heat_changed.connect(_on_heat_changed)
@@ -572,6 +583,7 @@ func _bind() -> void:
 			_show_banner("¡%s! · ROMPE SUS PARTES" % b.data.display_name.to_upper(), C_DANGER)
 			if not b.part_broken.is_connected(_on_boss_part):
 				b.part_broken.connect(_on_boss_part))
+		director.endurance_over.connect(_on_endurance_over)
 		coach.bind(self)
 		coach.finished.connect(_on_coach_finished)
 		director.level_completed.connect(_on_level_completed)
@@ -852,6 +864,8 @@ func _push_feed(title: String, desc: String, color: Color) -> void:
 	top.t = FEED_TIME
 
 func _on_player_damaged(amount: float, source_position: Vector3) -> void:
+	if director != null and director.endurance:
+		director.note_hurt()
 	_overlay.add_damage_indicator(source_position, clampf(amount / 120.0, 0.35, 1.0))
 	_damage_flash.color.a = clampf(amount / 300.0, 0.08, 0.35)
 
@@ -985,7 +999,7 @@ func _make_squad() -> void:
 
 func refresh_squad() -> void:
 	if squad != null and squad.is_inside_tree() and director != null and director.is_running():
-		squad.set_count(Settings.squad_size)
+		squad.set_count(0 if director.endurance else Settings.squad_size)
 
 ## Solo la partida local de verdad se guarda (ni pruebas, ni bancos, ni en línea).
 func _saves_run() -> bool:
@@ -997,7 +1011,8 @@ func _is_real_match() -> bool:
 
 ## Al superar la oleada y otra vez al empezar la siguiente (ya con la mejora elegida).
 func save_run(starting: bool = false) -> void:
-	if not _saves_run() or mecha == null or director == null:
+	# Resistencia no se guarda: cerrar el juego antes de caer sería una vida gratis para el TOP.
+	if not _saves_run() or mecha == null or director == null or director.endurance:
 		return
 	var run: Dictionary = RunSave.capture(director, mecha)
 	if starting:
@@ -1048,8 +1063,11 @@ func _on_hangar_closed() -> void:
 		_show_banner("PARTIDA RECUPERADA · OLEADA %d" % (director.wave + 1), C_OK)
 		_resume_run = {}
 	elif director != null and not director.is_running() and _first_hangar_done:
-		director.start(hangar_screen.chosen_level())
-		_show_banner("PREPARADO · LA HORDA SE ACERCA", C_WARN)
+		if hangar_screen.chosen_endurance():
+			_begin_endurance()
+		else:
+			director.start(hangar_screen.chosen_level())
+			_show_banner("PREPARADO · LA HORDA SE ACERCA", C_WARN)
 		_maybe_coach()
 	elif _first_hangar_done and mecha.chassis != null:
 		_show_banner(mecha.chassis.display_name.to_upper(), C_OK)
@@ -1069,6 +1087,38 @@ func _on_coach_finished(steps_done: int, skipped: bool) -> void:
 		telemetry.send("tutorial", steps_done)
 	if skipped:
 		_show_banner("TUTORIAL SALTADO", C_SOFT)
+
+# =====================================================================
+# Resistencia: vidas, fin de la partida y TOP
+# =====================================================================
+func _begin_endurance() -> void:
+	director.start_endurance()
+	leaderboard.begin_run()
+	_show_banner("RESISTENCIA · %d VIDAS" % director.lives, C_WARN)
+
+func _on_mecha_died() -> void:
+	if director != null and director.endurance:
+		mecha.no_respawn = director.lose_life()
+		_center_msg.text = "" if mecha.no_respawn else ("ÚLTIMA VIDA · REINICIANDO" if director.lives == 1 else "QUEDAN %d VIDAS · REINICIANDO" % director.lives)
+		return
+	_center_msg.text = "SISTEMAS CAÍDOS · REINICIANDO"
+
+func _on_endurance_over() -> void:
+	_show_banner("SECTOR PERDIDO", C_DANGER)
+	if _picker.visible:
+		_close_picker()
+	# Primero se ve caer al robot.
+	await get_tree().create_timer(RESULT_DELAY_S + 0.6, false).timeout
+	if director.phase != WaveDirector.Phase.OVER or endurance_result.visible:
+		return
+	endurance_result.open(director, mecha.chassis)
+
+## Desde cero y con el mismo robot, como al repetir un nivel.
+func _endurance_again() -> void:
+	endurance_result.close()
+	_capture_mouse()
+	_fresh_mecha()
+	_begin_endurance()
 
 const RESULT_DELAY_S: float = 1.6
 
@@ -1090,23 +1140,31 @@ func _continue_survival() -> void:
 func _repeat_level() -> void:
 	var level: LevelData = director.level
 	_close_result()
+	_fresh_mecha()
+	director.start(level)
+	_show_banner("PREPARADO · LA HORDA SE ACERCA", C_WARN)
+
+func _fresh_mecha() -> void:
 	(mecha.get_node("Upgrades") as UpgradeManager).set_levels({})
 	build.from_ids([])
+	if not mecha.alive:
+		mecha.revive()
 	mecha.health = mecha.max_health
 	mecha.energy = mecha.max_energy
 	mecha.health_changed.emit(mecha.health, mecha.max_health)
-	director.start(level)
-	_show_banner("PREPARADO · LA HORDA SE ACERCA", C_WARN)
 
 func _close_result() -> void:
 	if not result.visible:
 		return
 	result.close()
+	_capture_mouse()
+
+func _capture_mouse() -> void:
 	if DisplayServer.get_name() != "headless" and not DisplayServer.is_touchscreen_available():
 		Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
 
 func is_result_open() -> bool:
-	return result != null and result.visible
+	return (result != null and result.visible) or (endurance_result != null and endurance_result.visible)
 
 func root_size() -> Vector2:
 	return _root.size
@@ -1448,6 +1506,9 @@ func _update_horde() -> void:
 		WaveDirector.Phase.VICTORY:
 			_wave_label.text = "VICTORIA"
 			_horde_label.text = "Sector despejado"
+		WaveDirector.Phase.OVER:
+			_wave_label.text = "FIN"
+			_horde_label.text = "Sector perdido"
 		_:
 			_wave_label.text = "OLEADA %d" % director.wave + ("/%d" % director.level.last_wave if director.level != null else "")
 			_horde_label.text = "Zombis activos: %d" % director.alive_count()
