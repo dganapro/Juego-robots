@@ -10,7 +10,7 @@
 <link rel="apple-touch-icon" href="index.apple-touch-icon.png">
 <link rel="icon" href="index.icon.png">
 <meta name="theme-color" content="#11161b">
-<link rel="preload" as="image" href="loading/desliza.webp?v=2e4f5d9cd0" fetchpriority="high">
+<link rel="preload" as="image" href="loading/desliza.webp?v=3892ab5e6c" fetchpriority="high">
 <style>
 /* Pantalla de carga: arte del juego a sangre (imágenes → video), nombre del mecha abajo a la
    izquierda, consejo y barra fina al pie. Imágenes, video y cortes: tools/web/loading/
@@ -100,10 +100,10 @@ body.touch .tkeys{display:grid}
 <body>
 <canvas id="canvas" tabindex="0">Tu navegador no soporta canvas.</canvas>
 <div id="boot">
-  <div id="art" aria-hidden="true"><img class="on" src="loading/desliza.webp?v=2e4f5d9cd0" alt="" fetchpriority="high" style="object-position:50% 50%"></div>
+  <div id="art" aria-hidden="true"><img class="on" src="loading/desliza.webp?v=3892ab5e6c" alt="" fetchpriority="high" style="object-position:50% 50%"></div>
   <div class="ui">
     <div class="top">
-      <h1>Escuadrón Gaviota<span>Horda · build 2026-12-27 03:00</span></h1>
+      <h1>Escuadrón Gaviota<span>Horda · build 2026-12-27 03:22</span></h1>
       <button class="alt" id="openControls" type="button">Controles</button>
     </div>
     <div class="foot">
@@ -363,7 +363,7 @@ window.GavGuard = (() => {
       const ext = gl.getExtension('WEBGL_debug_renderer_info');
       gpu = gl.getParameter(ext ? ext.UNMASKED_RENDERER_WEBGL : gl.RENDERER);
     } catch (e) { gpu = 'sin WebGL'; }
-    return ['Escuadrón Gaviota · build 2026-12-27 03:00', navigator.userAgent, 'GPU: ' + gpu,
+    return ['Escuadrón Gaviota · build 2026-12-27 03:22', navigator.userAgent, 'GPU: ' + gpu,
       `Pantalla: ${innerWidth}×${innerHeight} @${devicePixelRatio} · memoria: ${navigator.deviceMemory || '?'} GB`,
       'Cierres seguidos: ' + st.crashes, ...st.lines].join('\n');
   };
@@ -579,8 +579,8 @@ document.getElementById('canvas').addEventListener('webglcontextlost', (e) => {
   // Imágenes desde el primer segundo; el video entra cuando ya está completo, sin frenar el
   // motor. Con ahorro de datos, movimiento reducido o tras un cierre inesperado: solo imágenes.
   const showcase = (() => {
-    const SHOTS = [{"img": "loading/desliza.webp?v=2e4f5d9cd0", "name": "GV-3 Gaviota", "role": "Robot, caza y guardián aéreo", "x": 50, "t": 0.0}, {"img": "loading/transforma.webp?v=aa7e9de376", "name": "GV-3 Gaviota", "role": "Modo caza", "x": 50, "t": 2.067}, {"img": "loading/firelord.webp?v=38053ed989", "name": "Firelord", "role": "Samurái ígneo: fuego y velocidad", "x": 36, "t": 4.533}, {"img": "loading/titan.webp?v=905c31072e", "name": "TITÁN-01", "role": "Coloso naval", "x": 48, "t": 7.4}, {"img": "loading/m9.webp?v=cf151ca0ab", "name": "M-9 Valkyr", "role": "Militar pesado: miniguns y artillería", "x": 36, "t": 9.733}, {"img": "loading/horda.webp?v=47227f1526", "name": "La horda", "role": "Aguanta, mejora y sigue", "x": 50, "t": 12.2}, {"img": "loading/coloso.webp?v=5d2340a20e", "name": "El Coloso", "role": "Jefe cada 5 oleadas", "x": 45, "t": 13.733}];
-    const VIDEO = {"big": {"webm": "loading/video-big.webm?v=f03e78ab60", "mp4": "loading/video-big.mp4?v=15df7d53e0"}, "small": {"webm": "loading/video-small.webm?v=bf9cac8861", "mp4": "loading/video-small.mp4?v=79de9eeaf3"}};
+    const SHOTS = [{"img": "loading/desliza.webp?v=3892ab5e6c", "name": "GV-3 Gaviota", "role": "Robot, caza y guardián aéreo", "x": 50, "t": 0.0}, {"img": "loading/transforma.webp?v=3ecfb56011", "name": "GV-3 Gaviota", "role": "Modo caza", "x": 50, "t": 2.067}, {"img": "loading/firelord.webp?v=13ee897c23", "name": "Firelord", "role": "Samurái ígneo: fuego y velocidad", "x": 36, "t": 4.533}, {"img": "loading/titan.webp?v=7479b3f269", "name": "TITÁN-01", "role": "Coloso naval", "x": 48, "t": 7.4}, {"img": "loading/m9.webp?v=5d60e91218", "name": "M-9 Valkyr", "role": "Militar pesado: miniguns y artillería", "x": 36, "t": 9.733}, {"img": "loading/horda.webp?v=38f2510631", "name": "La horda", "role": "Aguanta, mejora y sigue", "x": 50, "t": 12.2}, {"img": "loading/coloso.webp?v=85e1b3c826", "name": "El Coloso", "role": "Jefe cada 5 oleadas", "x": 45, "t": 13.733}];
+    const VIDEO = {"big": {"webm": "loading/video-big.webm?v=5f24f995ef", "mp4": "loading/video-big.mp4?v=acb392bf70"}, "small": {"webm": "loading/video-small.webm?v=cda900a5f8", "mp4": "loading/video-small.mp4?v=93a2a8a43f"}};
     const TIPS = isTouch ? [
       'BOOST: mantén para correr, dos toques para un dash. En vuelo usa SUBIR y BAJAR.',
       'ATAQUE: mantén para ráfaga. Cerca del enemigo, un toque es espada. Mantén ESPADA para el golpe pesado.',
