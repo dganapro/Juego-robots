@@ -965,3 +965,11 @@ Una sola fuente, `scripts/ui/MoveList.gd`: lee las teclas y el mando del Input M
 - **Resistencia** (`WaveDirector.start_endurance`): 3 vidas, sin aliados, sin reiniciar oleada y sin guardado (cerrar el juego sería una vida gratis). Puntos: bajas × oleada; cadena < 4 s, +5 % por baja hasta ×2; tiempo, 1 × oleada por segundo hasta 90 s por oleada; oleada superada 50 × oleada; sin daño 100 × oleada. Desde la oleada 6 la horda pega 7 % más por oleada (`Zombie.threat`).
 - **TOP** (`Leaderboard`, `RankBoard`, `EnduranceResult`, `tools/online/top.sql`): hoy, semana e histórico, un puesto por jugador. Solo se publica con el botón. El servidor exige que el tiempo haya pasado de verdad, que los puntos sean posibles para la oleada y acepta cada partida una vez. El puntaje se calcula en el equipo del jugador: no frena toda trampa. Moderación: instrucciones al inicio de `top.sql`. Si cambian presupuestos, puntos por enemigo o bonos, actualizar `top.presupuesto` y `top.maximo`.
 - Pruebas: filtros `guerra` (2) y `resistencia` (4). Capturas: `tools/snap_war.tscn -- <carpeta> [touch]` con `--fixed-fps 60`.
+
+## E13 · Ritmo de combate (2026-12-27)
+- **Cortar con dash** (`MechaController.can_dash_cancel`, `pay_dash_cancel`, `cancel_energy_cost` 8): cuesta el dash más 8 de energía. En la espada, los pesados tardan hasta 0,14 s más (`MeleeAttack.HEAVY_CANCEL_DELAY`); pasada media recuperación vuelve a ser gratis. Sin reserva hay que esperar ese momento.
+- **Cañón** (`WeaponSystem.dash_cancel_shot`): un dash en los 0,5 s siguientes deja la recarga en 30 % (ligero) a 60 % (TITÁN-01). El calor y la energía limitan la cadena.
+- **Aterrizaje** (`drained`, `landing_lag`, `_land_energy`): caer con reserva recarga energía a los 0,12 s; si en el aire la energía bajó de un dash, el robot queda clavado 0,36 a 0,6 s según su masa (puede disparar). Solo en forma robot.
+- **Visor**: una marca por dash en el arco de energía, destello blanco al cortar, "SIN IMPULSO" y "ATERRIZAJE PESADO"; el aviso bajó para no tapar las cifras de la mira.
+- Pruebas: filtro `ritmo` (4). En línea, el destello solo lo ve el anfitrión.
+- LevelBench antes de integrar la E12 (7 semillas, piloto al azar): combate 224 → 272 s y Coloso 111 → 150 s de media, 0 caídas. Falta calibrar con personas.

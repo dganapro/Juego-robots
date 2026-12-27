@@ -605,6 +605,19 @@ func _eject_casing(muzzle: Vector3, axis: Vector3) -> void:
 	FX.casing(muzzle - axis * 2.2, side * randf_range(5.0, 8.0) + Vector3.UP * randf_range(4.0, 7.0) + _mecha.velocity * 0.6,
 		floor_y, clampf(sqrt(primary_damage / 14.0), 0.8, 1.7))
 
+## E13: un dash justo tras el cañón corta su recarga (más en los ligeros). El calor y la
+## energía ponen el límite. true si la cortó: QuickBoost cobra la energía extra.
+const SHOT_CANCEL_WINDOW: float = 0.5
+func dash_cancel_shot() -> bool:
+	if _mecha.mode != MechaController.Mode.ROBOT or overheated or _mecha.energy < _mecha.cancel_energy_cost:
+		return false
+	var full: float = secondary_cooldown * secondary_cooldown_mult
+	var left: float = full * lerpf(0.3, 0.6, _mecha.heaviness())
+	if _secondary_cd <= left or full - _secondary_cd > SHOT_CANCEL_WINDOW:
+		return false
+	_secondary_cd = left
+	return true
+
 ## Lanzamisiles de mochila (pieza): salva teledirigida junto al cañón.
 func _fire_missiles() -> void:
 	if missile_count <= 0:

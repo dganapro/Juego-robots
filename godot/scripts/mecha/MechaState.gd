@@ -41,6 +41,8 @@ func pressed(action: StringName) -> bool:
 func try_robot_actions(allow_jump: bool) -> bool:
 	if try_burst():
 		return true
+	if mecha.landing_lag > 0.0:
+		return false   # aterrizaje pesado: solo dispara; lo pulsado al final queda en el búfer
 	if mecha.consume_input(InputSetup.QUICK_BOOST) and mecha.can_quick_boost():
 		go(&"QuickBoost")
 		return true

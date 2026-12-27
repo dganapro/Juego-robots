@@ -11,6 +11,7 @@ extends MechaState
 ##  · Embestida hacia el blanco al empezar, frenada a distancia de corte.
 ##  · Ligero durante el golpe encadena; pesado durante el golpe = lanzador/remate.
 ##  · Desde step.cancel_after: Quick Boost, especial o DISPARO cancelan el golpe.
+##    E13: con dash cuesta energía extra hasta media recuperación, y los pesados tardan más.
 ##  · exit() deja siempre limpio: pose, invulnerabilidades, hoja y estela.
 
 var _step: MeleeStep
@@ -42,6 +43,8 @@ const QUICK_RELEASE: float = 0.18
 ## Fracción de la recuperación del último ligero tras la que el combo se reinicia.
 const RELOOP_RECOVERY: float = 0.5
 const MAX_CHARGE_HOLD: float = 1.35
+## E13: retraso de la cancelación con dash en el robot más pesado (0 en el más ligero).
+const HEAVY_CANCEL_DELAY: float = 0.14
 
 func enter(data: Dictionary) -> void:
 	_melee = mecha.get_node("MeleeSystem") as MeleeSystem
@@ -214,11 +217,15 @@ func physics_update(delta: float) -> void:
 	var cancel_at: float = _step.cancel_after
 	if _melee.had_contact():
 		cancel_at = minf(cancel_at, _step.startup + _step.active * 0.5)
+	var swing_end: float = _step.startup + _step.active
+	if t >= minf(cancel_at + HEAVY_CANCEL_DELAY * mecha.heaviness(), maxf(swing_end, cancel_at)) and mecha.peek_input(InputSetup.QUICK_BOOST):
+		var early: bool = t < swing_end + _step.recovery * 0.5
+		if mecha.can_dash_cancel() if early else mecha.can_quick_boost():
+			mecha.consume_input(InputSetup.QUICK_BOOST)
+			go(&"QuickBoost", {"cancel": early})
+			return
 	if t >= cancel_at:
 		if try_burst():  # cancelar cualquier golpe en Full Burst con la barra llena
-			return
-		if mecha.consume_input(InputSetup.QUICK_BOOST) and mecha.can_quick_boost():
-			go(&"QuickBoost")
 			return
 		if not _special and mecha.peek_input(InputSetup.SPECIAL) and _melee.can_special():
 			mecha.consume_input(InputSetup.SPECIAL)

@@ -15,7 +15,7 @@ const RAMP: float = 0.05
 const RAMP_FROM: float = 0.4
 var _ramp: float = RAMP
 
-func enter(_data: Dictionary) -> void:
+func enter(data: Dictionary) -> void:
 	# Embestida: se decide con la velocidad ANTES del dash (no con la del propio boost).
 	var ab := mecha.get_node_or_null("VehicleAbility") as VehicleAbility
 	var ram: bool = ab != null and ab.ram_dash_ready()
@@ -47,6 +47,9 @@ func enter(_data: Dictionary) -> void:
 	var w := mecha.get_node_or_null("WeaponSystem") as WeaponSystem
 	if w != null:
 		w.add_heat(w.boost_heat)
+	# E13: cortar un golpe, o la recarga del cañón recién disparado, cuesta energía extra.
+	if data.get("cancel", false) or (w != null and w.dash_cancel_shot()):
+		mecha.pay_dash_cancel()
 	# Esquiva relámpago (SR-5): ventana de invulnerabilidad al iniciar el boost.
 	if mecha.boost_iframes > 0.0:
 		mecha.invulnerable_time = maxf(mecha.invulnerable_time, mecha.boost_iframes)
