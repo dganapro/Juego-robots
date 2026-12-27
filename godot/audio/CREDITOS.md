@@ -104,3 +104,6 @@ Mezclados por `tools/audio/mix_sfx.py` a partir de grabaciones **CC0 1.0** (domi
 - warfork-cc0/sounds/weapons/riotgun_fire_strong.ogg
 - warfork-cc0/sounds/weapons/rocket_fire_strong.ogg
 - warfork-cc0/sounds/weapons/rocket_strong_explosion.ogg
+
+## Música
+`audio/music/*.mp3`: composición propia, generada con `tools/audio/make_music.py`. Instrumentos: FluidR3 GM (licencia MIT). `SFX_Radio`: síntesis propia.

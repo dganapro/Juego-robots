@@ -73,6 +73,8 @@ func panel_rect() -> Rect2:
 	var y: float = hud.visor.score_rect().end.y + 8.0
 	if hud.boss_bar_visible():
 		y = 122.0
+	if hud.touch_layout_active():   # deja libres CABINA y la pausa
+		y += 34.0 * k
 	return Rect2((size.x - W * k) * 0.5, y, W * k, 74.0 * k)
 
 func _draw() -> void:

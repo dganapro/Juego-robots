@@ -60,6 +60,9 @@ func _go() -> void:
 	await _shot("hangar_pintado")
 	PilotProfile.set_paint(_hud.hangar_screen.selected_chassis(), "")
 	_hud.hangar_screen.confirm()
+	if OS.get_cmdline_user_args().has("touch"):
+		(main.get_node("TouchControls") as TouchControls).visible = true
+		_hud.set_touch_layout(true)
 	await _wait(6.0)
 	await _shot("intro")
 	_m.max_health = 99999.0
