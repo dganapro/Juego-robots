@@ -231,6 +231,7 @@ func _run_only(group: String) -> void:
 			await _test_map_breakables()
 			await _test_enemy_goes_around()
 			await _test_strays_recalled()
+			await _test_drones_pass_towers()
 			await _test_mission_defend()
 			await _test_mission_chase()
 			await _test_mission_beacons()
@@ -8666,11 +8667,14 @@ func _test_melee_heft() -> void:
 	_check("Peso en los golpes: SR-5 < GV-3 = 1 < TITÁN-01", h.sr5 < 1.0 and is_equal_approx(h.gv3, 1.0) and h.titan01 > 1.25, str(h))
 
 func _test_drone_stays_inside() -> void:
-	await _reset_gv3(Vector3(-110.0, 0.0, -70.0))
-	var d: Zombie = await _spawn_zombie("drone", Vector3(124.0, -6.0, -59.0))   # donde se atascaba
+	# Mismas distancias que con el muro viejo (±120 m), ahora contra el nuevo.
+	var out: float = ArenaMap.HALF + 4.0
+	var me := Vector3(out - 234.0, 0.0, -70.0)
+	await _reset_gv3(me)
+	var d: Zombie = await _spawn_zombie("drone", Vector3(out, -6.0, -59.0))   # donde se atascaba
 	d.health = 1e6
 	for f: int in 480:
-		gv3.global_position = Vector3(-110.0, 0.0, -70.0)
+		gv3.global_position = me
 		await _frames(1)
 	var x: float = absf(d.global_position.x)
 	var dist: float = d.global_position.distance_to(gv3.global_position)
@@ -8765,6 +8769,27 @@ func _test_enemy_goes_around() -> void:
 	z.deactivate()
 	_park_enemies()
 	_check("Mapa: un enemigo con un edificio delante lo rodea", best <= 14.0, "llegó a %.0f m en %.1f s" % [best, t])
+
+## Las torres no atrapan a las Avispas: llegan aunque tengan un edificio de 34 m o una ruina delante.
+func _test_drones_pass_towers() -> void:
+	var far: PackedStringArray = []
+	for c: Array in [[Vector3(-40.0, 14.0, 186.0), Vector3(-40.0, 0.0, 112.0)], [Vector3(64.0, 12.0, 222.0), Vector3(64.0, 0.0, 170.0)],
+			[Vector3(132.0, 8.0, -52.0), Vector3(70.0, 0.0, -52.0)], [Vector3(-74.0, 20.0, -228.0), Vector3(-74.0, 0.0, -160.0)]]:
+		await _reset_gv3(c[1])
+		var d: Zombie = await _spawn_zombie("drone", c[0])
+		d.health = 1e6
+		var best: float = INF
+		for f: int in 600:
+			gv3.global_position = c[1]
+			gv3.health = gv3.max_health
+			await _frames(1)
+			best = minf(best, d.global_position.distance_to(gv3.global_position))
+			if best < 36.0:
+				break
+		if best >= 36.0:
+			far.append("%s se quedó a %.0f m" % [c[0], best])
+		d.queue_free()
+	_check("Mapa: las Avispas rodean torres y ruinas hasta llegar al mecha", far.is_empty(), "%s" % [far])
 
 func _test_strays_recalled() -> void:
 	await _reset_gv3(Vector3(200.0, 0.0, 10.0))

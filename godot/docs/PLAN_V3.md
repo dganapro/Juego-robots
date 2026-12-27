@@ -983,4 +983,4 @@ Una sola fuente, `scripts/ui/MoveList.gd`: lee las teclas y el mando del Input M
 - **Música** (`MusicDirector`, `tools/audio/make_music.py`): calma, combate, jefe y victoria. En web la toca la página (`window.GavMusic`) desde `music/`, fuera del `.pck`.
 - **Radio** (`RadioScript`): toda la historia en un archivo. **Taller** (`PilotProfile`, `WorkshopPanel`): nivel 1 a 20, kit de salida de hasta 4 piezas y 8 pinturas, en `user://piloto.cfg`.
 - **Corregido**: un blanco liberado rompía `WeaponSystem`; al repetir una oleada desde la 2 no había pausa.
-- Pruebas: filtro `misiones` (12); se aceptan varios filtros separados por coma. Medidor: `LevelBench -- --missions=1`. Capturas: `tools/snap_missions.tscn -- <carpeta> [touch]` con `--fixed-fps 60`.
+- Pruebas: filtro `misiones` (13); se aceptan varios filtros separados por coma. Medidor: `LevelBench -- --missions=1`. Capturas: `tools/snap_missions.tscn -- <carpeta> [touch]` con `--fixed-fps 60`.
