@@ -10,6 +10,8 @@ extends Zombie
 
 signal part_broken(part: BossPart)
 signal roar(boss: BossZombie)
+## Fase 2 (66 % de vida) y 3 (33 %): ataca más seguido y siembra charcos de ácido.
+signal phase_changed(phase: int)
 
 const HEAD_BONUS: float = 1.6
 const BODY_ARMOR: float = 0.55
@@ -33,6 +35,11 @@ var _from: Vector3
 var _to: Vector3
 var _roars: int = 0
 var _far_t: float = 0.0
+var stage: int = 1
+## Durante su entrada (BossCinema) ruge sin llamar refuerzos y no recibe daño.
+var entering: bool = false
+const STAGE_HASTE: Array[float] = [1.0, 1.0, 1.25, 1.5]
+const POOLS: Array[int] = [0, 0, 5, 8]
 
 func _ready() -> void:
 	super._ready()
@@ -102,6 +109,8 @@ func activate(pos: Vector3) -> void:
 	attack = &""
 	_roars = 0
 	_far_t = 0.0
+	stage = 1
+	entering = false
 	_cds = {&"smash": 1.0, &"charge": 5.0, &"barrage": 3.0, &"leap": 8.0}
 	collision_mask = CollisionLayers.ENEMY_BODY_MASK
 	for p: BossPart in parts.values():
@@ -140,7 +149,7 @@ func _on_part_broken(p: BossPart) -> void:
 # =====================================================================
 func take_damage(amount: float, hit_position: Vector3, _knockback: Vector3 = Vector3.ZERO, heavy: bool = false,
 		source_position: Vector3 = Vector3.ZERO, poise_multiplier: float = 1.0, break_damage: float = -1.0) -> void:
-	if not active:
+	if not active or entering:
 		return
 	amount *= (BODY_ARMOR if has_part(&"helm") else BODY_ARMOR * HEAD_BONUS) / maxf(toughness, 0.1)
 	super.take_damage(amount, hit_position, Vector3.ZERO, heavy, source_position, poise_multiplier, break_damage)
@@ -199,7 +208,8 @@ func _tune_pose(p: Array) -> Array:
 func _physics_process(delta: float) -> void:
 	if active and not dying and not net_puppet:
 		for k: StringName in _cds:
-			_cds[k] = maxf(_cds[k] - delta, 0.0)
+			_cds[k] = maxf(_cds[k] - delta * STAGE_HASTE[stage], 0.0)
+		_update_stage()
 		if attack == &"charge" and _move_t > 0.0:
 			_charge_step(delta)
 			return
@@ -209,6 +219,24 @@ func _physics_process(delta: float) -> void:
 	super._physics_process(delta)
 	if active and state == Z.WINDUP:
 		_update_ring()
+
+func _update_stage() -> void:
+	var hp: float = health / data.max_health
+	var now: int = 3 if hp < 0.33 else (2 if hp < 0.66 else 1)
+	if now <= stage:
+		return
+	stage = now
+	FX.shockwave(get_aim_point(), 26.0, Color(0.6, 1.0, 0.25))
+	GameFeelManager.add_trauma(0.7, global_position, true)
+	_play(&"groan", 0.45)
+	# Charcos alrededor de quien pelea: hay que moverse, saltar o volar.
+	var who: Array[Node3D] = Zombie.victims(get_tree())
+	for i: int in POOLS[stage]:
+		var c: Vector3 = who[i % who.size()].global_position if not who.is_empty() else global_position
+		var a: float = TAU * i / POOLS[stage] + randf() * 0.5
+		var r: float = 0.0 if i == 0 else randf_range(12.0, 34.0)
+		AcidPool.spawn(self, c + Vector3(cos(a), 0.0, sin(a)) * r)
+	phase_changed.emit(stage)
 
 func _windup_time() -> float:
 	return float(WINDUP.get(attack, data.attack_windup))
@@ -281,7 +309,8 @@ func _strike() -> void:
 		&"roar":
 			FX.shockwave(get_aim_point(), 22.0, data.color_glow)
 			GameFeelManager.add_trauma(0.6, global_position, true)
-			roar.emit(self)
+			if not entering:
+				roar.emit(self)
 			_finish_attack()
 		_:
 			_finish_attack()
@@ -295,6 +324,7 @@ func _slam(at: Vector3, r: float, dmg: float) -> void:
 	FX.hit_flash(at + Vector3.UP * 2.0, r * 1.2, Color(1.0, 0.6, 0.3), 0.25)
 	FX.dust(at, 2.4)
 	GameFeelManager.add_trauma(0.7, at, true)
+	Breakable.smash(get_tree(), at, r * 0.8)
 	for pl: Node3D in Zombie.victims(get_tree()):
 		var d := Vector2(pl.global_position.x - at.x, pl.global_position.z - at.z).length()
 		# Saltar o volar esquiva el pisotón.
@@ -310,6 +340,7 @@ func _charge_step(delta: float) -> void:
 	_state_t += delta
 	velocity = Vector3(_charge_dir.x, 0.0, _charge_dir.z) * data.move_speed * 5.0 + Vector3.DOWN * 12.0
 	rotation.y = lerp_angle(rotation.y, atan2(-_charge_dir.x, -_charge_dir.z), 1.0 - exp(-10.0 * delta))
+	Breakable.smash(get_tree(), global_position + _charge_dir * 5.0, 5.0)
 	move_and_slide()
 	for pl: Node3D in Zombie.victims(get_tree()):
 		if not _charge_hit.has(pl.get_instance_id()) and pl.global_position.distance_to(global_position) < data.height * 0.62:

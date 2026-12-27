@@ -12,8 +12,8 @@ const BURST_GAP: float = 0.13
 const ORBIT_SPEED: float = 0.55
 const MIN_ALT: float = 6.0
 const MAX_ALT: float = 24.0
-## No sale de la arena (muros a ±120 m): fuera quedaba atascada y la oleada no terminaba nunca.
-const BOUND: float = 114.0
+## No sale de la arena: fuera de los muros quedaba atascada y la oleada no terminaba nunca.
+const BOUND: float = ArenaMap.HALF - 6.0
 
 static var _shooters: int = 0
 static var _body_mesh: ArrayMesh
@@ -39,6 +39,10 @@ func activate(pos: Vector3) -> void:
 func deactivate() -> void:
 	_end_burst()
 	super.deactivate()
+
+## El contador es de clase: si la escena se recarga con una Avispa disparando, hay que devolver el turno.
+func _exit_tree() -> void:
+	_end_burst()
 
 func _die(hit_position: Vector3) -> void:
 	_end_burst()

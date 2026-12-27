@@ -697,7 +697,7 @@ static func _build_zombies() -> void:
 	c.boss = true
 	c.role = ZombieData.Role.BRUTE
 	c.height = 17.0
-	c.max_health = 5200.0
+	c.max_health = 7200.0
 	c.poise = 99999.0
 	c.move_speed = 9.0
 	c.acceleration = 12.0
@@ -787,6 +787,7 @@ static func _build_levels() -> void:
 	l.last_wave = 5
 	l.tutorial = true
 	l.budget_mult = [1.0, 1.5, 1.7, 1.5, 1.2]   # medido con tools/bench/LevelBench: antes no apretaba hasta el Coloso
+	l.missions = ["", "defend", "chase", "beacons", ""]   # la 5 es el Coloso
 	_save(l, LevelData.DIR + "level_01.tres")
 
 # =====================================================================

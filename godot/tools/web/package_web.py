@@ -102,12 +102,25 @@ def write_shell(out: str, engine_js: str, config: dict, parts: list, build: str,
     if os.path.isfile(SHADERS):
         shutil.copy2(SHADERS, os.path.join(out, "index.shaders.json"))
         shaders = json.dumps("index.shaders.json?v=" + hashlib.sha1(open(SHADERS, "rb").read()).hexdigest()[:10])
+    copy_music(out)
     shell = loading_screen(shell, out)
     shell = shell.replace("__PCK_SIZE__", str(os.path.getsize(os.path.join(out, "index.pck.js"))))
     shell = shell.replace("__EXTENSIONS__", json.dumps(engine_extensions(engine_js)))
     shell = shell.replace("__SHADERS__", shaders).replace("__PARTS__", json.dumps(parts)).replace("__CONFIG__", json.dumps(config)).replace("__BUILD__", build)
     with open(os.path.join(out, "index.html"), "w", encoding="utf-8") as f:
         f.write(shell)
+
+
+def copy_music(out: str) -> None:
+    """La música va fuera del .pck: la página la reproduce por partes (window.GavMusic)."""
+    dst = os.path.join(out, "music")
+    if os.path.isdir(dst):
+        shutil.rmtree(dst)
+    os.makedirs(dst)
+    src = os.path.join(ROOT, "audio", "music")
+    for name in sorted(os.listdir(src)):
+        if name.endswith(".mp3"):
+            shutil.copy2(os.path.join(src, name), os.path.join(dst, name))
 
 
 def loading_screen(shell: str, out: str) -> str:

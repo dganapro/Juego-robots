@@ -625,6 +625,9 @@ func _build_settings(area: Control) -> Control:
 	_slider(aud, "Volumen general", Settings.master_volume, 0.0, 1.0, 0.05, func(v: float) -> void:
 		Settings.master_volume = v
 		Settings.apply(), true)
+	_slider(aud, "Música", Settings.music_volume, 0.0, 1.0, 0.05, func(v: float) -> void:
+		Settings.music_volume = v
+		Settings.apply(), true)
 	_slider(aud, "Efectos (disparos, golpes, zombis)", Settings.sfx_volume, 0.0, 1.0, 0.05, func(v: float) -> void:
 		Settings.sfx_volume = v
 		Settings.apply(), true)

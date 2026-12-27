@@ -444,8 +444,14 @@ class Radar extends Control:
 				draw_colored_polygon(PackedVector2Array([q + Vector2(0, -u), q + Vector2(u, 0), q + Vector2(0, u), q + Vector2(-u, 0)]), Color(1.0, 0.55, 0.15, col.a))
 			else:
 				draw_circle(q, (2.6 if far else 3.4) * s, col)
+			if e is MissionTarget:   # objetivo: cuadro naranja
+				draw_rect(Rect2(q - Vector2(6, 6) * s, Vector2(12, 12) * s), Color(1.0, 0.72, 0.2), false, 2.5)
 			if e == locked:
 				draw_arc(q, 7.5 * s, 0.0, TAU, 12, Color(1, 1, 1, 0.9), 1.5)
+		if hud.mission != null and is_instance_valid(hud.mission.reactor):
+			var g: Vector2 = c + project(me, hud.mission.reactor.global_position, rig.yaw, VisorHUD.RADAR_RANGE) * rr
+			draw_circle(g, 6.0 * s, Color(0.4, 0.95, 1.0))
+			draw_arc(g, 9.0 * s, 0.0, TAU, 16, Color(0.4, 0.95, 1.0, 0.7), 2.0)
 		var t: float = 7.0 * s
 		var turn: float = -angle_difference(rig.yaw, hud.mecha.facing_yaw)
 		var tri := PackedVector2Array([Vector2(0, -t), Vector2(t * 0.65, t * 0.75), Vector2(0, t * 0.35), Vector2(-t * 0.65, t * 0.75)])

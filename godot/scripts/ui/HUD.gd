@@ -135,6 +135,14 @@ var squad: SquadController
 var coach: TutorialCoach
 var result: LevelResult
 var telemetry: Telemetry
+## Misiones, radio, cine del Coloso y música: solo en la partida de verdad (_is_real_match).
+var mission: MissionDirector
+var mission_hud: MissionHUD
+var cinema: BossCinema
+var music: MusicDirector
+var _run_xp: int = 0
+var _run_unlocked: PackedStringArray = []
+var _xp_kills: int = 0
 var _touch_layout_on: bool = false
 
 func _ready() -> void:
@@ -147,6 +155,8 @@ func _ready() -> void:
 			var c := load("res://data/chassis/" + f) as ChassisData
 			if c != null:
 				_chassis_list.append(c)
+				if _is_real_match():
+					PilotProfile.apply_paint(c)
 	_chassis_list.sort_custom(func(a: ChassisData, b: ChassisData) -> bool: return int(a.style) < int(b.style))
 	_build()
 	_boss_bar = BossBar.new()
@@ -582,8 +592,14 @@ func _bind() -> void:
 			telemetry.name = "Telemetry"
 			add_child(telemetry)
 			telemetry.bind(director, mecha)
+			_make_profile()
+			music = MusicDirector.new()
+			music.name = "MusicDirector"
+			music.hud = self
+			add_child(music)
 		if _saves_run():
 			_make_squad()
+			make_missions()
 			director.wave_cleared.connect(func(_w: int) -> void: save_run())
 			director.wave_started.connect(func(_w: int) -> void: save_run(true))
 			director.prewarm()
@@ -983,6 +999,48 @@ func _make_squad() -> void:
 	get_parent().add_child.call_deferred(squad)
 	Settings.changed.connect(refresh_squad)
 
+## Objetivos de las oleadas, radio y cine del Coloso (partida local; las pruebas lo piden aparte).
+func make_missions() -> void:
+	mission = MissionDirector.new()
+	mission.name = "MissionDirector"
+	add_child(mission)
+	mission.bind(director, mecha)
+	mission_hud = MissionHUD.new()
+	_root.add_child(mission_hud)
+	mission_hud.bind(self, mission)
+	mission.objective_done.connect(_on_objective_done)
+	mission.objective_failed.connect(func(_k: String) -> void: _show_banner("REACTOR PERDIDO · SE REPITE LA OLEADA", C_DANGER))
+	cinema = BossCinema.new()
+	add_child(cinema)
+	cinema.bind(self)
+
+func _on_objective_done(_kind: String) -> void:
+	_show_banner("OBJETIVO CUMPLIDO", C_OK)
+	_give_xp(PilotProfile.XP_OBJECTIVE)
+
+# =====================================================================
+# Progreso del piloto
+# =====================================================================
+func _make_profile() -> void:
+	director.wave_started.connect(func(w: int) -> void:
+		if w == 1:
+			_run_xp = 0
+			_run_unlocked = []
+			_xp_kills = 0)
+	director.wave_cleared.connect(func(w: int) -> void:
+		_give_xp(PilotProfile.XP_WAVE + PilotProfile.XP_WAVE_STEP * mini(w, 12) + PilotProfile.XP_KILL * maxi(director.kills - _xp_kills, 0))
+		_xp_kills = director.kills)
+	if build != null:
+		build.part_equipped.connect(func(part: PartData, _salvaged: bool) -> void:
+			if PilotProfile.discover(part.id):
+				_push_feed("AL TALLER: %s" % part.display_name.to_upper(), "Disponible para tu kit de salida", PartData.rarity_color(part.rarity)))
+
+func _give_xp(n: int) -> void:
+	_run_xp += n
+	var got: PackedStringArray = PilotProfile.gain(n)
+	_run_unlocked.append_array(got)
+	_push_feed("+%d XP" % n, "Piloto nivel %d%s" % [PilotProfile.level(), " · " + ", ".join(got) if not got.is_empty() else ""], C_OK)
+
 func refresh_squad() -> void:
 	if squad != null and squad.is_inside_tree() and director != null and director.is_running():
 		squad.set_count(Settings.squad_size)
@@ -1048,6 +1106,8 @@ func _on_hangar_closed() -> void:
 		_show_banner("PARTIDA RECUPERADA · OLEADA %d" % (director.wave + 1), C_OK)
 		_resume_run = {}
 	elif director != null and not director.is_running() and _first_hangar_done:
+		if _saves_run():
+			PilotProfile.equip_kit(build)
 		director.start(hangar_screen.chosen_level())
 		_show_banner("PREPARADO · LA HORDA SE ACERCA", C_WARN)
 		_maybe_coach()
@@ -1076,22 +1136,28 @@ func _on_level_completed(level: LevelData) -> void:
 	var guest: bool = NetSession.is_client() or director.net_proxy != null
 	var time: float = 0.0 if guest else director.combat_time
 	var best: bool = LevelProgress.record(level.number, time)
+	if _is_real_match():
+		_give_xp(PilotProfile.XP_LEVEL)
 	# Primero se ve caer al último enemigo.
 	await get_tree().create_timer(RESULT_DELAY_S, false).timeout
 	if director.phase != WaveDirector.Phase.VICTORY or result.visible:
 		return
 	result.open(level, time, director.kills, director.score, best, "guest" if guest else ("host" if NetSession.is_online() else ""))
+	if _is_real_match():
+		result.show_progress(_run_xp, _run_unlocked)
 
 func _continue_survival() -> void:
 	_close_result()
 	director.continue_survival()
 
-## Desde cero y con el mismo robot: sin mejoras ni piezas, para que la marca sea comparable.
+## Desde cero y con el mismo robot: sin mejoras y solo con el kit de salida, para que la marca sea comparable.
 func _repeat_level() -> void:
 	var level: LevelData = director.level
 	_close_result()
 	(mecha.get_node("Upgrades") as UpgradeManager).set_levels({})
 	build.from_ids([])
+	if _saves_run():
+		PilotProfile.equip_kit(build)
 	mecha.health = mecha.max_health
 	mecha.energy = mecha.max_energy
 	mecha.health_changed.emit(mecha.health, mecha.max_health)

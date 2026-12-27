@@ -12,6 +12,12 @@ const VIEWS: Array = [
 	["muro", Vector3(60.0, 7.0, -80.0), Vector3(95.0, 6.0, -112.0)],
 	["pasarela", Vector3(-40.0, 12.0, -95.0), Vector3(-30.0, 15.0, -120.0)],
 	["aerea", Vector3(0.0, 120.0, 140.0), Vector3(0.0, 0.0, 0.0)],
+	["mapa", Vector3(0.0, 330.0, 300.0), Vector3(0.0, 0.0, 20.0)],
+	["planta", Vector3(26.0, 12.0, -100.0), Vector3(0.0, 9.0, -182.0)],
+	["puerto", Vector3(118.0, 16.0, 40.0), Vector3(190.0, 6.0, -20.0)],
+	["aerodromo", Vector3(-150.0, 14.0, 130.0), Vector3(-190.0, 4.0, 0.0)],
+	["barrio", Vector3(10.0, 12.0, 112.0), Vector3(-30.0, 14.0, 190.0)],
+	["caido", Vector3(-150.0, 12.0, -146.0), Vector3(-196.0, 11.0, -196.0)],
 ]
 
 var _frames: int = 0
@@ -29,6 +35,9 @@ func _initialize() -> void:
 	else:
 		arena = (load("res://scenes/arena/Arena.tscn") as PackedScene).instantiate()
 	get_root().add_child(arena)
+	if OS.get_environment("CEL") != "":
+		ArtStyle.set_style.call_deferred(ArtStyle.Style.CEL)
+		ArtStyle.apply_scene.call_deferred(arena, true)
 	# 3.er argumento opcional: familia de Decor/Industrial a ocultar ("todo" = todas) para medir su coste.
 	if args.size() > 2:
 		var ind: Node = arena.find_child("Industrial", true, false)

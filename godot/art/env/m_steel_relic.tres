@@ -1,0 +1,16 @@
+[gd_resource type="ShaderMaterial" format=3]
+
+[ext_resource type="Shader" path="res://art/env/steel.gdshader" id="1_yptj2"]
+
+[resource]
+render_priority = 0
+shader = ExtResource("1_yptj2")
+shader_parameter/paint_color = Color(0.3, 0.33, 0.36, 1)
+shader_parameter/rust_color = null
+shader_parameter/rib_frequency = null
+shader_parameter/rib_strength = 0.0
+shader_parameter/rust = 0.6
+shader_parameter/hazard = null
+shader_parameter/grime_color = null
+shader_parameter/grime = null
+shader_parameter/grime_height = 9.0

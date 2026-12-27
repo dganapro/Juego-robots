@@ -332,6 +332,8 @@ func _update_aim() -> void:
 		aim_point = origin + dir * _aim_override_dist
 
 	# Con fijación: conservar el blanco mientras siga dentro del cono amplio
+	if not is_instance_valid(target):   # un blanco liberado (transporte, baliza) no se puede pasar a una función tipada
+		target = null
 	if hard_lock and _is_valid_target(target, origin, dir, hard_lock_cone_deg, hard_lock_range):
 		return
 	_reacquire_t -= get_physics_process_delta_time()

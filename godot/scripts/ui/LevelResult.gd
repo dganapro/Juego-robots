@@ -8,7 +8,7 @@ signal repeat_pressed
 
 ## Los botones esperan esto: al aparecer, el jugador todavía está pulsando ataque o salto.
 const GUARD_S: float = 0.7
-const BOX := Vector2(760, 520)
+const BOX := Vector2(760, 560)
 
 var _title: Label
 var _sub: Label
@@ -88,6 +88,13 @@ func open(level: LevelData, time: float, kills: int, score: int, new_best: bool,
 	_guard = GUARD_S
 	_enable(false)
 	visible = true
+
+## Experiencia ganada en la partida y lo que se abrió en el taller.
+func show_progress(gained: int, unlocked: PackedStringArray) -> void:
+	var r: Dictionary = PilotProfile.rank(PilotProfile.xp())
+	_row("Piloto nivel %d" % r.level, "+%d XP" % gained)
+	if not unlocked.is_empty():
+		_record.text += ("\n" if _record.text != "" else "") + "Nuevo en el taller: " + ", ".join(unlocked)
 
 func close() -> void:
 	visible = false
