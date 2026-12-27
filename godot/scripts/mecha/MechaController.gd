@@ -1389,6 +1389,9 @@ func set_melee_pose(active: bool, t: float = 0.0, sweep: int = 1, spin: float = 
 	_melee_sweep = sweep
 	_melee_spin = spin
 
+func is_dual_blade() -> bool:
+	return chassis != null and chassis.melee != null and chassis.melee.dual_wield
+
 func get_pivot(pivot_name: StringName) -> Node3D:
 	return _pivots.get(pivot_name) as Node3D
 
@@ -1589,19 +1592,8 @@ func _animate_robot(delta: float) -> void:
 	if _fold_running or _gerwalk(mode):
 		_pose.neutral()   # el plegado manda en las piernas; el corte de espada sigue libre
 	var tuck: float = deg_to_rad(62.0 if guardian else 18.0)
-	var melee: Dictionary = {"active": _melee_active, "arm": 0.0, "arm_z": 0.0, "twist": 0.0}
-	if _melee_active:
-		# Barrido de espada con el brazo izquierdo: levantar → cortar a través.
-		var t: float = _melee_t
-		var wind: float = ease(clampf(t / 0.3, 0.0, 1.0), 0.5)
-		var cut: float = ease(clampf((t - 0.3) / 0.35, 0.0, 1.0), -2.0)
-		if _melee_sweep == 0:
-			melee.arm = lerpf(PI * 0.95, PI * 0.25, cut) if t > 0.3 else lerpf(0.0, PI * 0.95, wind)
-		else:
-			var s: float = float(_melee_sweep)
-			melee.arm = PI * 0.5
-			melee.arm_z = lerpf(-1.1 * s, 1.0 * s, cut) if t > 0.3 else lerpf(0.0, -1.1 * s, wind)
-			melee.twist = lerpf(0.45 * s, -0.5 * s, cut) if t > 0.3 else lerpf(0.0, 0.45 * s, wind)
+	# Postura de cuerpo entero según el golpe (MeleePoses).
+	var melee: Dictionary = MeleePoses.sample(_melee_sweep, _melee_t) if _melee_active else {"active": false}
 	_pose.update(delta, tuck, melee)
 
 # --- Lecturas para MechaPose ---

@@ -89,3 +89,4 @@ func _warm_fx() -> void:
 	FX.ground_stain(p, 1.0)
 	FX.hit_flash(p, 2.0, Color(1.0, 0.8, 0.4))
 	FX.smoke(p, 2.0)
+	CombatFX.fireball(p, 2.0)

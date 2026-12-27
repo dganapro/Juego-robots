@@ -90,7 +90,9 @@ static func _build_melee() -> void:
 	gv.combo = [
 		_step("Corte", 55.0, 0.09, 0.10, 0.20, 9.0, 150.0, 20.0, 1),
 		_step("Revés", 60.0, 0.08, 0.10, 0.20, 9.0, 150.0, 16.0, -1),
-		_step("Estocada", 125.0, 0.14, 0.12, 0.34, 11.0, 70.0, 34.0, 0, true, 26.0),
+		_step("Tajo cruzado", 66.0, 0.09, 0.10, 0.20, 9.5, 150.0, 18.0, 2),
+		_step("Ascendente", 72.0, 0.10, 0.10, 0.22, 9.5, 130.0, 16.0, 3, false, 16.0),
+		_step("Estocada", 150.0, 0.16, 0.12, 0.36, 12.0, 70.0, 36.0, 4, true, 30.0),
 	]
 	gv.special = MeleeData.Special.DRILL_DASH
 	gv.special_name = "Barrena"
@@ -110,8 +112,9 @@ static func _build_melee() -> void:
 	sr.combo = [
 		_step("Tajo", 38.0, 0.06, 0.08, 0.14, 8.0, 140.0, 22.0, 1),
 		_step("Contratajo", 38.0, 0.05, 0.08, 0.14, 8.0, 140.0, 18.0, -1),
-		_step("Cruz", 48.0, 0.06, 0.10, 0.16, 8.5, 160.0, 18.0, 1),
-		_step("Relámpago", 95.0, 0.10, 0.12, 0.28, 10.0, 90.0, 38.0, 0, true, 22.0),
+		_step("Cruz", 48.0, 0.06, 0.10, 0.16, 8.5, 160.0, 18.0, 2),
+		_step("Molino", 58.0, 0.08, 0.16, 0.16, 8.5, 360.0, 14.0, 5),
+		_step("Relámpago", 105.0, 0.10, 0.12, 0.28, 10.5, 90.0, 38.0, 4, true, 24.0),
 	]
 	sr.combo_window = 0.3
 	sr.special = MeleeData.Special.STATIC_BURST
@@ -131,9 +134,11 @@ static func _build_melee() -> void:
 	var tv := MeleeData.new()
 	tv.weapon_name = "Espada pesada de alta frecuencia"
 	tv.combo = [
-		_step("Tajo pesado", 78.0, 0.13, 0.12, 0.26, 10.5, 160.0, 16.0, 1, false, 18.0),
+		_step("Tajo pesado", 78.0, 0.13, 0.12, 0.26, 10.5, 160.0, 16.0, 2, false, 18.0),
 		_step("Revés pesado", 86.0, 0.12, 0.12, 0.26, 10.5, 160.0, 14.0, -1, false, 18.0),
-		_step("Rompeblindaje", 160.0, 0.22, 0.14, 0.40, 12.0, 90.0, 24.0, 0, true, 30.0),
+		_step("Barrido", 90.0, 0.13, 0.12, 0.26, 11.0, 180.0, 14.0, 1, false, 20.0),
+		_step("Alzamiento", 98.0, 0.15, 0.12, 0.28, 11.0, 130.0, 14.0, 3, false, 20.0),
+		_step("Rompeblindaje", 185.0, 0.22, 0.14, 0.40, 12.0, 90.0, 24.0, 0, true, 30.0),
 	]
 	tv.special = MeleeData.Special.SLASH_WAVE
 	tv.special_name = "Onda de tajo"
@@ -155,7 +160,10 @@ static func _build_melee() -> void:
 	t1.weapon_name = "Hoja de plasma naval"
 	t1.combo = [
 		_step("Barrido naval", 130.0, 0.20, 0.14, 0.34, 13.0, 200.0, 12.0, 1, false, 24.0),
-		_step("Martillo de quilla", 220.0, 0.30, 0.14, 0.46, 13.0, 110.0, 16.0, 0, true, 34.0),
+		_step("Contrabarrido", 135.0, 0.20, 0.14, 0.34, 13.0, 200.0, 12.0, -1, false, 24.0),
+		_step("Izada de ancla", 145.0, 0.22, 0.14, 0.36, 13.0, 130.0, 12.0, 3, false, 24.0),
+		_step("Remolino naval", 160.0, 0.24, 0.24, 0.36, 13.0, 360.0, 10.0, 5, false, 28.0),
+		_step("Martillo de quilla", 240.0, 0.30, 0.14, 0.46, 13.0, 110.0, 16.0, 0, true, 34.0),
 	]
 	t1.combo_window = 0.4
 	t1.special = MeleeData.Special.OVERLOAD_SPIN
@@ -178,11 +186,11 @@ static func _build_melee() -> void:
 	ig.weapon_name = "Puños ígneos"
 	ig.archetype = MeleeData.Archetype.FISTS
 	ig.combo = [
-		_step("Jab", 32.0, 0.04, 0.07, 0.11, 7.0, 110.0, 24.0, 1, false, 9.0, 0.035),
-		_step("Directo", 34.0, 0.04, 0.07, 0.11, 7.0, 110.0, 20.0, -1, false, 9.0, 0.035),
+		_step("Jab", 32.0, 0.04, 0.07, 0.11, 7.0, 110.0, 24.0, 4, false, 9.0, 0.035),
+		_step("Directo", 34.0, 0.04, 0.07, 0.11, 7.0, 110.0, 20.0, 7, false, 9.0, 0.035),
 		_step("Gancho", 42.0, 0.05, 0.08, 0.13, 7.5, 140.0, 18.0, 1, false, 11.0, 0.04),
-		_step("Patada giratoria", 58.0, 0.06, 0.10, 0.16, 8.5, 230.0, 16.0, 1, false, 14.0, 0.05),
-		_gb4(_step("Uppercut ígneo", 105.0, 0.08, 0.10, 0.26, 8.0, 120.0, 26.0, 0, true, 10.0), 13.0, 9.0, 120.0, 0.0, 0.0, 0.0, 4.0),
+		_step("Patada giratoria", 58.0, 0.06, 0.10, 0.16, 8.5, 230.0, 16.0, 5, false, 14.0, 0.05),
+		_gb4(_step("Uppercut ígneo", 105.0, 0.08, 0.10, 0.26, 8.0, 120.0, 26.0, 3, true, 10.0), 13.0, 9.0, 120.0, 0.0, 0.0, 0.0, 4.0),
 	]
 	ig.combo_window = 0.32
 	ig.special = MeleeData.Special.ERUPTION
@@ -207,10 +215,10 @@ static func _build_melee() -> void:
 	kp.archetype = MeleeData.Archetype.BEAM_SABER
 	kp.combo = [
 		_step("Iai", 40.0, 0.05, 0.07, 0.12, 8.5, 150.0, 26.0, 1, false, 10.0, 0.04),
-		_step("Kesa", 42.0, 0.05, 0.07, 0.12, 8.5, 150.0, 22.0, -1, false, 10.0, 0.04),
-		_step("Gyaku", 46.0, 0.05, 0.08, 0.13, 8.5, 160.0, 20.0, 1, false, 11.0, 0.04),
-		_step("Tsuki", 58.0, 0.06, 0.08, 0.16, 10.0, 60.0, 36.0, 0, false, 16.0, 0.05),
-		_gb4(_step("Tajo ígneo", 100.0, 0.08, 0.10, 0.26, 9.0, 200.0, 24.0, 1, true, 12.0), 12.0, 8.0, 120.0, 0.0, 0.0, 0.0, 4.0),
+		_step("Kesa", 42.0, 0.05, 0.07, 0.12, 8.5, 150.0, 22.0, 2, false, 10.0, 0.04),
+		_step("Gyaku", 46.0, 0.05, 0.08, 0.13, 8.5, 160.0, 20.0, 3, false, 11.0, 0.04),
+		_step("Tsuki", 58.0, 0.06, 0.08, 0.16, 10.0, 60.0, 36.0, 4, false, 16.0, 0.05),
+		_gb4(_step("Tajo ígneo", 100.0, 0.08, 0.10, 0.26, 9.0, 200.0, 24.0, 2, true, 12.0), 12.0, 8.0, 120.0, 0.0, 0.0, 0.0, 4.0),
 	]
 	kp.combo_window = 0.34
 	kp.special = MeleeData.Special.INFERNO_DASH
@@ -234,8 +242,9 @@ static func _build_melee() -> void:
 	vk.combo = [
 		_step("Tajo derecho", 44.0, 0.06, 0.08, 0.14, 8.0, 150.0, 22.0, 1, false, 14.0, 0.04),
 		_step("Tajo izquierdo", 46.0, 0.06, 0.08, 0.14, 8.0, 150.0, 20.0, -1, false, 14.0, 0.04),
-		_step("Doble cruz", 62.0, 0.07, 0.10, 0.18, 8.5, 190.0, 18.0, 1, false, 18.0, 0.05),
-		_gb4(_step("Empuje térmico", 110.0, 0.10, 0.10, 0.28, 9.0, 120.0, 30.0, 0, true, 30.0), 0.0, 0.0, 130.0, 0.0, 0.0, 0.0, 4.0),
+		_step("Doble cruz", 62.0, 0.07, 0.10, 0.18, 8.5, 190.0, 18.0, 2, false, 18.0, 0.05),
+		_step("Molino térmico", 68.0, 0.09, 0.16, 0.18, 8.5, 360.0, 14.0, 5, false, 18.0, 0.05),
+		_gb4(_step("Empuje térmico", 110.0, 0.10, 0.10, 0.28, 9.0, 120.0, 30.0, 4, true, 30.0), 0.0, 0.0, 130.0, 0.0, 0.0, 0.0, 4.0),
 	]
 	vk.combo_window = 0.36
 	vk.special = MeleeData.Special.BERSERKER

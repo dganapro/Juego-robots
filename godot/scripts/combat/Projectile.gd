@@ -22,7 +22,8 @@ var poise_multiplier: float = 1.0
 ## Misiles: blanco a perseguir y giro máximo (rad/s). null = recto.
 var homing_target: Node3D = null
 var turn_rate: float = 0.0
-## Forma especial ("shuriken": estrella plana que gira) y giro (rad/s).
+## Forma: "" trazadora · "beam" · "plasma" · "shell" · "missile" (ProjectileMesh) · "shuriken"
+## (estrella plana que gira). spin = giro (rad/s).
 var shape: String = ""
 var spin: float = 0.0
 ## Punto de salida (lectura de pruebas y depuración).
@@ -52,6 +53,21 @@ static var recycled_total: int = 0
 var _mi: MeshInstance3D
 var _star: MeshInstance3D
 var _light: OmniLight3D
+# E12 · Misil: expulsión → encendido → vuelo en espiral que se cierra al llegar.
+const EJECT_TIME: float = 0.13
+const MISSILE_ACCEL: float = 150.0
+const MISSILE_TOP: float = 165.0
+## Apertura de la espiral (tangente del ángulo) y distancia a la que se cierra (m).
+const SPIRAL: float = 0.34
+const SPIRAL_CLOSE: float = 26.0
+## Radio en el que un misil sin blanco busca otro enemigo.
+const RETARGET_RADIUS: float = 60.0
+## Metros entre nubes de la estela.
+const TRAIL_STEP: float = 1.7
+var _flame: MeshInstance3D
+var _age: float = 0.0
+var _phase: float = 0.0
+var _trail_d: float = 0.0
 var _active: bool = false
 ## Disparo de un aliado (SquadController): su impacto va con GameFeelManager.ally_ctx.
 var from_ally: bool = false
@@ -154,6 +170,9 @@ func _reset() -> void:
 	spin = 0.0
 	shape = ""
 	rotation = Vector3.ZERO
+	_age = 0.0
+	_trail_d = 0.0
+	_phase = CombatFX.rng.randf() * TAU
 
 ## Fin de vida: vuelve al pool (fuera del árbol) en vez de liberarse.
 func _release() -> void:
@@ -195,6 +214,20 @@ func _notification(what: int) -> void:
 func _build_visual(size: float, length: float) -> void:
 	if shape == "shuriken":
 		_build_shuriken(size)
+		return
+	if _flame != null:
+		_flame.visible = false   # el motor enciende tras la expulsión
+	if ProjectileMesh.HANDLED.has(shape):
+		_show_mesh(ProjectileMesh.body(shape, size, length), ProjectileMesh.metal() if shape == "missile" else ProjectileMesh.glow(color, 0.75 if shape != "shell" else 0.55))
+		if shape == "missile":
+			if _flame == null:
+				_flame = MeshInstance3D.new()
+				_flame.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+				add_child(_flame)
+			_flame.mesh = ProjectileMesh.body("flame", size * 0.95, length * 1.25)
+			_flame.material_override = ProjectileMesh.glow(Color(1.0, 0.55, 0.16), 0.7, 1.0)
+			_flame.position = Vector3(0.0, 0.0, length * 0.97)
+			_flame.visible = false
 		return
 	var bolt: bool = length > size * 2.0
 	var ckey: String = "tracer" if bolt else color.to_html()
@@ -319,20 +352,32 @@ func _physics_process(delta: float) -> void:
 	if lifetime <= 0.0:
 		_release()
 		return
+	_age += delta
+	var missile: bool = shape == "missile"
+	var lit: bool = missile and _age >= EJECT_TIME
+	if lit and _flame != null and not _flame.visible:
+		_flame.visible = true
+		CombatFX.ignition(global_position, velocity.normalized())
 	var steer: bool = false
 	if gravity != 0.0:
 		velocity.y -= gravity * delta
 		steer = true
-	if homing_target != null:
+	if missile and homing_target != null and not _target_alive():
+		homing_target = _next_target()   # el blanco cayó: busca otro en vez de perderse
+	if missile and not lit:
+		pass   # expulsado por el gas del tubo: todavía no gira
+	elif homing_target != null:
 		if is_instance_valid(homing_target) and (not homing_target.has_method(&"is_targetable") or homing_target.call(&"is_targetable")):
 			var aim: Vector3 = homing_target.call(&"get_aim_point") if homing_target.has_method(&"get_aim_point") else homing_target.global_position
 			var speed: float = velocity.length()
 			var want: Vector3 = (aim - global_position).normalized()
+			if missile:
+				want = _spiral(want, global_position.distance_to(aim))
 			var cur: Vector3 = velocity / maxf(speed, 0.01)
 			var ang: float = cur.angle_to(want)
 			if ang > 0.001:
 				cur = cur.slerp(want, minf(1.0, turn_rate * delta / ang))
-			speed = minf(speed + 120.0 * delta, 160.0)  # el misil acelera
+			speed = minf(speed + (MISSILE_ACCEL if missile else 120.0) * delta, MISSILE_TOP if missile else 160.0)
 			velocity = cur * speed
 			steer = true
 		else:
@@ -349,8 +394,59 @@ func _physics_process(delta: float) -> void:
 	var hit: Dictionary = get_world_3d().direct_space_state.intersect_ray(_query)
 	if hit.is_empty():
 		global_position = to
+		if lit:
+			_feed_trail(from, to)
 		return
 	_impact(hit.position, hit.normal, hit.collider)
+
+func _show_mesh(mesh: Mesh, mat: Material) -> void:
+	if _mi == null:
+		_mi = MeshInstance3D.new()
+		_mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		add_child(_mi)
+	_mi.visible = true
+	_mi.position = Vector3.ZERO
+	_mi.mesh = mesh
+	_mi.material_override = mat
+
+func _target_alive() -> bool:
+	return is_instance_valid(homing_target) and (not homing_target.has_method(&"is_targetable") or homing_target.call(&"is_targetable"))
+
+func _next_target() -> Node3D:
+	if collision_mask == CollisionLayers.ENEMY_PROJECTILE_MASK or damage <= 0.0:
+		return null
+	var best: Node3D = null
+	var best_d: float = RETARGET_RADIUS
+	for e: Node3D in EnemyRegistry.near(get_tree(), global_position + velocity * 0.15, RETARGET_RADIUS):
+		if not is_instance_valid(e) or (e.has_method(&"is_targetable") and not e.call(&"is_targetable")):
+			continue
+		var d: float = e.global_position.distance_to(global_position)
+		if d < best_d:
+			best_d = d
+			best = e
+	return best
+
+## Rumbo en espiral: cada misil gira en su propia fase y se endereza al acercarse.
+func _spiral(want: Vector3, dist: float) -> Vector3:
+	var k: float = SPIRAL * smoothstep(6.0, SPIRAL_CLOSE, dist)
+	if k <= 0.0:
+		return want
+	var side: Vector3 = want.cross(Vector3.UP if absf(want.y) < 0.95 else Vector3.RIGHT).normalized()
+	var a: float = _phase + _age * 9.0
+	return (want + (side * cos(a) + side.cross(want) * sin(a)) * k).normalized()
+
+## Nubes a distancia fija, no por cuadro: la estela se ve igual a 30 que a 144 FPS.
+func _feed_trail(from: Vector3, to: Vector3) -> void:
+	var step: float = TRAIL_STEP / clampf(FX.particle_scale * FX._crowd_scale(), 0.35, 1.0)
+	var dir: Vector3 = to - from
+	var len: float = dir.length()
+	if len < 0.001:
+		return
+	dir /= len
+	_trail_d += len
+	while _trail_d >= step:
+		_trail_d -= step
+		CombatFX.trail(to - dir * (_trail_d - 2.0), dir, lerpf(0.5, 1.0, clampf(_age * 1.6, 0.0, 1.0)))   # junto al robot, fina: no tapa la vista
 
 func _impact(pos: Vector3, normal: Vector3, collider: Object) -> void:
 	var ctx: bool = GameFeelManager.ally_ctx
@@ -365,7 +461,12 @@ func _impact(pos: Vector3, normal: Vector3, collider: Object) -> void:
 		collider.call(&"take_damage", damage, pos, push, heavy, shooter_position, poise_multiplier)
 	if splash_radius > 0.0:
 		_apply_splash(pos, collider)
-	FX.impact_on(surface, pos, normal, color, heavy)
+	if shape == "missile" or (splash_radius > 0.0 and gravity == 0.0):
+		CombatFX.blast(pos, normal, splash_radius * (0.75 if from_ally else 1.0))
+		if surface == FX.Surface.CONCRETE:
+			WarDebris.instance().mark(pos, normal if normal != Vector3.ZERO else Vector3.UP, 3.4)
+	else:
+		FX.impact_on(surface, pos, normal, color, heavy)
 	GameFeelManager.ally_ctx = ctx
 	_release()
 

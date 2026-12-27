@@ -213,6 +213,7 @@ func _run() -> void:
 	await _run_only("misiones")
 	await _run_only("guerra")
 	await _run_only("resistencia")
+	await _run_only("combate")
 
 	await _test_arcade_suite()
 	_finish()
@@ -284,6 +285,14 @@ func _run_only(group: String) -> void:
 			await _test_e7_fold_stages()
 			await _test_e7_heli_fold()
 			await _test_e7_loops()
+		"combate":
+			await _test_e14_missile_flight()
+			await _test_e14_multi_lock()
+			await _test_e14_ammo()
+			await _test_e14_combo_poses()
+			await _test_e14_point_blank()
+			await _test_e14_salvo_in_combo()
+			await _test_e14_low_bounce()
 		"caminar":
 			await _test_walk()
 			await _test_quick_boost()
@@ -1916,7 +1925,7 @@ func _test_combo_reloop() -> void:
 	for k: int in n + 1:
 		await _tap(IN.MELEE)
 		await _seconds(0.16)
-	await _seconds(0.9)
+	await _seconds(0.9 + 0.3 * maxf(float(n - 3), 0.0))   # un combo más largo tarda más en llegar al reinicio
 	melee.attack_started.disconnect(cb)
 	_park(e)
 	var combos: int = starts.count("combo")
@@ -7510,7 +7519,7 @@ func _test_cmd_moves_screen() -> void:
 	await get_tree().process_frame
 	var closed: bool = not pm.is_open() and not get_tree().paused
 	_check("COMBOS: F1 la abre en el robot actual y la cierra; categorías, robot y control cambian la lista y nada se corta",
-		opened and n_combo == 7 and n_special >= 4 and next and inside and closed,
+		opened and n_combo == 8 and n_special >= 4 and next and inside and closed,
 		"abre %s · combos %d · especiales %d · otro robot %s · dentro %s · cierra %s" % [opened, n_combo, n_special, next, inside, closed])
 
 func _test_cmd_touch_guide() -> void:
@@ -8673,9 +8682,11 @@ func _test_drone_stays_inside() -> void:
 	await _reset_gv3(me)
 	var d: Zombie = await _spawn_zombie("drone", Vector3(out, -6.0, -59.0))   # donde se atascaba
 	d.health = 1e6
-	for f: int in 480:
+	for f: int in 960:   # cruza el puerto por encima de los contenedores: hasta 16 s
 		gv3.global_position = me
 		await _frames(1)
+		if f > 60 and d.global_position.distance_to(me) < 110.0:
+			break
 	var x: float = absf(d.global_position.x)
 	var dist: float = d.global_position.distance_to(gv3.global_position)
 	d.queue_free()
@@ -9392,3 +9403,205 @@ func _test_endurance_result_ui() -> void:
 	b.queue_free()
 	_check("TOP: 10 puestos, el propio debajo si quedó fuera, y mensajes claros sin datos o sin red",
 		with_me == 11 and inside == 10 and empty and err and RankBoard.chassis_name("sr5") != "—", "fuera %d · dentro %d · vacío %s · error %s" % [with_me, inside, empty, err])
+
+# =====================================================================
+# E14 · Combate: misiles, fijación múltiple, munición, combos de 5 y disparo a quemarropa
+# =====================================================================
+func _e14_ready() -> WeaponSystem:
+	gv3.apply_chassis(_chassis("gv3"))
+	await _reset_gv3(Vector3(-80.0, 0.0, 95.0))
+	for z: Node in get_tree().get_nodes_in_group(&"enemies"):
+		if z is Zombie:
+			z.queue_free()
+	_clear_build(gv3.get_node("Build") as BuildManager)
+	await _frames(3)
+	var w := _weapons()
+	w.heat = 0.0
+	w.overheated = false
+	w._salvo_cd = 0.0
+	w._salvo_left = 0
+	w._secondary_cd = 0.0
+	w.clear_marks()
+	w._set_target(null, false)
+	var hud := main.get_node("HUD") as HUD
+	if hud.is_picker_open():
+		hud.hangar_screen.close(true)   # con el hangar abierto la salva está bloqueada
+	GameFeelManager.reset_hitstop_budget()
+	gv3.max_health = 99999.0
+	gv3.health = 99999.0
+	return w
+
+## Zombis quietos en abanico frente al GV-3.
+func _e14_row(n: int, dist: float, hp: float) -> Array[Zombie]:
+	var out: Array[Zombie] = []
+	for i: int in n:
+		var z: Zombie = await _spawn_zombie("runner", Vector3(-80.0 + (float(i) - float(n - 1) * 0.5) * 4.0, 0.0, 95.0 - dist))
+		z.set_physics_process(false)
+		z.health = hp
+		out.append(z)
+	return out
+
+func _e14_free(zs: Array[Zombie]) -> void:
+	for z: Zombie in zs:
+		if is_instance_valid(z):
+			z.queue_free()
+	await _frames(2)
+
+func _test_e14_missile_flight() -> void:
+	var w: WeaponSystem = await _e14_ready()
+	var zs: Array[Zombie] = await _e14_row(2, 45.0, 5000.0)
+	var p := Projectile.fire(gv3, Vector3(-80.0, 9.0, 92.0), Vector3(0.2, 1.0, 0.0), 58.0, {"damage": 40.0, "splash_radius": 5.0,
+		"shape": "missile", "size": 0.42, "length": 2.8, "lifetime": 4.0, "homing": zs[0], "turn_rate": 5.0})
+	var dark: bool = not p._flame.visible
+	var puffs: int = CombatFX.puffs_made
+	var blasts: int = CombatFX.blasts
+	await _frames(12)
+	var lit: bool = p._active and p._flame.visible
+	zs[0].health = 1.0
+	zs[0].take_damage(50.0, zs[0].get_aim_point())   # el blanco cae en pleno vuelo
+	await _frames(2)
+	var moved_on: bool = p.homing_target == zs[1]
+	await _seconds(1.6)
+	var hurt: bool = is_instance_valid(zs[1]) and zs[1].health < 5000.0
+	var trail: int = CombatFX.puffs_made - puffs
+	await _e14_free(zs)
+	_check("E14: el misil sale sin motor, enciende, deja estela, cambia de blanco si el suyo cae y explota",
+		dark and lit and moved_on and hurt and trail > 12 and CombatFX.blasts > blasts and w != null,
+		"apagado %s · encendido %s · cambia %s · daño %s · nubes %d" % [dark, lit, moved_on, hurt, trail])
+
+func _test_e14_multi_lock() -> void:
+	var w: WeaponSystem = await _e14_ready()
+	var zs: Array[Zombie] = await _e14_row(5, 30.0, 5000.0)
+	gv3.camera_rig.yaw = 0.0
+	gv3.camera_rig.pitch = 0.0
+	await _frames(4)
+	var fired: Array[int] = []
+	var cb := func(n: int) -> void: fired.append(n)
+	w.salvo_fired.connect(cb)
+	Input.action_press(IN.SALVO)
+	await _seconds(0.9)
+	var marked: int = w.marks.size()
+	var held: bool = fired.is_empty() and w.is_marking()
+	Input.action_release(IN.SALVO)
+	await _seconds(2.6)
+	w.salvo_fired.disconnect(cb)
+	var hit: int = 0
+	for z: Zombie in zs:
+		hit += 1 if is_instance_valid(z) and z.health < 5000.0 else 0
+	await _e14_free(zs)
+	_check("E14: mantener la salva marca enemigos, al soltar se lanza y los misiles se reparten",
+		marked == 5 and held and fired.size() == 1 and hit >= 4 and w.marks.is_empty(),
+		"marcados %d · espera %s · salvas %s · alcanzados %d de 5" % [marked, held, fired, hit])
+
+func _test_e14_ammo() -> void:
+	var w: WeaponSystem = await _e14_ready()
+	var shapes: Dictionary = {}
+	var cases: Dictionary = {}
+	for id: String in ["gv3", "sr5", "titan_v"]:
+		gv3.apply_chassis(_chassis(id))
+		await _frames(8)
+		w.heat = 0.0
+		var before: int = WarDebris.instance()._ci
+		await _press(IN.FIRE_PRIMARY, 0.8)
+		cases[id] = posmod(WarDebris.instance()._ci - before, WarDebris.CASINGS)   # lista circular
+		shapes[id] = [w.gun_shape(0), w.gun_shape(1)]
+	gv3.apply_chassis(_chassis("gv3"))
+	await _frames(4)
+	_check("E14: cada robot tiene su munición; las armas de balas botan casquillos y las de haz no",
+		int(cases.gv3) > 0 and int(cases.titan_v) > 0 and int(cases.sr5) == 0 and shapes.gv3 != shapes.sr5 and shapes.gv3 != shapes.titan_v,
+		"casquillos %s · munición %s" % [cases, shapes])
+
+func _test_e14_combo_poses() -> void:
+	var bad: PackedStringArray = []
+	var last_time: Dictionary = {}
+	for id: String in ["gv3", "sr5", "titan_v", "titan01", "ignis01", "kage_pyro", "m9_valkyr"]:
+		var c: ChassisData = _chassis(id)
+		var kinds: Dictionary = {}
+		var sum: float = 0.0
+		for s: MeleeStep in c.melee.combo:
+			kinds[s.sweep] = true
+			sum += s.total_time()
+			# El corte de la postura cae dentro de la ventana que daña.
+			if not is_equal_approx(MeleePoses.remap(s.startup, s), MeleePoses.T_WIND) or not is_equal_approx(MeleePoses.remap(s.startup + s.active, s), MeleePoses.T_FOLLOW):
+				bad.append(id + " ventana")
+		last_time[id] = snappedf(sum, 0.01)
+		if c.melee.combo.size() != 5 or kinds.size() < 4:
+			bad.append("%s %d golpes, %d posturas" % [id, c.melee.combo.size(), kinds.size()])
+	var heavy_slow: bool = float(last_time.titan01) > float(last_time.titan_v) and float(last_time.titan_v) > float(last_time.gv3) and float(last_time.gv3) > float(last_time.sr5)
+	_check("E14: los 7 robots encadenan 5 ligeros con al menos 4 posturas, y a más masa más lento el combo",
+		bad.is_empty() and heavy_slow, "fallos %s · duración (s) %s" % [bad, last_time])
+
+func _test_e14_point_blank() -> void:
+	var w: WeaponSystem = await _e14_ready()
+	var z: Zombie = await _spawn_zombie("brute", Vector3(-80.0, 0.0, 86.0))
+	z.set_physics_process(false)
+	z.health = 1e6
+	gv3.camera_rig.yaw = 0.0
+	await _frames(4)
+	var log: Array[String] = []
+	var melee := _melee()
+	var steps: Array[int] = []
+	var cb := func(label: String) -> void:
+		log.append(label)
+		steps.append((gv3.state_machine.current as Node).get("_index") if gv3.state_machine.current_name() == &"MeleeAttack" else -1)
+	melee.attack_started.connect(cb)
+	var shots: Array[bool] = []
+	var cs := func(h: bool) -> void: shots.append(h)
+	w.fired.connect(cs)
+	await _tap(IN.MELEE)
+	await _frames(4)
+	Input.action_press(IN.FIRE_PRIMARY)
+	for i: int in 60:
+		await _frames(1)
+		if log.has("shot"):
+			break
+	var hp: float = z.health
+	Input.action_release(IN.FIRE_PRIMARY)
+	await _tap(IN.MELEE)
+	await _seconds(0.7)
+	melee.attack_started.disconnect(cb)
+	w.fired.disconnect(cs)
+	var hurt: bool = z.health < hp
+	z.queue_free()
+	await _frames(2)
+	var next_ok: bool = log.size() >= 3 and log[0] == "combo" and log[1] == "shot" and log[2] == "combo"
+	_check("E14: tras conectar un golpe, disparar suelta una ráfaga a quemarropa y el siguiente ligero sigue el combo",
+		next_ok and steps[2] == 1 and shots.size() == 3 and hurt, "golpes %s · pasos %s · balas %d · daño %s" % [log, steps, shots.size(), hurt])
+
+func _test_e14_salvo_in_combo() -> void:
+	var w: WeaponSystem = await _e14_ready()
+	var fired: Array[int] = []
+	var cb := func(n: int) -> void: fired.append(n)
+	w.salvo_fired.connect(cb)
+	await _tap(IN.MELEE)
+	await _frames(4)
+	await _tap(IN.SALVO)
+	await _frames(2)
+	var still: bool = gv3.state_machine.current_name() == &"MeleeAttack"
+	w.salvo_fired.disconnect(cb)
+	await _seconds(2.5)
+	_check("E14: la salva se lanza en mitad de un golpe sin cortarlo", fired.size() == 1 and still, "salvas %s · sigue golpeando %s" % [fired, still])
+
+func _test_e14_low_bounce() -> void:
+	await _e14_ready()
+	var z: Zombie = await _spawn_zombie("runner", Vector3(-80.0, 0.0, 60.0))
+	z.health = 1e6
+	await _frames(6)
+	var floor_y: float = z.global_position.y
+	z.take_damage(1.0, z.get_aim_point(), Vector3(0.0, 19.0, -3.0), true, gv3.global_position, 2.0, 0.0)
+	var landed: bool = false
+	var peak: float = 0.0
+	var hop: float = 0.0
+	for i: int in 150:
+		await _frames(1)
+		var h: float = z.global_position.y - floor_y
+		if z._bounced:
+			landed = true
+			hop = maxf(hop, h)
+		else:
+			peak = maxf(peak, h)
+	var down: bool = z.state != Zombie.Z.AIRBORNE
+	z.queue_free()
+	await _frames(2)
+	_check("E14: el derribado rebota una vez y bajo (sin malabares altos)", landed and down and peak < 3.6 and hop > 0.03 and hop < 0.7,
+		"lanzado %.2f m · rebote %.2f m · termina en el suelo %s" % [peak, hop, down])

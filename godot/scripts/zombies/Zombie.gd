@@ -272,10 +272,16 @@ func _physics_process(delta: float) -> void:
 				_set_state(Z.CHASE)
 		Z.AIRBORNE:
 			_brake(delta, 3.0)
+			if not is_on_floor():
+				_fall_v = maxf(-velocity.y, 0.0)
 			if is_on_floor() and _state_t > 0.2 and velocity.y <= 0.0:
 				FX.dust(global_position, 0.9 * _mass)
 				_play(&"hit", 0.55)
-				_set_state(Z.STAGGER)  # aterriza derribado y resbala
+				if not _bounced and _fall_v > BOUNCE_FROM:
+					_bounced = true   # rebote corto de un cuerpo pesado: se nota el golpe, no vuela
+					velocity = Vector3(velocity.x * 0.7, lift_speed(6.0, _mass, _gravity), velocity.z * 0.7)
+				else:
+					_set_state(Z.STAGGER)  # aterriza derribado y resbala
 	move_and_slide()
 	# Lejos, la pose se actualiza cada 2 o 4 ticks (a esa distancia no se nota).
 	var every: int = _anim_interval()
@@ -301,6 +307,10 @@ const POUNCE_WINDUP: float = 0.28
 const DOWN_TIME: float = 1.0
 ## Golpes de espada que sostienen a un zombi en el aire antes de dejarlo caer.
 const AIR_HITS: int = 3
+## Al caer más rápido que esto (m/s) rebota una vez, a 0,3 m.
+const BOUNCE_FROM: float = 7.0
+var _fall_v: float = 0.0
+var _bounced: bool = false
 var _air_hits: int = 0
 
 func _fall(delta: float) -> void:
@@ -324,6 +334,8 @@ func _shove(knockback: Vector3, melee: bool) -> void:
 		elif state != Z.AIRBORNE:
 			velocity.y = lift_speed(knockback.y, _mass, _gravity)
 			_air_hits = 0
+			_bounced = false
+			_fall_v = 0.0
 			_set_state(Z.AIRBORNE)
 	elif state == Z.AIRBORNE:
 		flat *= 0.3

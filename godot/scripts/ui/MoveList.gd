@@ -287,6 +287,7 @@ static func _basics(out: Array[Dictionary], c: ChassisData) -> void:
 	else:
 		_add(out, b, "Salva de misiles", "", [[InputSetup.SALVO, TAP]],
 			"%d misiles que caen sobre el enemigo fijado o la zona que miras." % int(c.stats.get("salvo_count", 8)))
+	_add(out, b, "Fijación múltiple", "", [[InputSetup.SALVO, HOLD]], "Mantén la salva para marcar enemigos. Al soltar, cada misil va al suyo.")
 	_add(out, b, "Cambiar de equipo", "", [[InputSetup.SWAP_ARMS, TAP]], "Alterna entre un arma en cada brazo y espada con escudo.")
 	_add(out, b, "Cortar", "ESPADA Y ESCUDO", [[InputSetup.FIRE_PRIMARY, TAP]], "Golpe ligero. Mantenido, golpe pesado que se carga.")
 	_add(out, b, "Cubrirse", "ESPADA Y ESCUDO", [[InputSetup.FIRE_SECONDARY, HOLD]],
@@ -321,6 +322,8 @@ static func _combos(out: Array[Dictionary], c: ChassisData) -> void:
 	if m.finisher_step != null:
 		_add(out, k, m.finisher_step.name, "", [[InputSetup.MELEE, TAP], [InputSetup.MELEE, TAP], [InputSetup.MELEE, TAP], [InputSetup.HEAVY, TAP]],
 			"Cierra el combo con daño en área y mucha ruptura.", _dmg([m.finisher_step]))
+	_add(out, k, "Disparo a quemarropa", "TRAS CONECTAR UN GOLPE", [[InputSetup.MELEE, TAP], [InputSetup.FIRE_PRIMARY, TAP], [InputSetup.MELEE, TAP]],
+		"Ráfaga al mismo enemigo, o cañón. El siguiente ligero sigue el combo donde iba. La salva también se lanza sin cortarlo.")
 	if not m.aerial_combo.is_empty():
 		var air: Array = [[InputSetup.JUMP_ASCEND, TAP]]
 		for s: MeleeStep in m.aerial_combo:

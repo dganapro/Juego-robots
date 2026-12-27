@@ -24,7 +24,7 @@ const MAX_LIGHTS: int = 4
 const MAX_STAINS: int = 24
 const MAX_RINGS: int = 8
 const MAX_BEAMS: int = 6
-const MAX_FLASHES: int = 10
+const MAX_FLASHES: int = 18
 
 static var _mats: Dictionary = {}
 static var _quads: Dictionary = {}
@@ -230,7 +230,7 @@ static func _fresh_tween(n: Node) -> Tween:
 	n.set_meta(&"fx_tw", tw)
 	return tw
 
-## E2: destello de impacto (núcleo + estrella + anillo) mirando a la cámara. Pool de 10,
+## E2: destello de impacto (núcleo + estrella + anillo) mirando a la cámara. Pool de 18,
 ## sin luces ni texturas: se nota igual en celular, donde no hay luces de destello.
 static func hit_flash(pos: Vector3, size: float, color: Color, duration: float = 0.2, ring: bool = true) -> void:
 	var root: Node = _root()
@@ -462,14 +462,16 @@ static func ground_sparks(pos: Vector3, dir: Vector3, strength: float) -> void:
 
 ## Explosión (enemigo destruido, GV-3 derribado).
 static func explosion(pos: Vector3, radius: float) -> void:
-	var fire := _particles(pos, 40, 0.8, Color(1.0, 0.55, 0.18), snappedf(radius * 0.5, 0.25))
-	fire.direction = Vector3.UP
-	fire.spread = 180.0
-	fire.initial_velocity_min = radius * 1.5
-	fire.initial_velocity_max = radius * 4.0
-	fire.gravity = Vector3(0.0, -6.0, 0.0)
-	fire.damping_min = 3.0
-	fire.damping_max = 5.0
+	CombatFX.fireball(pos, radius)
+	metal_sparks(pos, Vector3.UP, 1.0)
+	var embers := _particles(pos, 14, 1.1, Color(1.0, 0.55, 0.18), 0.35)   # pavesas que flotan tras el fuego
+	embers.direction = Vector3.UP
+	embers.spread = 120.0
+	embers.initial_velocity_min = radius
+	embers.initial_velocity_max = radius * 3.0
+	embers.gravity = Vector3(0.0, 2.0, 0.0)
+	embers.damping_min = 3.0
+	embers.damping_max = 6.0
 	var debris := _particles(pos, 24, 1.4, Color(1.0, 0.8, 0.5), 0.5)
 	debris.direction = Vector3.UP
 	debris.spread = 70.0
@@ -477,7 +479,6 @@ static func explosion(pos: Vector3, radius: float) -> void:
 	debris.initial_velocity_max = 40.0
 	debris.gravity = Vector3(0.0, -40.0, 0.0)
 	hit_flash(pos, radius * 3.6, Color(1.0, 0.62, 0.28), 0.32)
-	smoke(pos, radius)
 	_flash_light(pos, Color(1.0, 0.6, 0.3), 14.0, radius * 6.0, 0.5)
 	GameFeelManager.add_trauma(0.55, pos, true)
 

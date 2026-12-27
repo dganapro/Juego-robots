@@ -25,6 +25,8 @@ signal salvo_fired(count: int)
 signal purged(heat_released: float, hits: int)
 ## Temperatura cruzó un umbral: 0 = normal · 1 = zona de purga (≥ 75) · 2 = sobrecalentado.
 signal heat_zone_changed(zone: int)
+## Fijación múltiple: cambió la lista de blancos marcados (0 = soltada o cancelada).
+signal marks_changed(count: int)
 
 @export_group("Multiplicadores (mejoras)")
 @export var primary_damage_mult: float = 1.0
@@ -113,6 +115,17 @@ var _aim_query: PhysicsRayQueryParameters3D
 # Salva / purga
 var _salvo_cd: float = 0.0
 var _purge_cd: float = 0.0
+# E14 · Fijación múltiple: mantener la salva marca blancos; al soltar, los misiles se reparten.
+const MARK_DELAY: float = 0.22
+const MARK_STEP: float = 0.075
+const MARK_CONE_DEG: float = 38.0
+const MARK_RANGE: float = 200.0
+var marks: Array[Node3D] = []
+var _mark_t: float = -1.0          # < 0 = tecla suelta
+var _salvo_marks: Array[Node3D] = []
+var _held_for: float = 0.0
+## Celular: el botón SALVA mantenido marca igual que la tecla (TouchControls).
+var touch_mark: bool = false
 var _aim_override_dir: Vector3 = Vector3.FORWARD
 var _aim_override_ticks: int = 0
 var _aim_override_dist: float = 0.0
@@ -250,6 +263,7 @@ func _physics_process(delta: float) -> void:
 			_set_target(target, false)
 		elif target != null:
 			_set_target(target, true)
+	_update_salvo_key(delta)
 	if not _can_fire():
 		_trigger = [0.0, 0.0]
 		_wait = [0.0, 0.0]
@@ -261,8 +275,84 @@ func _physics_process(delta: float) -> void:
 	else:
 		_pull(0, InputSetup.FIRE_PRIMARY, _primary_cd, delta)
 		_pull(1, InputSetup.FIRE_SECONDARY, _secondary_cd, delta)
-	if _mecha.input.just_pressed(InputSetup.SALVO) and not (salvo_blocked.is_valid() and salvo_blocked.call()):
+
+## Tecla de salva: toque = todos al blanco · mantener = marca enemigos y al soltar se reparten.
+## También funciona en mitad de un combo de espada, sin cortarlo.
+func _update_salvo_key(delta: float) -> void:
+	var blocked: bool = salvo_blocked.is_valid() and salvo_blocked.call()
+	var ready: bool = _can_fire() or _mecha.state_machine.current_name() == &"MeleeAttack"
+	if blocked or not ready:
+		clear_marks()
+		return
+	var tapped: bool = _mecha.input.just_pressed(InputSetup.SALVO)
+	if tapped and can_purge():
+		use_salvo()   # la purga sale al pulsar, también sobrecalentado
+		return
+	if overheated:
+		clear_marks()
+		return
+	if tapped:
+		if _salvo_cd <= 0.0 and _salvo_left <= 0:
+			_mark_t = 0.0
+			_held_for = 0.0
+	if touch_mark and _mark_t < 0.0 and _salvo_cd <= 0.0 and _salvo_left <= 0 and not can_purge():
+		_mark_t = MARK_DELAY
+	if _mark_t < 0.0:
+		return
+	if not (_mecha.input.pressed(InputSetup.SALVO) or touch_mark):
+		_mark_t = -1.0
 		use_salvo()
+		return
+	_mark_t += delta
+	_held_for += delta
+	if is_shuriken_salvo():
+		_mecha.aim_hold_time = maxf(_mecha.aim_hold_time, 0.3)   # sube los antebrazos mientras mantiene
+	if _mark_t < MARK_DELAY:
+		return
+	_prune_marks()
+	var next: float = MARK_DELAY + MARK_STEP * float(marks.size() + 1)
+	if marks.size() < _salvo_n() and _mark_t >= next:
+		var e: Node3D = _next_mark()
+		if e != null:
+			marks.append(e)
+			marks_changed.emit(marks.size())
+			if not _mecha.is_ai:
+				_mecha.play_sfx(&"SFX_TfLock", 0.02, -9.0, 1.9 + 0.08 * float(marks.size()))
+		else:
+			_mark_t = next   # nadie más a la vista: sigue mirando
+
+func clear_marks() -> void:
+	_mark_t = -1.0
+	touch_mark = false
+	if not marks.is_empty():
+		marks.clear()
+		marks_changed.emit(0)
+
+func is_marking() -> bool:
+	return _mark_t >= MARK_DELAY
+
+func _prune_marks() -> void:
+	var n: int = marks.size()
+	for i: int in range(n - 1, -1, -1):
+		if not is_instance_valid(marks[i]) or (marks[i].has_method(&"is_targetable") and not marks[i].call(&"is_targetable")):
+			marks.remove_at(i)
+	if marks.size() != n:
+		marks_changed.emit(marks.size())
+
+func _next_mark() -> Node3D:
+	var origin: Vector3 = _mecha.camera_rig.get_aim_origin()
+	var dir: Vector3 = _mecha.camera_rig.get_aim_direction()
+	var best: Node3D = null
+	var best_s: float = INF
+	for e: Node3D in EnemyRegistry.all(get_tree()):
+		if not is_instance_valid(e) or marks.has(e):
+			continue
+		var to: Vector3 = _target_point(e) - origin
+		var s: float = rad_to_deg(dir.angle_to(to)) + to.length() * 0.12
+		if s < best_s and _is_valid_target(e, origin, dir, MARK_CONE_DEG, MARK_RANGE):
+			best_s = s
+			best = e
+	return best
 
 ## Gatillo i (0 primaria, 1 secundaria): levanta el arma, espera a que apunte y dispara.
 func _pull(i: int, action: StringName, cd: float, delta: float) -> void:
@@ -545,10 +635,11 @@ func _fire_primary(shot: Dictionary) -> void:
 	dir = _apply_spread(dir, primary_spread_deg * (1.0 + heat / 100.0))
 	Projectile.fire(_mecha, muzzle, dir, primary_speed, {
 		"damage": primary_damage * primary_damage_mult * _gun_affinity(), "knockback": primary_knockback, "mask": CollisionLayers.PLAYER_PROJECTILE_MASK,
-		"color": primary_color, "size": 0.28, "length": 5.0, "lifetime": max_range / primary_speed})
+		"color": primary_color, "size": 0.28, "length": 5.0, "lifetime": max_range / primary_speed, "shape": gun_shape(0)})
 	add_heat(primary_heat_per_shot)
 	FX.muzzle_flash(muzzle, dir, primary_color, false)
-	_eject_casing(muzzle, shot.axis)
+	if gun_shape(0) == "":
+		_eject_casing(muzzle, shot.axis)
 	_mecha.play_sfx(&"SFX_FirePrimary", 0.06, -4.0, primary_pitch())
 	if not _mecha.is_vehicle():
 		# Micro-retroceso: atrás y un temblor lateral mínimo, distinto en cada tiro.
@@ -568,12 +659,13 @@ func _fire_secondary(shot: Dictionary) -> void:
 	Projectile.fire(_mecha, muzzle, dir, secondary_speed, {
 		"damage": secondary_damage * secondary_damage_mult * _gun_affinity(), "heavy": true, "knockback": secondary_knockback, "splash_radius": secondary_splash,
 		"mask": CollisionLayers.PLAYER_PROJECTILE_MASK, "color": secondary_color, "size": 0.7, "length": 3.5,
-		"lifetime": max_range / secondary_speed})
+		"lifetime": max_range / secondary_speed, "shape": gun_shape(1)})
 	FX.muzzle_flash(muzzle, dir, secondary_color, true)
 	add_heat(secondary_heat)
 	kick_recoil(shot.slot, "artillery" if _mecha.chassis != null and _mecha.chassis.heavy_artillery else "secondary")
 	_fire_missiles()
-	FX.shell_trail(muzzle, dir, 26.0)
+	if gun_shape(1) == "shell":
+		FX.shell_trail(muzzle, dir, 26.0)   # los haces no dejan humo
 	if _mecha.is_on_floor():
 		FX.ground_blast(_mecha.global_position, dir)
 	_mecha.play_sfx(&"SFX_FireHeavy", 0.05, 0.0, heavy_pitch())
@@ -620,6 +712,74 @@ func dash_cancel_shot() -> bool:
 	_secondary_cd = left
 	return true
 
+## E14 · Munición de cada robot [ráfaga, cañón]: "" trazadora con casquillos, "beam" haz,
+## "plasma" fuego, "shell" proyectil pesado con estela. Los que no están usan trazadora y haz.
+const GUNS: Dictionary = {
+	&"gv3": ["", "beam"], &"sr5": ["beam", "beam"], &"titan_v": ["", "shell"], &"titan01": ["", "shell"],
+	&"ignis01": ["plasma", "plasma"], &"kage_pyro": ["plasma", "plasma"], &"m9_valkyr": ["", "shell"],
+}
+
+func gun_shape(i: int) -> String:
+	var id: StringName = _mecha.chassis.id if _mecha.chassis != null else &""
+	return (GUNS.get(id, ["", "beam"]) as Array)[i]
+
+## E14 · Disparo a quemarropa dentro del combo (lo pide MeleeAttack).
+const COMBO_SHOT_MULT: float = 1.5
+func can_combo_shot(heavy: bool) -> bool:
+	if overheated or _mecha.loadout.blade_active() or form() != Form.ROBOT:
+		return false
+	return _secondary_cd <= 0.0 if heavy else true
+
+## false = el arma todavía no apunta. 'force' dispara igual, por donde mire el cañón.
+func combo_shot(point: Vector3, heavy: bool, force: bool) -> bool:
+	var best: Node3D = null
+	var best_a: float = INF
+	var best_n: StringName = &""
+	for n: StringName in _live_muzzles(BATTERIES[Form.ROBOT][1 if heavy else 0]):
+		var mz: Node3D = _muzzles[n]
+		var a: float = barrel_axis(mz).angle_to(point - mz.global_position)
+		if a < best_a:
+			best_a = a
+			best = mz
+			best_n = n
+	if best == null:
+		return true
+	if best_a > 0.35 and not force:
+		return false
+	var muzzle: Vector3 = best.global_position
+	var chest: Vector3 = _mecha.global_position + Vector3.UP * _mecha.chassis.height * 0.6
+	# A quemarropa la boca puede quedar dentro o detrás del enemigo: el rayo nace en el hombro.
+	var from: Vector3 = muzzle
+	if chest.distance_to(point) < chest.distance_to(muzzle) + 4.0:
+		from = chest
+	var dir: Vector3 = (point - from).normalized() if from == chest else along_barrel(barrel_axis(best), (point - from).normalized())
+	if heavy:
+		_secondary_cd = secondary_cooldown * secondary_cooldown_mult
+		Projectile.fire(_mecha, from, dir, secondary_speed, {
+			"damage": secondary_damage * secondary_damage_mult * _gun_affinity(), "heavy": true, "knockback": secondary_knockback,
+			"splash_radius": secondary_splash, "poise": 1.4, "mask": CollisionLayers.PLAYER_PROJECTILE_MASK, "color": secondary_color,
+			"size": 0.7, "length": 3.5, "lifetime": 1.0, "shape": gun_shape(1)})
+		add_heat(secondary_heat)
+		_mecha.velocity -= Vector3(dir.x, 0.0, dir.z).normalized() * secondary_recoil
+		_mecha.camera_rig.add_trauma(0.25)
+		_mecha.camera_rig.impulse(Vector3(0.0, 0.12, 0.6))
+		secondary_changed.emit(0.0)
+	else:
+		Projectile.fire(_mecha, from, _apply_spread(dir, 1.6), primary_speed, {
+			"damage": primary_damage * primary_damage_mult * _gun_affinity() * COMBO_SHOT_MULT, "knockback": 5.0,
+			"mask": CollisionLayers.PLAYER_PROJECTILE_MASK, "color": primary_color, "size": 0.32, "length": 5.0,
+			"lifetime": 0.5, "shape": gun_shape(0)})
+		add_heat(primary_heat_per_shot)
+		_mecha.camera_rig.impulse(Vector3(0.0, 0.0, 0.16))
+	FX.muzzle_flash(muzzle, dir, secondary_color if heavy else primary_color, heavy)
+	if not heavy and gun_shape(0) == "":
+		_eject_casing(muzzle, barrel_axis(best))
+	kick_recoil(best_n, "secondary" if heavy else "primary")
+	_mecha.play_sfx(&"SFX_FireHeavy" if heavy else &"SFX_FirePrimary", 0.06, -1.0, (heavy_pitch() if heavy else primary_pitch()) * 0.92)
+	_mecha.notify_fire(heavy)
+	fired.emit(heavy)
+	return true
+
 ## Lanzamisiles de mochila (pieza): salva teledirigida junto al cañón.
 func _fire_missiles() -> void:
 	if missile_count <= 0:
@@ -630,8 +790,9 @@ func _fire_missiles() -> void:
 		var up: Vector3 = (tube[1] as Vector3) + Vector3(randf_range(-0.12, 0.12), 0.0, randf_range(-0.12, 0.12))
 		Projectile.fire(_mecha, tube[0], up.normalized(), 60.0, {
 			"damage": missile_damage * secondary_damage_mult * _gun_affinity(), "knockback": 8.0, "splash_radius": 4.0,
-			"mask": CollisionLayers.PLAYER_PROJECTILE_MASK, "color": Color(1.0, 0.7, 0.3), "size": 0.35, "length": 2.0,
+			"mask": CollisionLayers.PLAYER_PROJECTILE_MASK, "color": Color(1.0, 0.7, 0.3), "shape": "missile", "size": 0.36, "length": 2.4,
 			"lifetime": 3.5, "homing": homing, "turn_rate": 6.0})
+		_launch_puff(tube[0], up.normalized())
 	# Los misiles añaden calor: la ráfaga y la mochila comparten disipador.
 	add_heat(4.0 * missile_count)
 
@@ -702,6 +863,9 @@ func use_salvo() -> String:
 		return "purge"
 	if overheated or _salvo_cd > 0.0 or _salvo_left > 0:
 		return ""
+	_prune_marks()
+	_salvo_marks = marks.duplicate()
+	clear_marks()
 	_salvo_cd = salvo_cooldown
 	_salvo_left = _salvo_n()
 	_salvo_t = 0.0
@@ -710,7 +874,7 @@ func use_salvo() -> String:
 		_salvo_t = 0.24   # las torretas suben antes de la andanada
 	if is_shuriken_salvo():
 		_mecha.aim_hold_time = maxf(_mecha.aim_hold_time, 0.6)
-		_salvo_t = 0.12 if form() == Form.ROBOT else 0.0   # levanta los antebrazos antes de lanzar
+		_salvo_t = maxf(0.12 - _held_for, 0.0) if form() == Form.ROBOT else 0.0   # levanta los antebrazos antes de lanzar
 		# Con blanco: ráfaga dirigida que converge. Sin blanco: abanico recto.
 		_salvo_target = target if is_instance_valid(target) else null
 		add_heat(SHURIKEN_HEAT)
@@ -752,18 +916,34 @@ func _tick_salvo(delta: float) -> void:
 			_launch_salvo_missile(n - _salvo_left)
 		_salvo_left -= 1
 
+## Blanco marcado que le toca al misil i (se reparten en ronda). null = no hay marcas vivas.
+func _marked(i: int) -> Node3D:
+	for k: int in _salvo_marks.size():
+		var e: Variant = _salvo_marks[(i + k) % _salvo_marks.size()]
+		if is_instance_valid(e) and (not (e as Node3D).has_method(&"is_targetable") or (e as Node3D).call(&"is_targetable")):
+			return e as Node3D
+	return null
+
+## Bocanada del tubo al expulsar un misil.
+func _launch_puff(origin: Vector3, dir: Vector3) -> void:
+	FX.muzzle_flash(origin, dir, Color(1.0, 0.7, 0.35), false)
+	CombatFX.trail(origin, dir, 0.6)
+	_mecha.play_sfx(&"SFX_Missile", 0.10, -7.0, 1.15)
+
 ## Un misil: sale hacia arriba y abierto en abanico, cae en parábola y gira hacia el
 ## punto común (homing con giro creciente = convergencia). Pool de proyectiles y FX.
 func _launch_salvo_missile(i: int) -> void:
 	var tube: Array = launch_tube(i)
 	var origin: Vector3 = tube[0]
 	var dir: Vector3 = tube[1]
-	var aim: Node3D = _salvo_target if is_instance_valid(_salvo_target) else _make_zone_marker()
+	var aim: Node3D = _marked(i)
+	if aim == null:
+		aim = _salvo_target if is_instance_valid(_salvo_target) else _make_zone_marker()
 	Projectile.fire(_mecha, origin, dir, 58.0, {
 		"damage": salvo_damage * secondary_damage_mult * _gun_affinity(), "knockback": 10.0, "splash_radius": salvo_splash,
 		"heavy": i == salvo_count - 1, "mask": CollisionLayers.PLAYER_PROJECTILE_MASK, "color": Color(1.0, 0.62, 0.25),
-		"size": 0.4, "length": 2.4, "lifetime": 4.0, "gravity": 14.0, "homing": aim, "turn_rate": 3.2 + 0.25 * float(i)})
-	FX.muzzle_flash(origin, dir, Color(1.0, 0.7, 0.35), false)
+		"shape": "missile", "size": 0.42, "length": 2.8, "lifetime": 4.0, "gravity": 14.0, "homing": aim, "turn_rate": 3.2 + 0.25 * float(i)})
+	_launch_puff(origin, dir)
 
 ## Tubo i de la forma actual: [posición, dirección]. Lanzador modelado; si no hay, las torretas de
 ## hombro; si no, los cañones de esa forma. Nunca un punto en el aire.
@@ -801,7 +981,9 @@ func _launch_shuriken(i: int, n: int) -> void:
 	var origin: Vector3 = tube[0]
 	var fwd: Vector3 = along_barrel(tube[1], (aim_point - origin).normalized() if aim_point.distance_to(origin) > 2.0 else _mecha.get_camera_forward())
 	var spread: float = 0.0 if n <= 1 else lerpf(-SHURIKEN_FAN_DEG * 0.5, SHURIKEN_FAN_DEG * 0.5, float(i) / float(n - 1))
-	var homing: Node3D = _salvo_target if is_instance_valid(_salvo_target) else null
+	var homing: Node3D = _marked(i)
+	if homing == null:
+		homing = _salvo_target if is_instance_valid(_salvo_target) else null
 	if form() != Form.ROBOT:
 		spread *= 0.25   # del vientre del jet salen casi rectos: el abanico abierto rozaba la proa
 	if homing != null:

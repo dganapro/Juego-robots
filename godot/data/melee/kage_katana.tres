@@ -108,7 +108,7 @@ lunge_speed = 22.0
 cancel_after = 0.085
 hitstop = 0.04
 trauma = 0.16
-sweep = -1
+sweep = 2
 
 [sub_resource type="Resource" id="Resource_a7llb"]
 script = ExtResource("1_ary7i")
@@ -124,6 +124,7 @@ lunge_speed = 20.0
 cancel_after = 0.09
 hitstop = 0.04
 trauma = 0.16
+sweep = 3
 
 [sub_resource type="Resource" id="Resource_p774f"]
 script = ExtResource("1_ary7i")
@@ -138,7 +139,7 @@ arc_deg = 60.0
 lunge_speed = 36.0
 cancel_after = 0.1
 trauma = 0.16
-sweep = 0
+sweep = 4
 
 [sub_resource type="Resource" id="Resource_8yecd"]
 script = ExtResource("1_ary7i")
@@ -154,6 +155,7 @@ lunge_speed = 24.0
 cancel_after = 0.13
 hitstop = 0.08
 trauma = 0.32
+sweep = 2
 launch = 12.0
 self_launch = 8.0
 break_damage = 120.0

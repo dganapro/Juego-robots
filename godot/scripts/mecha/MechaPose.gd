@@ -36,6 +36,10 @@ var _neck: Node3D
 var _yoke: Node3D
 var _katana: Node3D                     # espada en la mano derecha (Kage-Pyro)
 var _sword_arm: int = 0
+# Golpe en curso: peso de la postura de piernas, cadera que baja y zancada.
+var _melee_w: float = 0.0
+var _melee_drop: float = 0.0
+var _melee_stride: float = 0.0
 var _skirt: Array[Node3D] = []
 var _nozzle: Array[Node3D] = []
 var _hip: Array[Node3D] = []
@@ -212,6 +216,10 @@ func update(delta: float, tuck: float, melee: Dictionary) -> void:
 	_skate = move_toward(_skate, 1.0 if m.is_skating() else 0.0, delta * 4.5)
 	_update_hips(delta, v, speed, ground, sm)
 	_update_body(delta, ground, sm)
+	_melee_w = move_toward(_melee_w, 1.0 if melee.active and ground else 0.0, delta * 14.0)
+	if melee.active:
+		_melee_drop = melee.drop
+		_melee_stride = melee.stride
 	_update_legs(delta, speed, ground, tuck)
 	_update_torso(delta, sm, speed, melee)
 	_update_arms(delta, sm, speed, ground, melee)
@@ -311,7 +319,8 @@ func _update_body(delta: float, ground: bool, sm: float) -> void:
 func _update_legs(delta: float, speed: float, ground: bool, tuck: float) -> void:
 	var len: float = leg_length()
 	var u: float = speed / _scale                       # unidades del rig por segundo
-	var moving: bool = ground and (speed > 1.0 or _stepping) and not m.is_skating()
+	# Durante un golpe los pies se plantan y la embestida se desliza: no corre bajo la espada.
+	var moving: bool = ground and (speed > 1.0 or _stepping) and not m.is_skating() and _melee_w < 0.5
 	var sk: float = smoothstep(0.0, 1.0, _skate) * (1.0 - _air)
 	_gait = move_toward(_gait, 1.0 if moving else 0.0, delta * 6.0)
 	# Cadencia: a más velocidad pasos más largos y algo más rápidos. El apoyo dura lo justo
@@ -337,7 +346,7 @@ func _update_legs(delta: float, speed: float, ground: bool, tuck: float) -> void
 	var on_left: float = clampf(1.0 - fposmod(_phase, 1.0) / 0.5, 0.0, 1.0)
 	var weak: float = maxf(hurt.x * sin(PI * on_left), hurt.y * sin(PI * clampf((fposmod(_phase, 1.0) - 0.5) / 0.5, 0.0, 1.0))) * _gait
 	var lean: float = (hurt.x - hurt.y) * (0.05 + 0.07 * weak) * (1.0 - _air)
-	var drop: float = crouch - _bounce - bob + len * (0.075 * weak + 0.02 * maxf(hurt.x, hurt.y)) * (1.0 - _air) + len * 0.17 * sk + len * 0.2 * m.landing_weight() * (1.0 - _air)
+	var drop: float = crouch - _bounce - bob + len * (0.075 * weak + 0.02 * maxf(hurt.x, hurt.y)) * (1.0 - _air) + len * (0.17 * sk + _melee_drop * _melee_w + 0.2 * m.landing_weight() * (1.0 - _air))
 	_pel.position.y = _pel_y - drop
 	_spine.position.y = _spine_y - drop
 	_pel.rotation.x = _tilt.x * 0.35
@@ -363,7 +372,11 @@ func _update_legs(delta: float, speed: float, ground: bool, tuck: float) -> void
 		# Deslizando: un pie delante y otro detrás, separados, con las rodillas flexionadas.
 		var ahead: float = -side * _lead                       # +1 delante … −1 detrás
 		rest_z = lerpf(rest_z, (-0.3 * ahead + 0.06) * len, sk)
-		z = lerpf(rest_z, z, _gait)
+		# Zancada del golpe: adelanta la pierna contraria a la espada y empuja con la otra.
+		var front: float = 1.0 if (i == 1) == (_sword_arm == 0) else -1.0
+		rest_z = lerpf(rest_z, (-0.30 * front + 0.04) * _melee_stride * len, _melee_w)
+		z = lerpf(rest_z, z, _gait * (1.0 - _melee_w))
+		toe -= 0.25 * maxf(-front, 0.0) * _melee_w * _melee_stride
 		lift *= _gait
 		toe = toe * _gait - 0.2 * maxf(-ahead, 0.0) * sk
 		if moving and plant and not planted[i] and _gait > 0.5:
@@ -410,7 +423,10 @@ func _update_torso(delta: float, sm: float, speed: float, melee: Dictionary) -> 
 	var crouch_lean: float = 0.17 * fwd * _skate * (1.0 - _air)
 	var breathe: float = sin(_t * 1.5) * 0.012 * (1.0 - _gait)
 	var goal := Vector3(_tilt.x * 0.8 + crouch_lean + breathe - 0.3 * m.landing_weight() + m.stagger_pose() * deg_to_rad(-22.0),
-		melee.twist if melee.active else lead + twist + _twist, _tilt.y * 0.8 - _pel.rotation.z * 0.6)
+		lead + twist + _twist, _tilt.y * 0.8 - _pel.rotation.z * 0.6)
+	if melee.active:
+		var arm_side: float = 1.0 if _sword_arm == 0 or int(melee.kind) == -1 else -1.0
+		goal = Vector3(goal.x * 0.4 + float(melee.lean), float(melee.twist) * (arm_side if int(melee.kind) in [4, 7] else 1.0), goal.z * 0.4 + float(melee.roll))
 	_spine.rotation = Vector3(lerp_angle(_spine.rotation.x, goal.x, maxf(k, 1.0 - exp(-20.0 * delta))),
 		lerp_angle(_spine.rotation.y, goal.y, k), lerp_angle(_spine.rotation.z, goal.z, k))
 	# La cabeza mira a donde mira la cámara, aunque el cuerpo no apunte.
@@ -471,15 +487,20 @@ func _update_arms(delta: float, sm: float, speed: float, ground: bool, melee: Di
 		if melee.active:
 			k = 1.0 - exp(-40.0 * delta)
 			sy = 0.0
-			if i == _sword_arm:
+			if (i == _sword_arm) != bool(melee.swap):
 				sx = melee.arm
 				sz = melee.arm_z
-				ex = 0.18
+				ex = melee.elbow
+			elif m.is_dual_blade() and not (int(melee.kind) in [4, 7]):
+				# Hojas gemelas: la otra acompaña el corte en espejo.
+				sx = float(melee.arm) * 0.9
+				sz = -float(melee.arm_z)
+				ex = melee.elbow
 			else:
 				# El otro brazo equilibra el corte.
-				sx = -0.35
-				sz = 0.35 if _sword_arm == 0 else -0.35
-				ex = 0.9
+				sx = melee.off
+				sz = side * float(melee.off_z)
+				ex = melee.off_e
 		_sho[i].rotation = Vector3(lerpf(_sho[i].rotation.x, sx, k), lerpf(_sho[i].rotation.y, sy, k), lerpf(_sho[i].rotation.z, sz, k))
 		_elb[i].rotation.x = lerpf(_elb[i].rotation.x, ex, k)
 	if _yoke != null:
