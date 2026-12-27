@@ -119,8 +119,24 @@ reach = 8.5
 arc_deg = 190.0
 cancel_after = 0.12000000000000001
 trauma = 0.16
+sweep = 2
 
 [sub_resource type="Resource" id="Resource_40k67"]
+script = ExtResource("1_r4vv2")
+name = "Molino térmico"
+damage = 68.0
+knockback = 18.0
+startup = 0.09
+active = 0.16
+recovery = 0.18
+reach = 8.5
+arc_deg = 360.0
+lunge_speed = 14.0
+cancel_after = 0.16999999999999998
+trauma = 0.16
+sweep = 5
+
+[sub_resource type="Resource" id="Resource_5m6iq"]
 script = ExtResource("1_r4vv2")
 name = "Empuje térmico"
 damage = 110.0
@@ -133,11 +149,11 @@ lunge_speed = 30.0
 cancel_after = 0.15000000000000002
 hitstop = 0.08
 trauma = 0.32
-sweep = 0
+sweep = 4
 break_damage = 130.0
 burst_gain = 4.0
 
-[sub_resource type="Resource" id="Resource_5m6iq"]
+[sub_resource type="Resource" id="Resource_elsq5"]
 script = ExtResource("1_r4vv2")
 name = "Remate"
 damage = 195.49999999999997
@@ -158,7 +174,7 @@ break_damage = 229.99999999999997
 aoe_radius = 9.9
 burst_gain = 6.0
 
-[sub_resource type="Resource" id="Resource_elsq5"]
+[sub_resource type="Resource" id="Resource_qmr7r"]
 script = ExtResource("1_r4vv2")
 name = "Tajo pesado"
 damage = 109.24999999999999
@@ -176,7 +192,7 @@ trauma = 0.38
 break_damage = 126.49999999999999
 burst_gain = 4.0
 
-[sub_resource type="Resource" id="Resource_qmr7r"]
+[sub_resource type="Resource" id="Resource_2i2y1"]
 script = ExtResource("1_r4vv2")
 name = "Lanzador"
 damage = 80.5
@@ -196,7 +212,7 @@ self_launch = 10.5
 break_damage = 92.0
 burst_gain = 4.0
 
-[sub_resource type="Resource" id="Resource_2i2y1"]
+[sub_resource type="Resource" id="Resource_lkesl"]
 script = ExtResource("1_r4vv2")
 name = "Picado"
 damage = 172.5
@@ -217,7 +233,7 @@ aoe_radius = 10.799999999999999
 plunge_speed = 70.0
 burst_gain = 5.0
 
-[sub_resource type="Resource" id="Resource_lkesl"]
+[sub_resource type="Resource" id="Resource_anjs6"]
 script = ExtResource("1_r4vv2")
 name = "Furia térmica"
 damage = 80.0
@@ -240,18 +256,18 @@ burst_gain = 6.0
 script = ExtResource("2_x5a6u")
 weapon_name = "Cuchillas térmicas"
 archetype = 1
-combo = Array[ExtResource("1_r4vv2")]([SubResource("Resource_dtknn"), SubResource("Resource_8a3ml"), SubResource("Resource_yw6jn"), SubResource("Resource_40k67")])
+combo = Array[ExtResource("1_r4vv2")]([SubResource("Resource_dtknn"), SubResource("Resource_8a3ml"), SubResource("Resource_yw6jn"), SubResource("Resource_40k67"), SubResource("Resource_5m6iq")])
 combo_window = 0.4
-heavy_step = SubResource("Resource_elsq5")
-launcher_step = SubResource("Resource_qmr7r")
-finisher_step = SubResource("Resource_5m6iq")
+heavy_step = SubResource("Resource_qmr7r")
+launcher_step = SubResource("Resource_2i2y1")
+finisher_step = SubResource("Resource_elsq5")
 aerial_combo = Array[ExtResource("1_r4vv2")]([SubResource("Resource_be460"), SubResource("Resource_0uy0f"), SubResource("Resource_o0na0")])
-plunge_step = SubResource("Resource_2i2y1")
+plunge_step = SubResource("Resource_lkesl")
 charged_step = SubResource("Resource_v03jf")
 charge_damage = PackedFloat32Array(1, 1.6, 2.5)
 special = 6
 special_name = "Modo Berserker"
-special_step = SubResource("Resource_lkesl")
+special_step = SubResource("Resource_anjs6")
 special_cooldown = 16.0
 special_energy = 35.0
 blade_length = 4.6

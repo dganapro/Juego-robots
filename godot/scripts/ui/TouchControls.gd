@@ -1376,6 +1376,14 @@ func _moba_process() -> void:
 		if now - int(_fire_pending[idx]) >= int(FIRE_HOLD_S * 1000.0):
 			_commit_fire(idx)
 	var bw: SkillWheelButton = _wheels.get(&"boost")
+	# SALVA mantenida sin arrastrar: marca enemigos; al soltar se reparten los misiles.
+	var sw: SkillWheelButton = _wheels.get(&"salvo")
+	var ws := mecha.get_node_or_null("WeaponSystem") as WeaponSystem if mecha != null else null
+	if sw != null and ws != null:
+		if sw.is_held_long(now):
+			ws.touch_mark = not ws.can_purge()
+		elif sw.is_aiming() and ws.touch_mark:
+			ws.clear_marks()   # pasó a apuntar a mano
 	if bw != null and bw.is_held_long(now) and _boost_sprint_index < 0:
 		# Mantener BOOST = ir más rápido en todas las formas. En vuelo la altura va en SUBIR y BAJAR.
 		_boost_sprint_index = bw.touch_index
@@ -1474,6 +1482,10 @@ func _wheel_action(id: StringName, aimed: bool, screen_dir: Vector2, dir: Vector
 			_pulse(action, 4)
 		&"salvo":
 			action = &"salvo"
+			if hold and ws != null and ws.touch_mark:
+				ws.touch_mark = false   # WeaponSystem lanza al ver el botón suelto
+				last_wheel["action"] = action
+				return
 			if aimed and ws != null:
 				ws.set_aim_override(dir, 16, lerpf(6.0, float(spec[1]), strength))
 			_pulse(action, 2)

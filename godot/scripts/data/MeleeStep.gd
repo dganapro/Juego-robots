@@ -22,7 +22,8 @@ extends Resource
 @export var cancel_after: float = 0.16
 @export var hitstop: float = 0.05
 @export var trauma: float = 0.18
-## Dirección del barrido para la pose: 1 = derecha→izquierda, -1 = izquierda→derecha, 0 = vertical.
+## Postura del golpe (MeleePoses): 1 y -1 = horizontal, 0 = vertical, 2 = diagonal que baja,
+## 3 = diagonal que sube, 4 = estocada, 5 = molino, 7 = directo con el otro brazo.
 @export var sweep: int = 1
 
 @export_group("GB4")

@@ -89,7 +89,7 @@ func _volley(index: int) -> void:
 		var spread: Vector3 = ((tube[1] as Vector3) + Vector3(randf_range(-0.2, 0.2), randf_range(0.0, 0.2), randf_range(-0.2, 0.2))).normalized()
 		Projectile.fire(mecha, tube[0], spread, 70.0, {
 			"damage": 45.0, "knockback": 10.0, "splash_radius": 4.0, "mask": CollisionLayers.PLAYER_PROJECTILE_MASK,
-			"color": Color(1.0, 0.75, 0.35), "size": 0.4, "length": 2.2, "lifetime": 3.5,
+			"color": Color(1.0, 0.75, 0.35), "shape": "missile", "size": 0.42, "length": 2.8, "lifetime": 3.5,
 			"homing": target, "turn_rate": 7.0, "poise": 1.5})
 	# Rayo pesado al blanco principal
 	if not _targets.is_empty():
@@ -98,7 +98,7 @@ func _volley(index: int) -> void:
 		var dir: Vector3 = shot.dir
 		Projectile.fire(mecha, origin, dir, 260.0, {
 			"damage": 120.0, "heavy": true, "knockback": 26.0, "splash_radius": 8.0,
-			"mask": CollisionLayers.PLAYER_PROJECTILE_MASK, "color": Color(0.5, 0.9, 1.0), "size": 0.9, "length": 7.0,
+			"mask": CollisionLayers.PLAYER_PROJECTILE_MASK, "color": Color(0.5, 0.9, 1.0), "size": 0.9, "length": 7.0, "shape": "beam",
 			"lifetime": 1.2, "poise": 2.0})
 		FX.muzzle_flash(origin, dir, Color(0.5, 0.9, 1.0), true)
 	mecha.play_sfx(&"SFX_FireHeavy", 0.06, -2.0, 1.0 + index * 0.08)

@@ -973,3 +973,15 @@ Una sola fuente, `scripts/ui/MoveList.gd`: lee las teclas y el mando del Input M
 - **Visor**: una marca por dash en el arco de energía, destello blanco al cortar, "SIN IMPULSO" y "ATERRIZAJE PESADO"; el aviso bajó para no tapar las cifras de la mira.
 - Pruebas: filtro `ritmo` (4). En línea, el destello solo lo ve el anfitrión.
 - LevelBench antes de integrar la E12 (7 semillas, piloto al azar): combate 224 → 272 s y Coloso 111 → 150 s de media, 0 caídas. Falta calibrar con personas.
+
+## E14 · Combate híbrido, entrega 1 (2026-12-27)
+- **Misiles** (`Projectile`, forma `"missile"`; `ProjectileMesh`): cuerpo con aletas, 0,13 s de expulsión, encendido, espiral que se cierra a 26 m y estela a distancia fija. Si su blanco cae, busca otro a ≤ 60 m. Explota con `CombatFX.blast`.
+- **Nubes** (`CombatFX`, `art/fx/puff.gdshader`): estelas, fuego y polvo en 1 llamada de dibujo; la CPU escribe cada nube una vez y el shader la mueve. `FX.explosion` también las usa. Casquillos, marcas y llamas siguen en `WarDebris`.
+- **Fijación múltiple** (`WeaponSystem.marks`): mantener SALVA > 0,22 s marca hasta un enemigo por misil (cono de 38°, 200 m, con línea de visión) y al soltar se reparten. El toque sale al soltar; la purga, al pulsar. En celular: mantener SALVA sin arrastrar. En línea el invitado reparte igual, pero no ve los rombos.
+- **Munición** (`WeaponSystem.GUNS`): trazadora, `beam`, `plasma` o `shell` según el robot. Solo las balas botan casquillos.
+- **Combos de 5** (`data/melee`, generado por `DataBuilder`): `MeleeStep.sweep` elige la postura de cuerpo entero (`MeleePoses`) y el corte cae en la ventana que daña. Durante el golpe los pies se plantan (`MechaPose._melee_w`). Más masa = combo más lento.
+- **Quemarropa** (`MeleeAttack`, `kind: shot`): tras conectar, disparar suelta 3 balas (×1,5) o el cañón y el siguiente ligero sigue la cadena. La salva sale en mitad de un golpe sin cortarlo.
+- **Rebote**: el derribado rebota una vez, a ~0,3 m. Sin malabares altos (decisión del usuario).
+- Pruebas: filtro `combate` (7). La lista de COMBOS pasó de 7 a 8 filas por el movimiento nuevo. Capturas: `tools/snap_combat.tscn -- <carpeta> [misiles] [disparos] [golpes] [quemarropa]`.
+- Entrega 2 (aprobación pendiente): dos armas a la vez, partes que se rompen y saltan, habilidades que se cargan al encadenar.
+- LevelBench nivel 1, antes de integrar el dash de la E13 (2 semillas): 217 y 185 s, 0 caídas; `main` de entonces, 269 s y una sin terminar. El combate es algo más rápido: falta calibrar con personas.

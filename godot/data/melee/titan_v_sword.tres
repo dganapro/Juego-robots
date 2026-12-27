@@ -93,6 +93,7 @@ lunge_speed = 16.0
 cancel_after = 0.19
 hitstop = 0.045
 trauma = 0.16
+sweep = 2
 
 [sub_resource type="Resource" id="Resource_nyfux"]
 script = ExtResource("1_p3ush")
@@ -112,8 +113,39 @@ sweep = -1
 
 [sub_resource type="Resource" id="Resource_kka76"]
 script = ExtResource("1_p3ush")
+name = "Barrido"
+damage = 90.0
+knockback = 20.0
+startup = 0.13
+active = 0.12
+recovery = 0.26
+reach = 11.0
+arc_deg = 180.0
+lunge_speed = 14.0
+cancel_after = 0.19
+hitstop = 0.045
+trauma = 0.16
+
+[sub_resource type="Resource" id="Resource_riq0u"]
+script = ExtResource("1_p3ush")
+name = "Alzamiento"
+damage = 98.0
+knockback = 20.0
+startup = 0.15
+active = 0.12
+recovery = 0.28
+reach = 11.0
+arc_deg = 130.0
+lunge_speed = 14.0
+cancel_after = 0.21
+hitstop = 0.045
+trauma = 0.16
+sweep = 3
+
+[sub_resource type="Resource" id="Resource_vcvbm"]
+script = ExtResource("1_p3ush")
 name = "Rompeblindaje"
-damage = 160.0
+damage = 185.0
 poise_multiplier = 2.2
 knockback = 30.0
 heavy = true
@@ -128,7 +160,7 @@ hitstop = 0.08
 trauma = 0.32
 sweep = 0
 
-[sub_resource type="Resource" id="Resource_riq0u"]
+[sub_resource type="Resource" id="Resource_l8g1v"]
 script = ExtResource("1_p3ush")
 name = "Remate"
 damage = 229.50000000000003
@@ -149,7 +181,7 @@ break_damage = 270.0
 aoe_radius = 12.100000000000001
 burst_gain = 6.0
 
-[sub_resource type="Resource" id="Resource_vcvbm"]
+[sub_resource type="Resource" id="Resource_hni7i"]
 script = ExtResource("1_p3ush")
 name = "Tajo pesado"
 damage = 128.25
@@ -167,7 +199,7 @@ trauma = 0.42
 break_damage = 148.5
 burst_gain = 4.0
 
-[sub_resource type="Resource" id="Resource_l8g1v"]
+[sub_resource type="Resource" id="Resource_jym4x"]
 script = ExtResource("1_p3ush")
 name = "Lanzador"
 damage = 94.5
@@ -188,7 +220,7 @@ self_launch = 10.5
 break_damage = 108.0
 burst_gain = 4.0
 
-[sub_resource type="Resource" id="Resource_hni7i"]
+[sub_resource type="Resource" id="Resource_6uj3n"]
 script = ExtResource("1_p3ush")
 name = "Picado"
 damage = 202.5
@@ -210,7 +242,7 @@ aoe_radius = 13.2
 plunge_speed = 70.0
 burst_gain = 5.0
 
-[sub_resource type="Resource" id="Resource_jym4x"]
+[sub_resource type="Resource" id="Resource_lb6t0"]
 script = ExtResource("1_p3ush")
 name = "Onda de tajo"
 damage = 110.0
@@ -231,18 +263,18 @@ trauma = 0.32
 script = ExtResource("2_tqc46")
 weapon_name = "Espada pesada de alta frecuencia"
 archetype = 2
-combo = Array[ExtResource("1_p3ush")]([SubResource("Resource_xe8m1"), SubResource("Resource_nyfux"), SubResource("Resource_kka76")])
+combo = Array[ExtResource("1_p3ush")]([SubResource("Resource_xe8m1"), SubResource("Resource_nyfux"), SubResource("Resource_kka76"), SubResource("Resource_riq0u"), SubResource("Resource_vcvbm")])
 combo_window = 0.4
-heavy_step = SubResource("Resource_vcvbm")
-launcher_step = SubResource("Resource_l8g1v")
-finisher_step = SubResource("Resource_riq0u")
+heavy_step = SubResource("Resource_hni7i")
+launcher_step = SubResource("Resource_jym4x")
+finisher_step = SubResource("Resource_l8g1v")
 aerial_combo = Array[ExtResource("1_p3ush")]([SubResource("Resource_k1uph"), SubResource("Resource_0b3e6"), SubResource("Resource_j7o4y")])
-plunge_step = SubResource("Resource_hni7i")
+plunge_step = SubResource("Resource_6uj3n")
 charged_step = SubResource("Resource_n0gdo")
 charge_damage = PackedFloat32Array(1, 1.8, 2.9)
 special = 2
 special_name = "Onda de tajo"
-special_step = SubResource("Resource_jym4x")
+special_step = SubResource("Resource_lb6t0")
 special_cooldown = 4.0
 special_energy = 22.0
 blade_length = 7.0

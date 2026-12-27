@@ -109,7 +109,7 @@ const HINT_TIME: float = 7.0
 const C_BREAK := Color(1.0, 0.58, 0.18)
 const COMBO_RESET: float = 2.5
 const LABEL_NAMES: Dictionary = {"combo": "", "launcher": "LANZADOR", "finisher": "REMATE", "aerial": "AÉREO",
-	"plunge": "PICADO", "charged": "CARGADO", "heavy": "PESADO", "special": "ESPECIAL"}
+	"plunge": "PICADO", "charged": "CARGADO", "heavy": "PESADO", "special": "ESPECIAL", "shot": "A QUEMARROPA"}
 var _time: float = 0.0
 var _banner_t: float = 0.0
 
@@ -1604,6 +1604,7 @@ class HudOverlay extends Control:
 			draw_arc(center, 46.0, deg_to_rad(140.0), deg_to_rad(220.0), 24, HUD.C_HUD_DIM, 2.0, true)
 			draw_arc(center, 46.0, deg_to_rad(220.0 - 80.0 * cd), deg_to_rad(220.0), 24, HUD.C_HUD if cd >= 1.0 else HUD.C_HUD_DIM, 4.0, true)
 			_draw_target(w)
+			_draw_marks(w)
 			_draw_gun_mark(w, center)
 		if hud._charge_ratio >= 0.0:
 			var cc: Color = [HUD.C_HUD, Color(1.0, 0.8, 0.3), Color(1.0, 0.45, 0.2)][clampi(hud._charge_level, 0, 2)]
@@ -1657,6 +1658,26 @@ class HudOverlay extends Control:
 			return   # alineado con la mira: no estorba
 		draw_arc(p, 11.0, 0.0, TAU, 24, col, 2.5, true)
 		draw_circle(p, 2.5, col)
+
+	## Fijación múltiple: rombo sobre cada enemigo marcado (la cuenta va en las flechas del visor).
+	func _draw_marks(w: WeaponSystem) -> void:
+		if not w.is_marking():
+			return
+		var cam: Camera3D = get_viewport().get_camera_3d()
+		if cam == null:
+			return
+		for e: Variant in w.marks:
+			if not is_instance_valid(e):
+				continue
+			var point: Vector3 = w._target_point(e as Node3D)
+			if cam.is_position_behind(point):
+				continue
+			var p: Vector2 = cam.unproject_position(point)
+			var s: float = clampf(1500.0 / maxf(cam.global_position.distance_to(point), 1.0), 15.0, 44.0)
+			var rhomb := PackedVector2Array([p + Vector2(0, -s), p + Vector2(s, 0), p + Vector2(0, s), p + Vector2(-s, 0), p + Vector2(0, -s)])
+			draw_polyline(rhomb, Color(0.0, 0.02, 0.05, 0.7), 5.0, true)
+			draw_polyline(rhomb, HUD.C_DANGER, 2.5, true)
+			draw_circle(p, 2.5, HUD.C_DANGER)
 
 	func _draw_target(w: WeaponSystem) -> void:
 		if not is_instance_valid(w.target):

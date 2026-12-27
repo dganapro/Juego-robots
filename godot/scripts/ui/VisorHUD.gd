@@ -375,6 +375,8 @@ func _draw_salvo(c: Vector2, k: float) -> void:
 			col = Color(1.0, 0.55, 0.2, 0.6 + 0.4 * sin(_t * 9.0))
 		elif w.overheated:
 			col = Color(HUD.C_DANGER, 0.4)
+		elif w.is_marking():   # fijación múltiple: flecha roja = misil con blanco
+			col = HUD.C_DANGER if i < w.marks.size() else Color(1.0, 1.0, 1.0, 0.3)
 		draw_polyline(PackedVector2Array([Vector2(x - 5.0 * k, c.y + 4.0 * k), Vector2(x, c.y - 4.0 * k), Vector2(x + 5.0 * k, c.y + 4.0 * k)]), col, 2.5 * k)
 
 # =====================================================================

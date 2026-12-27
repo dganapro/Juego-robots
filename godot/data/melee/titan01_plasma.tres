@@ -97,8 +97,56 @@ trauma = 0.16
 
 [sub_resource type="Resource" id="Resource_a7g8w"]
 script = ExtResource("1_0cd5r")
+name = "Contrabarrido"
+damage = 135.0
+knockback = 24.0
+startup = 0.2
+active = 0.14
+recovery = 0.34
+reach = 13.0
+arc_deg = 200.0
+lunge_speed = 12.0
+cancel_after = 0.27
+hitstop = 0.045
+trauma = 0.16
+sweep = -1
+
+[sub_resource type="Resource" id="Resource_wvmp8"]
+script = ExtResource("1_0cd5r")
+name = "Izada de ancla"
+damage = 145.0
+knockback = 24.0
+startup = 0.22
+active = 0.14
+recovery = 0.36
+reach = 13.0
+arc_deg = 130.0
+lunge_speed = 12.0
+cancel_after = 0.29000000000000004
+hitstop = 0.045
+trauma = 0.16
+sweep = 3
+
+[sub_resource type="Resource" id="Resource_fnp7c"]
+script = ExtResource("1_0cd5r")
+name = "Remolino naval"
+damage = 160.0
+knockback = 28.0
+startup = 0.24
+active = 0.24
+recovery = 0.36
+reach = 13.0
+arc_deg = 360.0
+lunge_speed = 10.0
+cancel_after = 0.36
+hitstop = 0.045
+trauma = 0.16
+sweep = 5
+
+[sub_resource type="Resource" id="Resource_veowc"]
+script = ExtResource("1_0cd5r")
 name = "Martillo de quilla"
-damage = 220.0
+damage = 240.0
 poise_multiplier = 2.2
 knockback = 34.0
 heavy = true
@@ -113,7 +161,7 @@ hitstop = 0.08
 trauma = 0.32
 sweep = 0
 
-[sub_resource type="Resource" id="Resource_wvmp8"]
+[sub_resource type="Resource" id="Resource_6wse2"]
 script = ExtResource("1_0cd5r")
 name = "Remate"
 damage = 255.0
@@ -134,7 +182,7 @@ break_damage = 300.0
 aoe_radius = 14.3
 burst_gain = 6.0
 
-[sub_resource type="Resource" id="Resource_fnp7c"]
+[sub_resource type="Resource" id="Resource_vd2h6"]
 script = ExtResource("1_0cd5r")
 name = "Tajo pesado"
 damage = 142.5
@@ -152,7 +200,7 @@ trauma = 0.48
 break_damage = 165.0
 burst_gain = 4.0
 
-[sub_resource type="Resource" id="Resource_veowc"]
+[sub_resource type="Resource" id="Resource_pm2bw"]
 script = ExtResource("1_0cd5r")
 name = "Lanzador"
 damage = 105.0
@@ -173,7 +221,7 @@ self_launch = 10.5
 break_damage = 120.0
 burst_gain = 4.0
 
-[sub_resource type="Resource" id="Resource_6wse2"]
+[sub_resource type="Resource" id="Resource_7nlne"]
 script = ExtResource("1_0cd5r")
 name = "Picado"
 damage = 225.0
@@ -195,7 +243,7 @@ aoe_radius = 15.6
 plunge_speed = 70.0
 burst_gain = 5.0
 
-[sub_resource type="Resource" id="Resource_vd2h6"]
+[sub_resource type="Resource" id="Resource_lbn0q"]
 script = ExtResource("1_0cd5r")
 name = "Sobrecarga"
 damage = 400.0
@@ -216,18 +264,18 @@ trauma = 0.32
 script = ExtResource("2_4ggjr")
 weapon_name = "Hoja de plasma naval"
 archetype = 3
-combo = Array[ExtResource("1_0cd5r")]([SubResource("Resource_jbpt6"), SubResource("Resource_a7g8w")])
+combo = Array[ExtResource("1_0cd5r")]([SubResource("Resource_jbpt6"), SubResource("Resource_a7g8w"), SubResource("Resource_wvmp8"), SubResource("Resource_fnp7c"), SubResource("Resource_veowc")])
 combo_window = 0.4
-heavy_step = SubResource("Resource_fnp7c")
-launcher_step = SubResource("Resource_veowc")
-finisher_step = SubResource("Resource_wvmp8")
+heavy_step = SubResource("Resource_vd2h6")
+launcher_step = SubResource("Resource_pm2bw")
+finisher_step = SubResource("Resource_6wse2")
 aerial_combo = Array[ExtResource("1_0cd5r")]([SubResource("Resource_7liyo"), SubResource("Resource_vpbno"), SubResource("Resource_h10p5")])
-plunge_step = SubResource("Resource_6wse2")
+plunge_step = SubResource("Resource_7nlne")
 charged_step = SubResource("Resource_kqfys")
 charge_damage = PackedFloat32Array(1, 1.6, 2.5)
 special = 3
 special_name = "Sobrecarga"
-special_step = SubResource("Resource_vd2h6")
+special_step = SubResource("Resource_lbn0q")
 special_cooldown = 25.0
 special_energy = 70.0
 blade_length = 8.5
