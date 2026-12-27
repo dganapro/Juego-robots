@@ -40,6 +40,10 @@ func deactivate() -> void:
 	_end_burst()
 	super.deactivate()
 
+## Eliminada sin pasar por deactivate (recarga de escena): devuelve su turno de disparo.
+func _exit_tree() -> void:
+	_end_burst()
+
 func _die(hit_position: Vector3) -> void:
 	_end_burst()
 	FX.explosion(get_aim_point(), 3.5)

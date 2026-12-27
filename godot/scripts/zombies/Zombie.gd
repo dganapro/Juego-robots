@@ -197,7 +197,8 @@ func break_ratio() -> float:
 const NEAR_BREAK: float = 0.7
 
 func body_radius() -> float:
-	return (_shape.shape as CapsuleShape3D).radius
+	var s: Shape3D = _shape.shape   # cápsula; la Avispa usa esfera
+	return float(s.get(&"radius"))
 
 func get_aim_point() -> Vector3:
 	return global_position + Vector3.UP * data.height * 0.62 * _scale_var

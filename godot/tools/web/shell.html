@@ -76,9 +76,10 @@ body.touch .tkeys{display:grid}
 .tkeys b{color:var(--sig);font-weight:700}
 @media(max-width:600px){.go{flex-direction:column;align-items:stretch}#play{width:100%}}
 @media (max-height:560px){.ui{padding-top:max(12px,env(safe-area-inset-top));padding-bottom:max(12px,env(safe-area-inset-bottom))}.foot{gap:8px}.who h2{font-size:clamp(28px,9vh,40px)}.who p{margin-top:2px;font-size:14px}#tip{font-size:14px;line-height:1.35;min-height:2.7em}#play{min-height:52px;padding:10px 24px}.top button{min-height:44px;padding:8px 16px;font-size:15px}}
-/* Entre los paneles del HUD (izquierda) y la pausa táctil (centro): no tapa nada en juego ni en el hangar. */
-#fs{position:fixed;top:max(8px,env(safe-area-inset-top));left:34%;z-index:6;display:none;
+/* Hueco entre los paneles del HUD (izquierda) y la oleada o los botones táctiles CABINA, HANGAR y II (centro). */
+#fs{position:fixed;top:max(8px,env(safe-area-inset-top));left:27%;z-index:6;display:none;
   width:44px;min-height:44px;padding:11px;border-radius:10px;border:1px solid var(--line);background:rgba(17,22,27,.6);color:var(--sig)}
+@media (pointer:coarse) and (max-height:560px){#fs{left:calc(50% - 30vh - 52px)}}
 #fs svg{display:block;width:100%;height:auto}
 #fsmsg{position:fixed;left:50%;top:max(12px,env(safe-area-inset-top));transform:translateX(-50%);z-index:8;display:none;width:min(560px,calc(100% - 32px));
   background:rgba(17,22,27,.92);border:1px solid var(--sig);border-radius:10px;padding:10px 14px;font-size:14px;color:var(--ink)}
@@ -307,7 +308,7 @@ window.GavGuard = (() => {
     st.lines = st.lines.slice(-MAX_LINES);
   };
   // "alive" queda puesto si la pestaña muere sin avisar (falta de memoria, GPU…).
-  const died = st.alive > 0;
+  let died = st.alive > 0;
   if (died) {
     st.crashes += 1;
     st.last = new Date(st.alive).toLocaleString();
@@ -316,6 +317,21 @@ window.GavGuard = (() => {
     save();
   }
   window.__gavCrashes = st.crashes;
+  // Ese latido puede ser de OTRA pestaña que sigue jugando (anfitrión e invitado en el mismo PC):
+  // cada partida retiene un cerrojo que el navegador suelta solo si su pestaña muere.
+  const LOCK = 'gaviota.partida';
+  const ready = (async () => {
+    if (!died || !navigator.locks) return;
+    try {
+      const q = await navigator.locks.query();
+      if (!q.held.some((l) => l.name === LOCK)) return;
+      died = false;
+      st.crashes -= 1;
+      st.lines.pop();
+      window.__gavCrashes = st.crashes;
+      save();
+    } catch (e) { /* sin cerrojos: queda como cierre inesperado */ }
+  })();
   let playing = false;
   let shown = false;
   let t0 = 0;
@@ -370,7 +386,11 @@ window.GavGuard = (() => {
     addEventListener('beforeunload', (e) => { if (playing) { e.preventDefault(); e.returnValue = ''; } });
   }
   return {
-    start() { playing = true; t0 = Date.now(); beat(); setInterval(beat, 5000); },
+    start() {
+      playing = true; t0 = Date.now(); beat(); setInterval(beat, 5000);
+      if (navigator.locks) navigator.locks.request(LOCK, { mode: 'shared' }, () => new Promise(() => {})).catch(() => {});
+    },
+    ready,
     log, copy, crash,
     engineError(text) { if (/ERROR/.test(text)) { log(text); } },
     note: () => (died ? `La partida anterior se cerró de golpe (${st.last}). Se inicia en modo liviano; en el hangar pulsa CONTINUAR.` : ''),
@@ -532,11 +552,12 @@ document.getElementById('canvas').addEventListener('webglcontextlost', (e) => {
   document.getElementById('crashReload').addEventListener('click', () => location.reload());
   document.getElementById('crashCopy').addEventListener('click', (e) => window.GavGuard.copy(e.target));
   const prev = document.getElementById('prev');
-  if (window.GavGuard.note()) {
+  window.GavGuard.ready.then(() => {
+    if (!window.GavGuard.note()) return;
     prev.style.display = 'block';
     prev.querySelector('span').textContent = window.GavGuard.note();
     prev.querySelector('button').addEventListener('click', (e) => window.GavGuard.copy(e.target));
-  }
+  });
   const missing = Engine.getMissingFeatures({ threads: false });
   if (missing.length) {
     fail(new Error('Al navegador le faltan funciones: ' + missing.join(', ') + '. Prueba con Chrome, Edge o Firefox actualizados.'));

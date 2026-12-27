@@ -270,6 +270,7 @@ func _run_only(group: String) -> void:
 			await _test_pounce_warns()
 			await _test_melee_heft()
 			await _test_drone_stays_inside()
+			await _test_drone_freed_firing()
 		"deslizar":
 			await _test_e6_steps_then_skate()
 			await _test_e6_sprint_skate()
@@ -8545,3 +8546,25 @@ func _test_drone_stays_inside() -> void:
 	var dist: float = d.global_position.distance_to(gv3.global_position)
 	d.queue_free()
 	_check("Avispa: no queda atascada fuera de los muros; vuelve y persigue al mecha", x <= 114.0 and dist < 117.0, "x %.0f · a %.0f m del mecha" % [x, dist])
+
+## Al recargar la escena las Avispas se eliminan sin deactivate(): su turno de disparo debe volver.
+func _test_drone_freed_firing() -> void:
+	await _reset_gv3(Vector3(0.0, 0.0, 60.0))
+	gv3.invulnerable_time = 999.0
+	var base: int = DroneZombie._shooters
+	var d: Zombie = await _spawn_zombie("drone", gv3.global_position - gv3.global_basis.z * 30.0)
+	d.health = 5000.0
+	d._attack_cd = 0.0
+	var fired: bool = false
+	for i: int in 240:
+		await _frames(1)
+		if (d as DroneZombie)._firing:
+			fired = true
+			break
+	var radius: float = d.body_radius()
+	d.queue_free()
+	await _frames(2)
+	gv3.invulnerable_time = 0.0
+	_check("Avispa: eliminada mientras dispara devuelve su turno, y su radio de choque se puede leer",
+		fired and DroneZombie._shooters == base and radius > 0.1,
+		"disparó %s · turnos %d → %d · radio %.2f" % [fired, base, DroneZombie._shooters, radius])

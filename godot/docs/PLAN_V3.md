@@ -949,3 +949,9 @@ Una sola fuente, `scripts/ui/MoveList.gd`: lee las teclas y el mando del Input M
 - **Aviso del salto**: `POUNCE_WINDUP` 0,28 s agazapado. Usa WINDUP: no hay estado nuevo en la red.
 - **Masa en los golpes**: `MeleeSystem.heft()` escala arrastre, pausa de impacto y sacudida. El daño no cambia.
 - Medidor `tools/bench/HitBench.tscn` (altura, aire y arrastre por golpe) y capturas `tools/snap_weight.tscn -- <prefijo>` con `--fixed-fps 60`. Pruebas en el filtro `peso`.
+
+### Correcciones tras la prueba en línea del 12-27
+- **Avispas mudas**: el contador de turnos de disparo (`DroneZombie._shooters`) no bajaba si la escena se recargaba con Avispas disparando. `_exit_tree` devuelve el turno.
+- **Caer junto a una Avispa**: `Zombie.body_radius()` suponía una cápsula y la Avispa usa una esfera (error de script).
+- **Pantalla completa**: el botón ya no tapa CABINA en celular ni la oleada en PC.
+- **Dos pestañas en el mismo PC**: `GavGuard` ya no toma la otra partida abierta como un cierre inesperado (Web Locks).
