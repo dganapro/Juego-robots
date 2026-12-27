@@ -155,6 +155,8 @@ static func _next_emitter() -> CPUParticles3D:
 		p.scale_amount_curve = _curve
 		p.local_coords = false
 		p.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		# Un emisor reciclado salta de un lugar a otro: interpolado, las partículas nacían a medio camino.
+		p.physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF
 		root.add_child(p)
 		_emitters.append(p)
 	else:
@@ -167,8 +169,13 @@ static func _next_emitter() -> CPUParticles3D:
 	p.damping_min = 0.0
 	p.damping_max = 0.0
 	p.spread = 45.0
+	p.rotation = Vector3.ZERO
 	p.gravity = Vector3(0.0, -9.8, 0.0)
 	return p
+
+## Color redondeado: los materiales se guardan por color y un degradé crearía cientos.
+static func _step(c: Color) -> Color:
+	return Color(snappedf(c.r, 0.05), snappedf(c.g, 0.05), snappedf(c.b, 0.05), c.a)
 
 ## Menos partículas cuanto más grande es la horda: muchos impactos a la vez no
 ## saturan la pantalla ni la CPU (la lista ya está en caché en EnemyRegistry).
@@ -225,7 +232,7 @@ static func _fresh_tween(n: Node) -> Tween:
 
 ## E2: destello de impacto (núcleo + estrella + anillo) mirando a la cámara. Pool de 10,
 ## sin luces ni texturas: se nota igual en celular, donde no hay luces de destello.
-static func hit_flash(pos: Vector3, size: float, color: Color, duration: float = 0.2) -> void:
+static func hit_flash(pos: Vector3, size: float, color: Color, duration: float = 0.2, ring: bool = true) -> void:
 	var root: Node = _root()
 	if not _flashes.is_empty() and not is_instance_valid(_flashes[0]):
 		_flashes.clear()
@@ -249,6 +256,7 @@ static func hit_flash(pos: Vector3, size: float, color: Color, duration: float =
 	var m := mi.material_override as ShaderMaterial
 	m.set_shader_parameter(&"tint", color)
 	m.set_shader_parameter(&"spin", randf() * TAU)
+	m.set_shader_parameter(&"ring_k", 1.0 if ring else 0.0)
 	m.set_shader_parameter(&"t", 0.0)
 	mi.global_position = pos
 	mi.scale = Vector3.ONE * size
@@ -299,16 +307,110 @@ static func damage_smoke(pos: Vector3) -> void:
 	p.initial_velocity_max = 4.5
 	p.gravity = Vector3(0.0, 2.5, 0.0)
 
-## Destello en la boca del arma.
+## Boca del arma: lengua de fuego, humo que queda y, en el pesado, onda de presión en el suelo.
+## La ráfaga suelta humo 1 de cada 3 tiros: a 11 tiros/s taparía la mira y gastaría emisores.
+static var _shot_n: int = 0
 static func muzzle_flash(pos: Vector3, dir: Vector3, color: Color, heavy: bool) -> void:
-	var p := _particles(pos, 10 if heavy else 4, 0.09 if not heavy else 0.16, color, 0.9 if heavy else 0.5)
+	# Pólvora: casi blanca en la boca, con el tono propio del arma en el borde.
+	var fire: Color = color.lerp(Color(1.0, 0.72, 0.34), 0.55)
+	var p := _particles(pos, 12 if heavy else 5, 0.16 if heavy else 0.07, _step(fire), 1.1 if heavy else 0.55, 5.0)
 	p.direction = dir
-	p.spread = 18.0
-	p.initial_velocity_min = 8.0
-	p.initial_velocity_max = 22.0 if heavy else 14.0
+	p.spread = 13.0
+	p.initial_velocity_min = 10.0
+	p.initial_velocity_max = 46.0 if heavy else 26.0
 	p.gravity = Vector3.ZERO
+	WarDebris.instance().flame(pos, dir, 6.5 if heavy else 2.6, fire, 0.12 if heavy else 0.05)
+	hit_flash(pos + dir * (1.2 if heavy else 0.5), 6.0 if heavy else 2.2, fire, 0.1 if heavy else 0.05, false)
+	_shot_n += 1
+	if heavy or _shot_n % 3 == 0:
+		var g := _particles(pos + dir * 0.8, 14 if heavy else 3, 1.3 if heavy else 0.6, Color(0.13, 0.12, 0.12, 0.34), 2.4 if heavy else 0.9, 0.0)
+		g.direction = dir
+		g.spread = 26.0
+		g.initial_velocity_min = 3.0
+		g.initial_velocity_max = 20.0 if heavy else 9.0
+		g.damping_min = 14.0
+		g.damping_max = 20.0
+		g.gravity = Vector3(0.0, 2.2, 0.0)
 	if heavy:
-		_flash_light(pos, color, 6.0, 10.0, 0.08)
+		_flash_light(pos, fire, 7.0, 14.0, 0.09)
+
+## Estela de humo del proyectil pesado: una sola emisión repartida a lo largo del recorrido.
+static func shell_trail(pos: Vector3, dir: Vector3, length: float) -> void:
+	var p := _particles(pos + dir * length * 0.5, 14, 0.8, Color(0.13, 0.12, 0.12, 0.34), 0.75, 0.0)
+	p.global_basis = Basis.looking_at(dir, Vector3.UP if absf(dir.y) < 0.99 else Vector3.RIGHT)
+	p.emission_shape = CPUParticles3D.EMISSION_SHAPE_BOX
+	p.emission_box_extents = Vector3(0.1, 0.1, length * 0.5)
+	p.spread = 180.0
+	p.initial_velocity_min = 0.3
+	p.initial_velocity_max = 1.4
+	p.gravity = Vector3(0.0, 1.2, 0.0)
+
+## La onda del cañón levanta el polvo delante de los pies.
+static func ground_blast(pos: Vector3, dir: Vector3) -> void:
+	var flat := Vector3(dir.x, 0.0, dir.z).normalized()
+	var p := _particles(pos + flat * 3.0 + Vector3.UP * 0.3, 12, 0.75, Color(0.94, 0.66, 0.42, 0.6), 1.5, 0.0)
+	p.direction = flat + Vector3.UP * 0.25
+	p.spread = 70.0
+	p.initial_velocity_min = 6.0
+	p.initial_velocity_max = 16.0
+	p.damping_min = 14.0
+	p.damping_max = 20.0
+	p.gravity = Vector3(0.0, -2.0, 0.0)
+
+static func casing(pos: Vector3, vel: Vector3, floor_y: float, big: float = 1.0) -> void:
+	WarDebris.instance().casing(pos, vel, floor_y, big)
+
+static func hot_cut(body: Node3D, pos: Vector3, along: Vector3, normal: Vector3, length: float) -> void:
+	WarDebris.instance().cut(body, pos, along, normal, length)
+
+## De qué está hecho lo que se golpeó: decide chispas, carne o polvo.
+enum Surface { METAL, FLESH, CONCRETE }
+
+static func surface_of(body: Object) -> Surface:
+	if body is Zombie:
+		# Con placas puestas suena y salta como blindaje; sin ellas, carne.
+		return Surface.METAL if (body as Zombie).plates > 0.0 or (body as Zombie).data.role == ZombieData.Role.DRONE else Surface.FLESH
+	if body is StaticBody3D and not body is BossPart:
+		if not body.has_meta(&"fx_surface"):
+			body.set_meta(&"fx_surface", Surface.METAL if _is_steel(body as Node) else Surface.CONCRETE)
+		return body.get_meta(&"fx_surface")
+	return Surface.METAL
+
+static func _is_steel(body: Node) -> bool:
+	for n: Node in body.find_children("*", "MeshInstance3D", true, false):
+		var mi := n as MeshInstance3D
+		var m: Material = mi.material_override
+		if m == null and mi.mesh != null and mi.mesh.get_surface_count() > 0:
+			m = mi.get_active_material(0)
+		if m != null and (m.resource_path.contains("steel") or m.resource_path.contains("container")):
+			return true
+	return false
+
+## Impacto de proyectil según el material.
+static func impact_on(surface: Surface, pos: Vector3, normal: Vector3, color: Color, heavy: bool) -> void:
+	var n: Vector3 = normal if normal != Vector3.ZERO else Vector3.UP
+	match surface:
+		Surface.FLESH:
+			gore(pos, n, heavy)
+			hit_flash(pos + n * 0.3, 5.0 if heavy else 1.6, Color(1.0, 0.62, 0.3), 0.14 if heavy else 0.06, false)
+		Surface.CONCRETE:
+			var d := _particles(pos + n * 0.2, 16 if heavy else 5, 0.95 if heavy else 0.6, Color(0.94, 0.66, 0.42, 0.6), 1.6 if heavy else 0.8, 0.0)
+			d.direction = n
+			d.spread = 34.0
+			d.initial_velocity_min = 3.0
+			d.initial_velocity_max = 17.0 if heavy else 9.0
+			d.damping_min = 9.0
+			d.damping_max = 14.0
+			d.gravity = Vector3(0.0, -3.0, 0.0)
+			WarDebris.instance().mark(pos, n, 3.4 if heavy else 0.75)
+			if not heavy:
+				hit_flash(pos + n * 0.2, 1.4, Color(1.0, 0.8, 0.5), 0.05, false)
+		_:
+			metal_sparks(pos, n, 1.1 if heavy else 0.25)
+			hit_flash(pos + n * 0.3, 6.0 if heavy else 2.0, Color(1.0, 0.82, 0.5), 0.16 if heavy else 0.07, false)
+	if heavy:
+		impact(pos, n, color, true)
+		smoke(pos + n, 2.0)
 
 ## Chispas metálicas donde impacta un proyectil.
 static func impact(pos: Vector3, normal: Vector3, color: Color, heavy: bool) -> void:
@@ -319,7 +421,7 @@ static func impact(pos: Vector3, normal: Vector3, color: Color, heavy: bool) -> 
 	p.initial_velocity_max = 34.0 if heavy else 20.0
 	p.gravity = Vector3(0.0, -30.0, 0.0)
 	if heavy:
-		hit_flash(pos + normal * 0.5, 7.0, color)
+		hit_flash(pos + normal * 0.5, 7.0, color, 0.2, false)
 		_flash_light(pos + normal * 0.5, color, 5.0, 12.0, 0.12)
 		var ring := _particles(pos, 14, 0.35, Color(1.0, 0.85, 0.6), 1.6)
 		ring.direction = normal
@@ -416,7 +518,7 @@ static func slash_impact(pos: Vector3, dir: Vector3, color: Color, heavy: bool) 
 	p.initial_velocity_min = 14.0
 	p.initial_velocity_max = 42.0 if heavy else 28.0
 	p.gravity = Vector3(0.0, -25.0, 0.0)
-	hit_flash(pos, 8.0 if heavy else 4.5, color, 0.18 if heavy else 0.12)
+	hit_flash(pos, 8.0 if heavy else 4.5, color, 0.18 if heavy else 0.12, false)
 	if heavy:
 		_flash_light(pos, color, 7.0, 14.0, 0.1)
 

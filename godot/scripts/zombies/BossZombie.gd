@@ -286,7 +286,7 @@ func _strike() -> void:
 	match attack:
 		&"smash":
 			_cds[&"smash"] = 2.6
-			_slam(global_position, smash_radius(), data.attack_damage * (1.0 if has_part(&"mace") else 0.5))
+			_slam(global_position, smash_radius(), data.attack_damage * threat * (1.0 if has_part(&"mace") else 0.5))
 			_finish_attack()
 		&"charge":
 			_cds[&"charge"] = 9.0
@@ -345,12 +345,12 @@ func _charge_step(delta: float) -> void:
 	for pl: Node3D in Zombie.victims(get_tree()):
 		if not _charge_hit.has(pl.get_instance_id()) and pl.global_position.distance_to(global_position) < data.height * 0.62:
 			_charge_hit[pl.get_instance_id()] = true
-			_hurt(pl, global_position, data.attack_damage * 0.8)
+			_hurt(pl, global_position, data.attack_damage * threat * 0.8)
 	_animate(delta)
 	_update_flash(delta)
 	if _move_t <= 0.0 or (is_on_wall() and _state_t > 0.2):
 		if is_on_wall():
-			_slam(global_position, 10.0, data.attack_damage * 0.3)
+			_slam(global_position, 10.0, data.attack_damage * threat * 0.3)
 		velocity = Vector3.ZERO
 		_finish_attack()
 
@@ -364,7 +364,7 @@ func _leap_step(delta: float) -> void:
 	_animate(delta)
 	_update_flash(delta)
 	if k >= 1.0:
-		_slam(_to, data.attack_range * 1.1, data.attack_damage)
+		_slam(_to, data.attack_range * 1.1, data.attack_damage * threat)
 		_finish_attack()
 
 ## Suelo bajo un punto (el salto no debe acabar dentro de un edificio ni bajo el mapa).
@@ -383,7 +383,7 @@ func _barrage() -> void:
 		var v: Vector3 = (tp - mouth) / flight
 		v.y += 0.5 * g * flight
 		Projectile.fire(self, mouth, v.normalized(), v.length(), {
-			"damage": data.projectile_damage, "heavy": false, "knockback": 8.0,
+			"damage": data.projectile_damage * threat, "heavy": false, "knockback": 8.0,
 			"mask": CollisionLayers.ENEMY_PROJECTILE_MASK, "color": data.color_glow,
 			"size": 1.1, "length": 1.1, "lifetime": 6.0, "gravity": g, "splash_radius": 6.0})
 	_play(&"groan", 1.2)

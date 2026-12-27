@@ -159,7 +159,7 @@ func physics_update(delta: float) -> void:
 			thrust(0.9)
 		_melee.update_active(_step, _special, not _active_started)
 		_active_started = true
-	mecha.set_melee_pose(true, p, _step.sweep, spin)
+	mecha.set_melee_pose(true, maxf(p - _melee.bite, 0.0), _step.sweep, spin)
 
 	# --- Encadenar (la intención se guarda y se ejecuta al terminar "activo") ---
 	if not _special and (_label != "plunge" or _plunge_landed):

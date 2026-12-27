@@ -10,7 +10,7 @@
 <link rel="apple-touch-icon" href="index.apple-touch-icon.png">
 <link rel="icon" href="index.icon.png">
 <meta name="theme-color" content="#11161b">
-<link rel="preload" as="image" href="loading/desliza.webp?v=2e4f5d9cd0" fetchpriority="high">
+<link rel="preload" as="image" href="loading/desliza.webp?v=3892ab5e6c" fetchpriority="high">
 <style>
 /* Pantalla de carga: arte del juego a sangre (imágenes → video), nombre del mecha abajo a la
    izquierda, consejo y barra fina al pie. Imágenes, video y cortes: tools/web/loading/
@@ -81,9 +81,10 @@ body.touch .tkeys{display:grid}
 .tkeys b{color:var(--sig);font-weight:700}
 @media(max-width:600px){.go{flex-direction:column;align-items:stretch}#play{width:100%}}
 @media (max-height:560px){.ui{padding-top:max(12px,env(safe-area-inset-top));padding-bottom:max(12px,env(safe-area-inset-bottom))}.foot{gap:8px}.who h2{font-size:clamp(28px,9vh,40px)}.who p{margin-top:2px;font-size:14px}#tip{font-size:14px;line-height:1.35;min-height:2.7em}#play{min-height:52px;padding:10px 24px}.top button{min-height:44px;padding:8px 16px;font-size:15px}}
-/* Entre los paneles del HUD (izquierda) y la pausa táctil (centro): no tapa nada en juego ni en el hangar. */
-#fs{position:fixed;top:max(8px,env(safe-area-inset-top));left:34%;z-index:6;display:none;
+/* Hueco entre los paneles del HUD (izquierda) y la oleada o los botones táctiles CABINA, HANGAR y II (centro). */
+#fs{position:fixed;top:max(8px,env(safe-area-inset-top));left:27%;z-index:6;display:none;
   width:44px;min-height:44px;padding:11px;border-radius:10px;border:1px solid var(--line);background:rgba(17,22,27,.6);color:var(--sig)}
+@media (pointer:coarse) and (max-height:560px){#fs{left:calc(50% - 30vh - 52px)}}
 #fs svg{display:block;width:100%;height:auto}
 #fsmsg{position:fixed;left:50%;top:max(12px,env(safe-area-inset-top));transform:translateX(-50%);z-index:8;display:none;width:min(560px,calc(100% - 32px));
   background:rgba(17,22,27,.92);border:1px solid var(--sig);border-radius:10px;padding:10px 14px;font-size:14px;color:var(--ink)}
@@ -99,10 +100,10 @@ body.touch .tkeys{display:grid}
 <body>
 <canvas id="canvas" tabindex="0">Tu navegador no soporta canvas.</canvas>
 <div id="boot">
-  <div id="art" aria-hidden="true"><img class="on" src="loading/desliza.webp?v=2e4f5d9cd0" alt="" fetchpriority="high" style="object-position:50% 50%"></div>
+  <div id="art" aria-hidden="true"><img class="on" src="loading/desliza.webp?v=3892ab5e6c" alt="" fetchpriority="high" style="object-position:50% 50%"></div>
   <div class="ui">
     <div class="top">
-      <h1>Escuadrón Gaviota<span>Horda · build 2026-12-26 05:12</span></h1>
+      <h1>Escuadrón Gaviota<span>Horda · build 2026-12-27 03:22</span></h1>
       <button class="alt" id="openControls" type="button">Controles</button>
     </div>
     <div class="foot">
@@ -312,7 +313,7 @@ window.GavGuard = (() => {
     st.lines = st.lines.slice(-MAX_LINES);
   };
   // "alive" queda puesto si la pestaña muere sin avisar (falta de memoria, GPU…).
-  const died = st.alive > 0;
+  let died = st.alive > 0;
   if (died) {
     st.crashes += 1;
     st.last = new Date(st.alive).toLocaleString();
@@ -321,6 +322,21 @@ window.GavGuard = (() => {
     save();
   }
   window.__gavCrashes = st.crashes;
+  // Ese latido puede ser de OTRA pestaña que sigue jugando (anfitrión e invitado en el mismo PC):
+  // cada partida retiene un cerrojo que el navegador suelta solo si su pestaña muere.
+  const LOCK = 'gaviota.partida';
+  const ready = (async () => {
+    if (!died || !navigator.locks) return;
+    try {
+      const q = await navigator.locks.query();
+      if (!q.held.some((l) => l.name === LOCK)) return;
+      died = false;
+      st.crashes -= 1;
+      st.lines.pop();
+      window.__gavCrashes = st.crashes;
+      save();
+    } catch (e) { /* sin cerrojos: queda como cierre inesperado */ }
+  })();
   let playing = false;
   let shown = false;
   let t0 = 0;
@@ -347,7 +363,7 @@ window.GavGuard = (() => {
       const ext = gl.getExtension('WEBGL_debug_renderer_info');
       gpu = gl.getParameter(ext ? ext.UNMASKED_RENDERER_WEBGL : gl.RENDERER);
     } catch (e) { gpu = 'sin WebGL'; }
-    return ['Escuadrón Gaviota · build 2026-12-26 05:12', navigator.userAgent, 'GPU: ' + gpu,
+    return ['Escuadrón Gaviota · build 2026-12-27 03:22', navigator.userAgent, 'GPU: ' + gpu,
       `Pantalla: ${innerWidth}×${innerHeight} @${devicePixelRatio} · memoria: ${navigator.deviceMemory || '?'} GB`,
       'Cierres seguidos: ' + st.crashes, ...st.lines].join('\n');
   };
@@ -375,7 +391,11 @@ window.GavGuard = (() => {
     addEventListener('beforeunload', (e) => { if (playing) { e.preventDefault(); e.returnValue = ''; } });
   }
   return {
-    start() { playing = true; t0 = Date.now(); beat(); setInterval(beat, 5000); },
+    start() {
+      playing = true; t0 = Date.now(); beat(); setInterval(beat, 5000);
+      if (navigator.locks) navigator.locks.request(LOCK, { mode: 'shared' }, () => new Promise(() => {})).catch(() => {});
+    },
+    ready,
     log, copy, crash,
     engineError(text) { if (/ERROR/.test(text)) { log(text); } },
     note: () => (died ? `La partida anterior se cerró de golpe (${st.last}). Se inicia en modo liviano; en el hangar pulsa CONTINUAR.` : ''),
@@ -395,7 +415,7 @@ document.getElementById('canvas').addEventListener('webglcontextlost', (e) => {
   // se publica en partes y aquí se reensambla antes de entregarlo a Godot.
   const PARTS = [{"file": "index.wasm", "size": 39514754}];
   // El juego (index.pck.js) se descarga a la vez que el motor y cuenta en la misma barra.
-  const PCK = { file: 'index.pck.js', size: 20151551 };
+  const PCK = { file: 'index.pck.js', size: 20151891 };
   const FILES = PARTS.concat(PCK);
   const TOTAL = FILES.reduce((a, p) => a + p.size, 0);
   const fill = document.getElementById('fill');
@@ -531,17 +551,18 @@ document.getElementById('canvas').addEventListener('webglcontextlost', (e) => {
     state.textContent = 'Error';
   };
 
-  const config = {"args": [], "canvasResizePolicy": 2, "emscriptenPoolSize": 8, "ensureCrossOriginIsolationHeaders": false, "executable": "index", "experimentalVK": false, "fileSizes": {"index.pck": 15113644, "index.wasm": 39514754}, "focusCanvas": true, "gdextensionLibs": [], "godotPoolSize": 4, "serviceWorker": "index.service.worker.js"};
+  const config = {"args": [], "canvasResizePolicy": 2, "emscriptenPoolSize": 8, "ensureCrossOriginIsolationHeaders": false, "executable": "index", "experimentalVK": false, "fileSizes": {"index.pck": 15113900, "index.wasm": 39514754}, "focusCanvas": true, "gdextensionLibs": [], "godotPoolSize": 4, "serviceWorker": "index.service.worker.js"};
   config.onPrintError = (...a) => { console.error(...a); window.GavGuard.engineError(a.join(' ')); };
   const engine = new Engine(config);
   document.getElementById('crashReload').addEventListener('click', () => location.reload());
   document.getElementById('crashCopy').addEventListener('click', (e) => window.GavGuard.copy(e.target));
   const prev = document.getElementById('prev');
-  if (window.GavGuard.note()) {
+  window.GavGuard.ready.then(() => {
+    if (!window.GavGuard.note()) return;
     prev.style.display = 'block';
     prev.querySelector('span').textContent = window.GavGuard.note();
     prev.querySelector('button').addEventListener('click', (e) => window.GavGuard.copy(e.target));
-  }
+  });
   const missing = Engine.getMissingFeatures({ threads: false });
   if (missing.length) {
     fail(new Error('Al navegador le faltan funciones: ' + missing.join(', ') + '. Prueba con Chrome, Edge o Firefox actualizados.'));
@@ -558,8 +579,8 @@ document.getElementById('canvas').addEventListener('webglcontextlost', (e) => {
   // Imágenes desde el primer segundo; el video entra cuando ya está completo, sin frenar el
   // motor. Con ahorro de datos, movimiento reducido o tras un cierre inesperado: solo imágenes.
   const showcase = (() => {
-    const SHOTS = [{"img": "loading/desliza.webp?v=2e4f5d9cd0", "name": "GV-3 Gaviota", "role": "Robot, caza y guardián aéreo", "x": 50, "t": 0.0}, {"img": "loading/transforma.webp?v=aa7e9de376", "name": "GV-3 Gaviota", "role": "Modo caza", "x": 50, "t": 2.067}, {"img": "loading/firelord.webp?v=38053ed989", "name": "Firelord", "role": "Samurái ígneo: fuego y velocidad", "x": 36, "t": 4.533}, {"img": "loading/titan.webp?v=905c31072e", "name": "TITÁN-01", "role": "Coloso naval", "x": 48, "t": 7.4}, {"img": "loading/m9.webp?v=cf151ca0ab", "name": "M-9 Valkyr", "role": "Militar pesado: miniguns y artillería", "x": 36, "t": 9.733}, {"img": "loading/horda.webp?v=47227f1526", "name": "La horda", "role": "Aguanta, mejora y sigue", "x": 50, "t": 12.2}, {"img": "loading/coloso.webp?v=5d2340a20e", "name": "El Coloso", "role": "Jefe cada 5 oleadas", "x": 45, "t": 13.733}];
-    const VIDEO = {"big": {"webm": "loading/video-big.webm?v=f03e78ab60", "mp4": "loading/video-big.mp4?v=15df7d53e0"}, "small": {"webm": "loading/video-small.webm?v=bf9cac8861", "mp4": "loading/video-small.mp4?v=79de9eeaf3"}};
+    const SHOTS = [{"img": "loading/desliza.webp?v=3892ab5e6c", "name": "GV-3 Gaviota", "role": "Robot, caza y guardián aéreo", "x": 50, "t": 0.0}, {"img": "loading/transforma.webp?v=3ecfb56011", "name": "GV-3 Gaviota", "role": "Modo caza", "x": 50, "t": 2.067}, {"img": "loading/firelord.webp?v=13ee897c23", "name": "Firelord", "role": "Samurái ígneo: fuego y velocidad", "x": 36, "t": 4.533}, {"img": "loading/titan.webp?v=7479b3f269", "name": "TITÁN-01", "role": "Coloso naval", "x": 48, "t": 7.4}, {"img": "loading/m9.webp?v=5d60e91218", "name": "M-9 Valkyr", "role": "Militar pesado: miniguns y artillería", "x": 36, "t": 9.733}, {"img": "loading/horda.webp?v=38f2510631", "name": "La horda", "role": "Aguanta, mejora y sigue", "x": 50, "t": 12.2}, {"img": "loading/coloso.webp?v=85e1b3c826", "name": "El Coloso", "role": "Jefe cada 5 oleadas", "x": 45, "t": 13.733}];
+    const VIDEO = {"big": {"webm": "loading/video-big.webm?v=5f24f995ef", "mp4": "loading/video-big.mp4?v=acb392bf70"}, "small": {"webm": "loading/video-small.webm?v=cda900a5f8", "mp4": "loading/video-small.mp4?v=93a2a8a43f"}};
     const TIPS = isTouch ? [
       'BOOST: mantén para correr, dos toques para un dash. En vuelo usa SUBIR y BAJAR.',
       'ATAQUE: mantén para ráfaga. Cerca del enemigo, un toque es espada. Mantén ESPADA para el golpe pesado.',

@@ -196,22 +196,27 @@ func _build_visual(size: float, length: float) -> void:
 	if shape == "shuriken":
 		_build_shuriken(size)
 		return
-	var ckey: String = color.to_html()
+	var bolt: bool = length > size * 2.0
+	var ckey: String = "tracer" if bolt else color.to_html()
 	if not _mats.has(ckey):
 		var mat := StandardMaterial3D.new()
 		mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-		mat.albedo_color = color
-		mat.emission_enabled = true
-		mat.emission = color
-		mat.emission_energy_multiplier = 6.0
+		if bolt:
+			# Trazador: el color viene en los vértices (núcleo blanco, cola que se apaga).
+			mat.vertex_color_use_as_albedo = true
+			mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+			mat.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
+			mat.cull_mode = BaseMaterial3D.CULL_DISABLED
+		else:
+			mat.albedo_color = color
+			mat.emission_enabled = true
+			mat.emission = color
+			mat.emission_energy_multiplier = 6.0
 		_mats[ckey] = mat
-	var bolt: bool = length > size * 2.0
-	var mkey: String = "%s_%.2f_%.2f" % [bolt, size, length]
+	var mkey: String = "%s_%.2f_%.2f_%s" % [bolt, size, length, color.to_html() if bolt else ""]
 	if not _meshes.has(mkey):
 		if bolt:
-			var box := BoxMesh.new()
-			box.size = Vector3(size, size, length)
-			_meshes[mkey] = box
+			_meshes[mkey] = _tracer(size, length * TRACER_STRETCH, color)
 		else:
 			var sphere := SphereMesh.new()
 			sphere.radius = size
@@ -229,7 +234,7 @@ func _build_visual(size: float, length: float) -> void:
 		add_child(_mi)
 	_mi.visible = true
 	_mi.mesh = _meshes[mkey]
-	_mi.position = Vector3(0.0, 0.0, length * 0.5) if bolt else Vector3.ZERO  # la estela queda detrás de la punta
+	_mi.position = Vector3.ZERO   # la malla del trazador ya nace en la punta y crece hacia atrás
 	_mi.material_override = _mats[ckey]
 	# Solo los disparos pesados llevan luz, y solo en perfil Alto de escritorio
 	# (FX.lights_enabled); comportamiento previo, ahora acotado por el tope de vivos.
@@ -239,6 +244,30 @@ func _build_visual(size: float, length: float) -> void:
 		_light.light_energy = 2.5
 		_light.omni_range = 9.0
 		add_child(_light)
+
+## Largo visible del trazador respecto del `length` del arma (la bala es la punta; el resto, su luz).
+const TRACER_STRETCH: float = 1.7
+
+## Dos husos concéntricos: núcleo casi blanco y halo del color del arma, afilados hacia la cola (+Z).
+static func _tracer(size: float, length: float, c: Color) -> ArrayMesh:
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var hot: Color = Color(1.0, 0.97, 0.9).lerp(c, 0.15) * 2.2
+	for layer: Array in [[size * 0.62, 1.0, Color(c * 1.6, 0.55)], [size * 0.26, 0.55, Color(hot, 1.0)]]:
+		var r: float = layer[0]
+		var col: Color = layer[2]
+		var rings: Array = [[0.0, 0.0, col], [0.06, r, col], [0.3, r * 0.8, Color(col, col.a * 0.7)], [float(layer[1]), 0.0, Color(col, 0.0)]]
+		for i: int in rings.size() - 1:
+			for k: int in 6:
+				var q: Array = []
+				for e: Array in [[i, k], [i + 1, k], [i + 1, k + 1], [i, k + 1]]:
+					var a: float = TAU * float(e[1]) / 6.0
+					var ring: Array = rings[e[0]]
+					q.append([Vector3(cos(a) * ring[1], sin(a) * ring[1], ring[0] * length), ring[2]])
+				for j: int in [0, 1, 2, 0, 2, 3]:
+					st.set_color(q[j][1])
+					st.add_vertex(q[j][0])
+	return st.commit()
 
 ## Estrella de 4 puntas plana (malla compartida) con núcleo incandescente.
 func _build_shuriken(size: float) -> void:
@@ -331,11 +360,12 @@ func _impact(pos: Vector3, normal: Vector3, collider: Object) -> void:
 		GameFeelManager.ally_ctx = ctx
 		_release()
 		return
+	var surface: FX.Surface = FX.surface_of(collider)   # antes del daño: el golpe puede arrancar la placa
 	if collider != null and collider.has_method(&"take_damage"):
 		collider.call(&"take_damage", damage, pos, push, heavy, shooter_position, poise_multiplier)
 	if splash_radius > 0.0:
 		_apply_splash(pos, collider)
-	FX.impact(pos, normal, color, heavy)
+	FX.impact_on(surface, pos, normal, color, heavy)
 	GameFeelManager.ally_ctx = ctx
 	_release()
 

@@ -147,7 +147,12 @@ func _seek() -> void:
 
 func _drive() -> void:
 	var d: float = _gv3.global_position.distance_to(_goal)
-	if d > 14.0:
+	var flat: float = Vector2(_goal.x - _gv3.global_position.x, _goal.z - _gv3.global_position.z).length()
+	Input.action_release(IN.MOVE_BACK)
+	if not _mission.targets.is_empty() and not _mission.targets[0].has_dome() and _mission.kind == "beacons" and flat < 48.0:
+		Input.action_release(IN.MOVE_FORWARD)
+		Input.action_press(IN.MOVE_BACK)
+	elif d > 14.0:
 		Input.action_press(IN.MOVE_FORWARD)
 	if d > 40.0:
 		Input.action_press(IN.SPRINT)

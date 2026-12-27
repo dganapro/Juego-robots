@@ -12,6 +12,8 @@ enum Type { TRUCK, BEACON }
 
 const DOME: float = 27.0
 const SHIELD: float = 0.1
+## A los DOME_S la cúpula se agota: quien no logre subir puede romperla de lejos.
+const DOME_S: float = 75.0
 ## Ronda que rodea el centro: libre de obstáculos (lo vigila la prueba "misiones").
 const RING: float = 130.0
 const TRUCK_SPEED: float = 25.0
@@ -120,10 +122,16 @@ func _physics_process(delta: float) -> void:
 				FX.damage_smoke(get_aim_point())
 	else:
 		_spin.rotation.y += delta * 1.6
+		if not has_dome():
+			_dome_mat.albedo_color.a = 0.0
+			return
 		_dome_mat.albedo_color.a = 0.10 + 0.03 * sin(_t * 3.0) + 0.25 * minf(_hint_t, 0.4)
 
 func get_aim_point() -> Vector3:
 	return global_position + Vector3.UP * (3.2 if type == Type.TRUCK else 5.0)
+
+func has_dome() -> bool:
+	return _t < DOME_S
 
 func is_targetable() -> bool:
 	return active
@@ -135,7 +143,7 @@ func take_damage(amount: float, hit: Vector3, _push: Vector3 = Vector3.ZERO, hea
 		from: Vector3 = Vector3.ZERO, _poise: float = 1.0) -> void:
 	if not active or amount <= 0.0:
 		return
-	if type == Type.BEACON and from != Vector3.ZERO and from.distance_to(get_aim_point()) > DOME:
+	if type == Type.BEACON and has_dome() and from != Vector3.ZERO and from.distance_to(get_aim_point()) > DOME:
 		amount *= SHIELD
 		_hint_t = 1.0
 		shielded_hit.emit()

@@ -26,6 +26,7 @@ const LINES: Dictionary = {
 		[LUMA, "Recuperé el registro del núcleo: tres balizas llaman a la horda desde las azoteas."]],
 	"beacons_start": [[LUMA, "Cada baliza tiene una cúpula que frena los disparos. Entra en ella y rómpela de cerca."]],
 	"beacons_shield": [[LUMA, "Desde fuera casi no le haces daño. ¡Métete en la cúpula!"]],
+	"beacons_open": [[LUMA, "Las cúpulas se agotaron. Aléjate y dispárales desde donde las veas."]],
 	"beacons_one": [[RIVAS, "Una menos."]],
 	"beacons_two": [[RIVAS, "Queda una sola baliza."]],
 	"beacons_done": [[LUMA, "Señal cortada... Espera. Algo enorme respondió antes de apagarse."]],

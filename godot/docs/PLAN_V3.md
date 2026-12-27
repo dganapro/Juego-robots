@@ -949,3 +949,19 @@ Una sola fuente, `scripts/ui/MoveList.gd`: lee las teclas y el mando del Input M
 - **Aviso del salto**: `POUNCE_WINDUP` 0,28 s agazapado. Usa WINDUP: no hay estado nuevo en la red.
 - **Masa en los golpes**: `MeleeSystem.heft()` escala arrastre, pausa de impacto y sacudida. El daño no cambia.
 - Medidor `tools/bench/HitBench.tscn` (altura, aire y arrastre por golpe) y capturas `tools/snap_weight.tscn -- <prefijo>` con `--fixed-fps 60`. Pruebas en el filtro `peso`.
+
+### Correcciones tras la prueba en línea del 12-27
+- **Avispas mudas**: el contador de turnos de disparo (`DroneZombie._shooters`) no bajaba si la escena se recargaba con Avispas disparando. `_exit_tree` devuelve el turno.
+- **Caer junto a una Avispa**: `Zombie.body_radius()` suponía una cápsula y la Avispa usa una esfera (error de script).
+- **Pantalla completa**: el botón ya no tapa CABINA en celular ni la oleada en PC.
+- **Dos pestañas en el mismo PC**: `GavGuard` ya no toma la otra partida abierta como un cierre inesperado (Web Locks).
+
+## E12 · Combate de guerra, Resistencia y TOP mundial (2026-12-27)
+- **Disparos** (`FX.muzzle_flash`, `shell_trail`, `ground_blast`, `Projectile._tracer`): lengua de fuego, humo que queda, polvo bajo el cañón y trazador con núcleo blanco. `WarDebris` dibuja casquillos, marcas, llamas y cortes en 4 mallas múltiples, sin física ni luces.
+- **Impacto según material** (`FX.surface_of`, `impact_on`): metal = chispas, carne = residuo, concreto = polvo y marca de 14 s. El destello blanco del enemigo bajó de 0,8 a 0,16 de opacidad por bala.
+- **Error antiguo**: los emisores de partículas reciclados se interpolaban y las partículas nacían entre el efecto anterior y el nuevo. Van con la interpolación apagada.
+- **Espada** (`MeleeSystem.contact_point`, `_brake_on`, `bite`): el golpe sale en la piel, deja un corte al rojo 1,5 s, la hoja se clava y el robot se frena según la masa del enemigo. Tiempos, daño y cancelaciones no cambian.
+- **Sonido**: `mix_sfx.py <colección> war` rehace ráfaga (4), cañón (3), espada en carne (3) y en metal (3, `SFX_MetalCut`). El calibre y la masa bajan el tono (`WeaponSystem.primary_pitch`, `heavy_pitch`).
+- **Resistencia** (`WaveDirector.start_endurance`): 3 vidas, sin aliados, sin reiniciar oleada y sin guardado (cerrar el juego sería una vida gratis). Puntos: bajas × oleada; cadena < 4 s, +5 % por baja hasta ×2; tiempo, 1 × oleada por segundo hasta 90 s por oleada; oleada superada 50 × oleada; sin daño 100 × oleada. Desde la oleada 6 la horda pega 7 % más por oleada (`Zombie.threat`).
+- **TOP** (`Leaderboard`, `RankBoard`, `EnduranceResult`, `tools/online/top.sql`): hoy, semana e histórico, un puesto por jugador. Solo se publica con el botón. El servidor exige que el tiempo haya pasado de verdad, que los puntos sean posibles para la oleada y acepta cada partida una vez. El puntaje se calcula en el equipo del jugador: no frena toda trampa. Moderación: instrucciones al inicio de `top.sql`. Si cambian presupuestos, puntos por enemigo o bonos, actualizar `top.presupuesto` y `top.maximo`.
+- Pruebas: filtros `guerra` (2) y `resistencia` (4). Capturas: `tools/snap_war.tscn -- <carpeta> [touch]` con `--fixed-fps 60`.

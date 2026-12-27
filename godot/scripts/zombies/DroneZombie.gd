@@ -40,7 +40,7 @@ func deactivate() -> void:
 	_end_burst()
 	super.deactivate()
 
-## El contador es de clase: si la escena se recarga con una Avispa disparando, hay que devolver el turno.
+## Eliminada sin pasar por deactivate (recarga de escena): devuelve su turno de disparo.
 func _exit_tree() -> void:
 	_end_burst()
 
@@ -150,7 +150,7 @@ func _shoot() -> void:
 	var spread: float = lerpf(0.030, 0.012, skill)
 	dir = (dir + Vector3(randfn(0.0, spread), randfn(0.0, spread), randfn(0.0, spread))).normalized()
 	Projectile.fire(self, muzzle, dir, data.projectile_speed, {
-		"damage": data.projectile_damage, "knockback": 3.0, "mask": CollisionLayers.ENEMY_PROJECTILE_MASK,
+		"damage": data.projectile_damage * threat, "knockback": 3.0, "mask": CollisionLayers.ENEMY_PROJECTILE_MASK,
 		"color": data.color_glow, "size": 0.32, "length": 3.4, "lifetime": 2.2})
 	FX.muzzle_flash(muzzle, dir, data.color_glow, false)
 	_play(&"hit", 2.2)

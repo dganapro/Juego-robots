@@ -235,6 +235,26 @@ func _draw_score() -> void:
 	text(o + Vector2(0, 22) * k, "PUNTAJE", roundi(14 * k), lab, HORIZONTAL_ALIGNMENT_RIGHT, r.size.x - 20.0 * k)
 	text(o + Vector2(0, 60) * k, score_text(), roundi(40 * k), Color.WHITE, HORIZONTAL_ALIGNMENT_RIGHT, r.size.x - 20.0 * k)
 	text(o + Vector2(20, 82) * k, hud.horde_text(), roundi(14 * k), HUD.C_SOFT)
+	if hud.director != null and hud.director.endurance:
+		_draw_endurance(r, k)
+
+## Resistencia: vidas como bloques de blindaje y multiplicador de la cadena, bajo el puntaje.
+func _draw_endurance(r: Rect2, k: float) -> void:
+	var d: WaveDirector = hud.director
+	var y: float = r.end.y + 8.0 * k
+	var last: bool = d.lives <= 1
+	text(Vector2(r.position.x + 4.0 * k, y + 17.0 * k), "VIDAS", roundi(15 * k), HUD.C_DANGER if last else HUD.C_SOFT)
+	for i: int in WaveDirector.LIVES:
+		var on: bool = i < d.lives
+		var c: Color = (HUD.C_DANGER if last else HUD.C_OK) if on else Color(0.5, 0.6, 0.66, 0.4)
+		if on and last:
+			c.a = 0.6 + 0.4 * absf(sin(_t * 5.0))
+		var box := Rect2(Vector2(r.position.x + (62.0 + 30.0 * i) * k, y + 3.0 * k), Vector2(24, 15) * k)
+		if on:
+			draw_rect(box, c)
+		draw_rect(box, c, false, 1.5)
+	if d.chain >= 2:
+		text(Vector2(r.position.x, y + 18.0 * k), "CADENA %d  ×%.2f" % [d.chain, d.chain_mult()], roundi(17 * k), Color(1.0, 0.8, 0.35), HORIZONTAL_ALIGNMENT_RIGHT, r.size.x - 4.0 * k)
 
 ## Mira completa. En celular solo los arcos y el número: los botones ya dicen el resto.
 func _draw_sight(c: Vector2) -> void:

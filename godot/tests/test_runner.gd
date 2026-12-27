@@ -208,6 +208,8 @@ func _run() -> void:
 	await _run_only("propulsion")
 	await _run_only("peso")
 	await _run_only("misiones")
+	await _run_only("guerra")
+	await _run_only("resistencia")
 
 	await _test_arcade_suite()
 	_finish()
@@ -226,7 +228,6 @@ func _run_only(group: String) -> void:
 			await _test_map_breakables()
 			await _test_enemy_goes_around()
 			await _test_strays_recalled()
-			await _test_drones_shoot_after_reload()
 			await _test_mission_defend()
 			await _test_mission_chase()
 			await _test_mission_beacons()
@@ -235,6 +236,14 @@ func _run_only(group: String) -> void:
 			await _test_pilot_profile()
 			await _test_workshop()
 			_test_radio_and_music()
+		"guerra":
+			await _test_war_shots()
+			await _test_war_blade()
+		"resistencia":
+			await _test_endurance_run()
+			await _test_endurance_hangar()
+			await _test_leaderboard_client()
+			await _test_endurance_result_ui()
 		"equipo":
 			await _test_arcade_suite()
 		"nivel":
@@ -286,6 +295,7 @@ func _run_only(group: String) -> void:
 			await _test_pounce_warns()
 			await _test_melee_heft()
 			await _test_drone_stays_inside()
+			await _test_drone_freed_firing()
 		"deslizar":
 			await _test_e6_steps_then_skate()
 			await _test_e6_sprint_skate()
@@ -8667,20 +8677,6 @@ func _test_strays_recalled() -> void:
 	(d._pools[&"runner"] as Array).erase(z)
 	_check("Mapa: quien quedó a más de 165 m y fuera de la vista reaparece cerca", near < 165.0, "a %.0f m" % near)
 
-## El turno de disparo de la Avispa se devuelve aunque la escena se recargue en plena ráfaga.
-func _test_drones_shoot_after_reload() -> void:
-	var d := main.get_node("WaveDirector") as WaveDirector
-	var before: int = DroneZombie._shooters
-	var z := Zombie.create(d._types[&"drone"]) as DroneZombie
-	add_child(z)
-	z._firing = true
-	DroneZombie._shooters += 1
-	var r: float = z.body_radius()
-	z.queue_free()
-	await _frames(3)
-	_check("Avispa: al salir de la escena devuelve su turno de disparo y tiene radio de cuerpo", DroneZombie._shooters == before and r > 0.5,
-		"turnos %d → %d · radio %.1f" % [before, DroneZombie._shooters, r])
-
 func _mission_setup() -> MissionDirector:
 	_park_enemies()
 	var d := main.get_node("WaveDirector") as WaveDirector
@@ -8805,6 +8801,18 @@ func _test_mission_beacons() -> void:
 		t.take_damage(99999.0, t.get_aim_point(), Vector3.ZERO, false, t.global_position)
 	await _frames(3)
 	var won: bool = m.state == "done" and m.targets.is_empty()
+	# Pasado un rato la cúpula se agota: se rompen también de lejos.
+	var late := MissionTarget.make(MissionTarget.Type.BEACON, 500.0)
+	add_child(late)
+	late._t = MissionTarget.DOME_S + 1.0
+	late.take_damage(100.0, late.get_aim_point(), Vector3.ZERO, false, Vector3(80.0, 0.0, 0.0))
+	won = won and is_equal_approx(late.health, 400.0)
+	late.free()
+	# Resistencia no lleva misiones: el TOP compara partidas iguales.
+	d.start_endurance()
+	m.begin_wave(3, null)
+	won = won and m.kind == "" and m.targets.is_empty()
+	d.endurance = false
 	await _mission_teardown(m)
 	_check("Misión 4: tres balizas en alto cuya cúpula frena lo que viene de fuera", three and stands and is_equal_approx(outside, 10.0) and is_equal_approx(inside, 100.0) and won,
 		"tres %s · apoyadas %s · fuera %.0f · dentro %.0f · gana %s" % [three, stands, outside, inside, won])
@@ -8979,3 +8987,278 @@ func _test_radio_and_music() -> void:
 		files = files and s != null and s.get_length() > float(MusicDirector.LOOPS[t]) + 1.0
 	_check("Radio y música: cada misión tiene voz al empezar y al terminar, los textos caben y cada pista dura más que su vuelta",
 		bad.is_empty() and tracks and files and AudioServer.get_bus_index(&"Music") > 0, "faltan %s · pistas %s · archivos %s" % [bad, tracks, files])
+
+
+## Al recargar la escena las Avispas se eliminan sin deactivate(): su turno de disparo debe volver.
+func _test_drone_freed_firing() -> void:
+	await _reset_gv3(Vector3(0.0, 0.0, 60.0))
+	gv3.invulnerable_time = 999.0
+	var base: int = DroneZombie._shooters
+	var d: Zombie = await _spawn_zombie("drone", gv3.global_position - gv3.global_basis.z * 30.0)
+	d.health = 5000.0
+	d._attack_cd = 0.0
+	var fired: bool = false
+	for i: int in 240:
+		await _frames(1)
+		if (d as DroneZombie)._firing:
+			fired = true
+			break
+	var radius: float = d.body_radius()
+	d.queue_free()
+	await _frames(2)
+	gv3.invulnerable_time = 0.0
+	_check("Avispa: eliminada mientras dispara devuelve su turno, y su radio de choque se puede leer",
+		fired and DroneZombie._shooters == base and radius > 0.1,
+		"disparó %s · turnos %d → %d · radio %.2f" % [fired, base, DroneZombie._shooters, radius])
+
+# =====================================================================
+# Combate de guerra y modo Resistencia (12-27)
+# =====================================================================
+## Cada disparo expulsa un casquillo, el impacto depende del material y el calibre da el tono.
+func _test_war_shots() -> void:
+	await _reset_gv3()
+	var w := _weapons()
+	w.heat = 0.0
+	w.overheated = false
+	var wd := WarDebris.instance()
+	var c0: int = wd.live_casings()
+	Input.action_press(IN.FIRE_PRIMARY)
+	await _seconds(0.9)
+	Input.action_release(IN.FIRE_PRIMARY)
+	var shells: int = wd.live_casings() - c0
+	await _seconds(1.2)
+	var landed: int = 0
+	for c: Dictionary in wd._casings:
+		if c.t >= 0.0 and c.b >= 2 and absf((c.p as Vector3).y - float(c.y)) < 0.05:
+			landed += 1
+	var wall := StaticBody3D.new()
+	var box := MeshInstance3D.new()
+	box.mesh = BoxMesh.new()
+	box.material_override = load("res://art/env/m_steel.tres")
+	wall.add_child(box)
+	var plain := StaticBody3D.new()
+	var runner: Zombie = await _spawn_zombie("runner", Vector3(-80, 0, 60))
+	var guard: Zombie = await _spawn_zombie("guard", Vector3(-70, 0, 60))
+	var kinds: Array = [FX.surface_of(wall), FX.surface_of(plain), FX.surface_of(runner), FX.surface_of(guard), FX.surface_of(gv3), FX.surface_of(null)]
+	var mats: bool = kinds == [FX.Surface.METAL, FX.Surface.CONCRETE, FX.Surface.FLESH, FX.Surface.METAL, FX.Surface.METAL, FX.Surface.METAL]
+	var m0: int = wd.live_marks()
+	FX.impact_on(FX.Surface.FLESH, Vector3(-80, 2, 60), Vector3.BACK, Color.ORANGE, false)
+	var flesh_clean: bool = wd.live_marks() == m0
+	FX.impact_on(FX.Surface.CONCRETE, Vector3(-80, 2, 60), Vector3.BACK, Color.ORANGE, false)
+	FX.impact_on(FX.Surface.CONCRETE, Vector3(-80, 0, 60), Vector3.UP, Color.ORANGE, true)
+	var marked: bool = wd.live_marks() == m0 + 2
+	for z: Zombie in [runner, guard]:
+		z.deactivate()
+		z.queue_free()
+	wall.free()
+	plain.free()
+	var light: float = w.heavy_pitch()
+	gv3.apply_chassis(_chassis("titan01"))
+	await _frames(3)
+	var deep: float = w.heavy_pitch()
+	gv3.apply_chassis(_chassis("gv3"))
+	await _frames(3)
+	_check("Guerra: casquillos que caen al suelo, impacto según metal, concreto o carne, y el robot pesado suena más grave",
+		shells >= 5 and landed >= 3 and mats and flesh_clean and marked and deep < light - 0.05,
+		"casquillos %d · en el suelo %d · materiales %s · marcas %s/%s · tono %.2f → %.2f" % [shells, landed, kinds, flesh_clean, marked, light, deep])
+
+## La hoja toca la piel (no el centro), deja el corte al rojo, se clava y frena contra lo macizo; el daño no cambia.
+func _test_war_blade() -> void:
+	await _reset_gv3()
+	gv3.loadout.set_loadout(Loadout.Set.BLADE)
+	var ms := _melee()
+	var step: MeleeStep = ms.data.combo[0]
+	var res: Dictionary = {}
+	var wd := WarDebris.instance()
+	for id: String in ["runner", "brute"]:
+		var z: Zombie = await _spawn_zombie(id, gv3.global_position + Vector3(0, 0, -7))
+		z.set_physics_process(false)
+		z.health = 5000.0
+		z.plates = 0.0
+		ms._hit_this_swing.clear()
+		ms._contact_this_swing = false
+		ms._chain_hits = 0
+		ms.last_label = "combo"
+		ms._charge_mult = 1.0
+		gv3.velocity = Vector3(0, 0, -20)
+		var c0: int = wd.live_cuts()
+		var p: Vector3 = ms.contact_point(z, z.get_aim_point())
+		ms._apply_hit(z, step, Vector3.FORWARD)
+		res[id] = {"off": p.distance_to(z.get_aim_point()), "cut": wd.live_cuts() - c0, "bite": ms.bite, "v": absf(gv3.velocity.z), "dmg": 5000.0 - z.health, "stop": ms.last_hitstop}
+		z.deactivate()
+		z.queue_free()
+		await _seconds(0.3)
+	var free: bool = is_zero_approx(ms.bite)
+	await _seconds(WarDebris.CUT_LIFE + 0.2)
+	var a: Dictionary = res.runner
+	var b: Dictionary = res.brute
+	_reset_gv3()
+	_check("Guerra: el corte sale en la piel y queda al rojo; contra un Blindado la hoja se clava más, frena y congela más, con el mismo daño",
+		a.off > 0.5 and b.off > a.off and a.cut == 1 and b.cut == 1 and b.bite > a.bite and b.v < a.v - 2.0 and b.stop > a.stop \
+			and is_equal_approx(a.dmg, b.dmg) and free and wd.live_cuts() == 0,
+		"Enjambre %s · Blindado %s · suelta %s · cortes vivos %d" % [a, b, free, wd.live_cuts()])
+
+func _test_endurance_run() -> void:
+	var d: WaveDirector = await _level_setup()
+	var hud := main.get_node("HUD") as HUD
+	var lb: Leaderboard = hud.leaderboard
+	lb.path = "user://test_top.cfg"
+	DirAccess.remove_absolute(lb.path)
+	var calls: Array = []
+	lb.sink = func(fn: String, a: Dictionary) -> Dictionary:
+		calls.append([fn, a])
+		return {"ok": true, "partida": "p1", "filas": [], "mio": null, "puesto": 4, "puesto_hoy": 2}
+	hud._begin_endurance()
+	await _frames(2)
+	var begun: bool = d.endurance and d.lives == 3 and d.level == null and lb.run_id == "p1" and calls[0][0] == "top_empezar"
+	# Puntos: cadena, tiempo con tope, oleada superada y sin daño. Sin su tick: sin horda, la oleada acabaría sola.
+	d.set_physics_process(false)
+	d.wave = 2
+	d.phase = WaveDirector.Phase.CLEARING
+	var z: Zombie = await _spawn_zombie("runner", Vector3(-20, 0, 60))
+	for i: int in 3:
+		d._on_zombie_died(z)
+	var kills_ok: bool = d.points.kills == 60 and d.points.chain == 3 and d.chain == 3 and is_equal_approx(d.chain_mult(), 1.1)
+	d._tick_endurance(WaveDirector.CHAIN_WINDOW + 0.1)
+	var broke: bool = d.chain == 0 and d.best_chain == 3
+	for i: int in 200:
+		d._tick_endurance(1.0)
+	var t_pts: int = d.points.time
+	var capped: bool = t_pts >= 180 and t_pts <= 184
+	d._wave_hurt = false
+	d._on_wave_cleared()
+	var clean: bool = d.points.clear == 100 and d.points.flawless == 200
+	d._pending_picks.clear()
+	d.wave = 7
+	d._begin_wave()
+	var threat: bool = Zombie.threat > 1.2
+	hud._on_player_damaged(10.0, Vector3.ZERO)
+	d._on_wave_cleared()
+	clean = clean and d.points.clear == 100 + 400 and d.points.flawless == 200
+	var sum: int = 0
+	for k: String in d.points:
+		sum += d.points[k]
+	var adds: bool = sum == d.score
+	d.restart_wave()
+	var no_restart: bool = d.wave == 8
+	hud._close_picker()
+	# Tres caídas: las dos primeras reaparecen, la tercera termina.
+	var overs: Array = []
+	var cb := func() -> void: overs.append(1)
+	d.endurance_over.connect(cb)
+	gv3.respawn_delay = 0.3
+	for i: int in 2:
+		gv3._die()
+		await _seconds(0.7)
+	var back: bool = gv3.alive and d.lives == 1 and overs.is_empty()
+	gv3._die()
+	await _seconds(0.8)
+	var over: bool = not gv3.alive and d.lives == 0 and overs.size() == 1 and d.phase == WaveDirector.Phase.OVER
+	var frozen: int = d.score
+	d._on_zombie_died(z)
+	d._tick_endurance(1.0)
+	var still: bool = d.score == frozen
+	await _seconds(HUD.RESULT_DELAY_S + 0.8)
+	var er: EnduranceResult = hud.endurance_result
+	var shown: bool = er.visible and hud.is_result_open() and er.data.score == frozen and lb.best() == frozen and not er._again.disabled
+	er._name.text = "  Ñandú   7 <b>"
+	er.publish()
+	await _frames(3)
+	var sent: Array = calls.filter(func(c: Array) -> bool: return c[0] == "top_enviar")
+	var pub: bool = sent.size() == 1 and sent[0][1].p_apodo == "Ñandú 7 b" and sent[0][1].p_partida == "p1" and int(sent[0][1].p_puntos) == frozen \
+		and er._publish.disabled and er._status.text.contains("puesto 2")
+	er.publish()
+	pub = pub and calls.filter(func(c: Array) -> bool: return c[0] == "top_enviar").size() == 1
+	er._again.pressed.emit()
+	await _frames(3)
+	var again: bool = gv3.alive and not er.visible and d.endurance and d.lives == 3 and d.score == 0 and is_equal_approx(Zombie.threat, 1.0)
+	d.start()
+	var off: bool = not d.endurance and d.lives == 0
+	gv3.no_respawn = false
+	gv3.respawn_delay = 2.5
+	d.endurance_over.disconnect(cb)
+	d.set_physics_process(true)
+	z.deactivate()
+	z.queue_free()
+	lb.sink = Callable()
+	DirAccess.remove_absolute(lb.path)
+	lb.path = Leaderboard.PATH
+	_level_teardown(d)
+	_check("Resistencia: 3 vidas, puntos por cadena, tiempo con tope y oleada sin daño; la tercera caída termina, se publica una vez y OTRA VEZ empieza de cero",
+		begun and kills_ok and broke and capped and clean and threat and adds and no_restart and back and over and still and shown and pub and again and off,
+		"empieza %s · bajas %s %s · cadena %s · tiempo %d %s · oleada %s · fuerza %s · suma %s · sin reinicio %s · reaparece %s · termina %s · quieto %s · pantalla %s · publica %s %s · otra vez %s · normal %s" % [
+			begun, kills_ok, d.points, broke, t_pts, capped, clean, threat, adds, no_restart, back, over, still, shown, pub, er._status.text, again, off])
+
+func _test_endurance_hangar() -> void:
+	var d: WaveDirector = await _level_setup()
+	var hud := main.get_node("HUD") as HUD
+	var hs := _hs()
+	hs.open(hud._chassis_list, gv3.chassis, false, false)
+	hs._endurance_btn.pressed.emit()
+	var picked: bool = hs.chosen_endurance() and hs.chosen_level() == null
+	var bad: Array = []
+	for s: Vector2 in [Vector2(2340, 1080), Vector2(1920, 1080), Vector2(1920, 1440)]:
+		bad.append_array(hs.layout_problems(s))
+		var r: Dictionary = hs.layout_for(s)
+		var need: float = hs._rows[0].custom_minimum_size.y * hs._rows.size() + 8.0 * (hs._rows.size() - 1)
+		if (r.modes as Rect2).intersects(r.ranks) or (r.ranks as Rect2).intersects(r.list) or need > (r.list as Rect2).size.y + 1.0:
+			bad.append([s, "resistencia"])
+		if hs._endurance_btn.get_combined_minimum_size().x + hs._top_btn.get_combined_minimum_size().x + 8.0 > (r.ranks as Rect2).size.x:
+			bad.append([s, "texto"])
+	hs._mode_buttons[1].pressed.emit()
+	var other: bool = not hs.chosen_endurance()
+	hs.open_top()
+	await _frames(2)
+	var top: bool = hs.is_top_open() and hs.covered and hs._top_board.note() == Leaderboard.error_text("apagado")
+	hs.close_top()
+	top = top and not hs.covered
+	hs.close(true)
+	hs.open(hud._chassis_list, gv3.chassis, false, true)
+	hs.level_number = HangarScreen.ENDURANCE
+	var hidden: bool = not hs._rank_bar.visible and not hs.chosen_endurance()
+	hs.level_number = 1
+	hs.close(true)
+	hud._close_picker()
+	_level_teardown(d)
+	_check("Resistencia: se elige en el hangar sin solapes, el TOP abre encima y entre oleadas no aparece",
+		picked and bad.is_empty() and other and top and hidden, "elige %s · solapes %s · cambia %s · TOP %s · oculto %s" % [picked, bad, other, top, hidden])
+
+func _test_leaderboard_client() -> void:
+	var lb := Leaderboard.new()
+	add_child(lb)
+	lb.path = "user://test_top2.cfg"
+	DirAccess.remove_absolute(lb.path)
+	var id: String = lb.player_id()
+	var keeps: bool = id.length() == 36 and lb.player_id() == id and id != Telemetry.player_id()
+	var names: bool = Leaderboard.clean_nick("  a  b\n<x> ") == "a bx" and Leaderboard.clean_nick("12345678901234567") == "12345678901234" and Leaderboard.clean_nick("🔥") == ""
+	var best: bool = lb.record(500) and not lb.record(400) and lb.best() == 500
+	var quiet: Dictionary = await lb.fetch("hoy")   # en pruebas nunca sale a la red
+	var off: bool = not lb.enabled() and quiet.error == "apagado"
+	lb.sink = func(_f: String, _a: Dictionary) -> Dictionary: return {"ok": false, "error": "red"}
+	await lb.begin_run()
+	var short: Dictionary = await lb.submit("ab", {})
+	var late: Dictionary = await lb.submit("Piloto", {"score": 5})
+	var errs: bool = short.error == "apodo" and late.error == "partida" and lb.run_id == ""
+	DirAccess.remove_absolute(lb.path)
+	lb.queue_free()
+	_check("TOP: apodo limpio, marca local, número propio distinto al de la medición y sin red no se pierde ni se publica nada",
+		keeps and names and best and off and errs, "número %s · apodos %s · marca %s · sin red %s · errores %s" % [keeps, names, best, off, errs])
+
+func _test_endurance_result_ui() -> void:
+	var b := RankBoard.new()
+	add_child(b)
+	var rows: Array = []
+	for i: int in 10:
+		rows.append({"n": i + 1, "apodo": "Piloto %d" % i, "chasis": "gv3", "oleada": 9, "puntos": 9000 - i, "yo": false})
+	b.fill({"ok": true, "filas": rows, "mio": {"n": 31, "apodo": "Yo", "chasis": "sr5", "oleada": 3, "puntos": 50, "yo": true}})
+	var with_me: int = b.row_count()
+	rows[2].yo = true
+	b.fill({"ok": true, "filas": rows, "mio": rows[2]})
+	var inside: int = b.row_count()
+	b.fill({"ok": true, "filas": [], "mio": null})
+	var empty: bool = b.row_count() == 0 and b.note().contains("libre")
+	b.fill({"ok": false, "error": "red"})
+	var err: bool = b.note() == Leaderboard.error_text("red")
+	b.queue_free()
+	_check("TOP: 10 puestos, el propio debajo si quedó fuera, y mensajes claros sin datos o sin red",
+		with_me == 11 and inside == 10 and empty and err and RankBoard.chassis_name("sr5") != "—", "fuera %d · dentro %d · vacío %s · error %s" % [with_me, inside, empty, err])

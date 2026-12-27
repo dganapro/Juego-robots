@@ -33,7 +33,7 @@ func _ready() -> void:
 
 ## Pista que corresponde al momento (pura: la usan las pruebas).
 static func track_for(phase: int, hangar: bool, boss: bool) -> String:
-	if hangar or phase == WaveDirector.Phase.IDLE or phase == WaveDirector.Phase.INTERMISSION:
+	if hangar or phase == WaveDirector.Phase.IDLE or phase == WaveDirector.Phase.INTERMISSION or phase == WaveDirector.Phase.OVER:
 		return "calma"
 	if phase == WaveDirector.Phase.VICTORY:
 		return "victoria"

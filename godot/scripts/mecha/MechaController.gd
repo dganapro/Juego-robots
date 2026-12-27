@@ -1275,6 +1275,14 @@ func _die() -> void:
 	else:
 		_finish_death()
 	await get_tree().create_timer(respawn_delay).timeout
+	if not no_respawn:
+		_respawn()
+
+## Resistencia: sin vidas, el mecha se queda caído hasta que empiece otra partida.
+var no_respawn: bool = false
+
+func revive() -> void:
+	no_respawn = false
 	_respawn()
 
 func _finish_death() -> void:

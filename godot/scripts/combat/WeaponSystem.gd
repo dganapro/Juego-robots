@@ -548,9 +548,11 @@ func _fire_primary(shot: Dictionary) -> void:
 		"color": primary_color, "size": 0.28, "length": 5.0, "lifetime": max_range / primary_speed})
 	add_heat(primary_heat_per_shot)
 	FX.muzzle_flash(muzzle, dir, primary_color, false)
-	_mecha.play_sfx(&"SFX_FirePrimary", 0.08, -4.0)
+	_eject_casing(muzzle, shot.axis)
+	_mecha.play_sfx(&"SFX_FirePrimary", 0.06, -4.0, primary_pitch())
 	if not _mecha.is_vehicle():
-		_mecha.camera_rig.impulse(Vector3(0.0, 0.0, 0.07))  # micro-retroceso de la ráfaga
+		# Micro-retroceso: atrás y un temblor lateral mínimo, distinto en cada tiro.
+		_mecha.camera_rig.impulse(Vector3(randf_range(-0.02, 0.02), 0.015, 0.09))
 	var g: Dictionary = shot.mount
 	kick_recoil(_last_primary, "turret" if bool(g.get("turret", false)) else ("vehicle" if _mecha.mode == MechaController.Mode.JET else "primary"))
 	if not _spinners.is_empty():
@@ -571,9 +573,12 @@ func _fire_secondary(shot: Dictionary) -> void:
 	add_heat(secondary_heat)
 	kick_recoil(shot.slot, "artillery" if _mecha.chassis != null and _mecha.chassis.heavy_artillery else "secondary")
 	_fire_missiles()
-	_mecha.play_sfx(&"SFX_FireHeavy", 0.05)
+	FX.shell_trail(muzzle, dir, 26.0)
+	if _mecha.is_on_floor():
+		FX.ground_blast(_mecha.global_position, dir)
+	_mecha.play_sfx(&"SFX_FireHeavy", 0.05, 0.0, heavy_pitch())
 	_mecha.notify_fire(true)
-	_mecha.camera_rig.add_trauma(0.2)
+	_mecha.camera_rig.add_trauma(0.24)
 	# Retroceso del cañón: la cámara cede hacia atrás y abre un poco (peso del disparo).
 	_mecha.camera_rig.impulse(Vector3(0.0, 0.12, 0.55))
 	_mecha.camera_rig.fov_kick(1.5)
@@ -581,6 +586,26 @@ func _fire_secondary(shot: Dictionary) -> void:
 		_mecha.velocity -= Vector3(dir.x, 0.0, dir.z).normalized() * secondary_recoil
 	secondary_changed.emit(0.0)
 	fired.emit(true)
+
+## Calibre → tono: un arma que pega más y va en un robot más pesado suena más grave.
+func primary_pitch() -> float:
+	return clampf(pow(primary_damage / 14.0 * _chassis_mass(), -0.3), 0.74, 1.12)
+
+func heavy_pitch() -> float:
+	return clampf(pow(secondary_damage / 150.0 * _chassis_mass(), -0.3), 0.7, 1.1)
+
+func _chassis_mass() -> float:
+	return _mecha.chassis.mass if _mecha.chassis != null else 1.0
+
+## El casquillo sale por la recámara (detrás de la boca), hacia el costado del arma.
+func _eject_casing(muzzle: Vector3, axis: Vector3) -> void:
+	var side: Vector3 = axis.cross(Vector3.UP)
+	side = side.normalized() if side.length() > 0.1 else _mecha.global_basis.x
+	if _primary_b:
+		side = -side   # el arma del otro brazo expulsa hacia su lado
+	var floor_y: float = _mecha.global_position.y if _mecha.is_on_floor() else 0.0
+	FX.casing(muzzle - axis * 2.2, side * randf_range(5.0, 8.0) + Vector3.UP * randf_range(4.0, 7.0) + _mecha.velocity * 0.6,
+		floor_y, clampf(sqrt(primary_damage / 14.0), 0.8, 1.7))
 
 ## Lanzamisiles de mochila (pieza): salva teledirigida junto al cañón.
 func _fire_missiles() -> void:

@@ -71,8 +71,9 @@ func begin_wave(wave: int, level: LevelData) -> void:
 	if wave == 1:
 		retries = 0
 		_said.clear()
-		say("intro")
-	kind = kind_for(wave, level)
+		if not director.endurance:
+			say("intro")
+	kind = "" if director.endurance else kind_for(wave, level)   # Resistencia: el TOP compara partidas iguales
 	# Los objetivos de Supervivencia se endurecen de a poco.
 	var hard: float = 1.0 + 0.12 * maxf(wave - 5, 0)
 	_t = 0.0
@@ -150,6 +151,8 @@ func _physics_process(delta: float) -> void:
 					say("chase_tire")
 			_reinforce(delta)
 		"beacons":
+			if _t > MissionTarget.DOME_S:
+				say("beacons_open")
 			_reinforce(delta)
 
 func _reinforce(delta: float) -> void:
@@ -231,7 +234,7 @@ func detail() -> String:
 		"chase":
 			return "Usa tu vehículo o tu caza" if _t < MissionTarget.TIRE_S else "Rueda reventada: va lento"
 		"beacons":
-			return "Quedan %d · dispara desde dentro de la cúpula" % targets.size()
+			return "Quedan %d · %s" % [targets.size(), "dispara desde dentro de la cúpula" if _t < MissionTarget.DOME_S else "sin cúpula: dispara de lejos"]
 	return ""
 
 ## 0..1 de la barra del panel; -1 = sin barra.

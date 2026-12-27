@@ -70,6 +70,13 @@ var _hint: Label
 var _mode_bar: HBoxContainer
 var _mode_buttons: Array[Button] = []
 var level_number: int = 1
+## Resistencia y TOP: segunda fila de modos (solo sin conexión en sala: el puntaje es individual).
+const ENDURANCE: int = -1
+var _rank_bar: HBoxContainer
+var _endurance_btn: Button
+var _top_btn: Button
+var _top_panel: Control
+var _top_board: RankBoard
 var _privacy: Label
 var _loading: Control
 var _loading_label: Label
@@ -110,6 +117,8 @@ func open(list: Array[ChassisData], current: ChassisData, pause_game: bool, canc
 	_back_btn.visible = cancelable
 	# Entre oleadas y como invitado el modo ya está decidido.
 	_mode_bar.visible = not cancelable and not NetSession.is_client()
+	_rank_bar.visible = _mode_bar.visible and not NetSession.is_online()
+	close_top()
 	_privacy.visible = not cancelable and Settings.telemetry
 	set_level(1 if not LevelProgress.is_done(1) else level_number)
 	_title.text = "HANGAR · CAMBIAR DE MECHA" if cancelable else "HANGAR · ELIGE TU MECHA"
@@ -237,6 +246,16 @@ func _build() -> void:
 		b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		b.pressed.connect(set_level.bind(n))
 		_mode_buttons.append(b)
+	_rank_bar = HBoxContainer.new()
+	_rank_bar.add_theme_constant_override(&"separation", 8)
+	_root.add_child(_rank_bar)
+	_endurance_btn = _button(_rank_bar, "RESISTENCIA", 17, Vector2(0, MODE_H))
+	_endurance_btn.pressed.connect(set_level.bind(ENDURANCE))
+	_top_btn = _button(_rank_bar, "TOP MUNDIAL", 17, Vector2(0, MODE_H))
+	_top_btn.pressed.connect(open_top)
+	_style_button(_top_btn, C_OK)
+	for b: Button in [_endurance_btn, _top_btn]:
+		b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_privacy = _label(_root, "Contamos las partidas con un número al azar, sin tu nombre ni correo. Se apaga en Pausa, Estadísticas.", 16, Color(C_HUD, 0.75))
 	workshop = WorkshopPanel.new()
 	_root.add_child(workshop)
@@ -275,7 +294,44 @@ func _build() -> void:
 func _refresh_workshop() -> void:
 	_workshop_btn.text = "TALLER · NV %d" % PilotProfile.level()
 
+func open_top() -> void:
+	if hud == null or is_loading():
+		return
+	if _top_panel == null:
+		_top_panel = ColorRect.new()
+		(_top_panel as ColorRect).color = Color(0.01, 0.03, 0.045, 0.94)
+		_top_panel.set_anchors_preset(Control.PRESET_FULL_RECT)
+		_top_panel.mouse_filter = Control.MOUSE_FILTER_STOP
+		_root.add_child(_top_panel)
+		var box := VBoxContainer.new()
+		box.set_anchors_preset(Control.PRESET_CENTER)
+		box.offset_left = -460
+		box.offset_right = 460
+		box.offset_top = -450
+		box.offset_bottom = 450
+		box.add_theme_constant_override(&"separation", 16)
+		_top_panel.add_child(box)
+		_label(box, "TOP MUNDIAL · RESISTENCIA", 34, C_HUD)
+		_top_board = RankBoard.new()
+		_top_board.size_flags_vertical = Control.SIZE_EXPAND_FILL
+		box.add_child(_top_board)
+		var back := _button(box, "VOLVER", 22, Vector2(0, 64))
+		back.pressed.connect(close_top)
+	_top_panel.visible = true
+	covered = true
+	_top_board.load_from(hud.leaderboard)
+	_top_board.focus_first()
+
+func close_top() -> void:
+	if _top_panel != null and _top_panel.visible:
+		_top_panel.visible = false
+		covered = false
+
+func is_top_open() -> bool:
+	return _top_panel != null and _top_panel.visible
+
 func _refresh_online() -> void:
+	_place_modes()
 	_online_btn.visible = RoomLink.configured()
 	var c: String = NetSession.room_code()
 	if c != "":
@@ -337,14 +393,29 @@ func _style_button(b: Button, accent: Color) -> void:
 ## 0 = Supervivencia.
 func set_level(n: int) -> void:
 	level_number = n
-	for i: int in _mode_buttons.size():
-		var on: bool = (i == 0) == (n > 0)
-		_style_button(_mode_buttons[i], C_WARN if on else C_HUD)
-		if on:   # relleno: los robots de abajo también tienen borde naranja
-			for st: StringName in [&"normal", &"hover"]:
-				(_mode_buttons[i].get_theme_stylebox(st) as StyleBoxFlat).bg_color = Color(C_WARN, 0.9)
-			for k: StringName in [&"font_color", &"font_hover_color"]:
-				_mode_buttons[i].add_theme_color_override(k, Color(0.05, 0.04, 0.02))
+	_mark_mode(_mode_buttons[0], n > 0)
+	_mark_mode(_mode_buttons[1], n == 0)
+	_mark_mode(_endurance_btn, n == ENDURANCE)
+
+func _mark_mode(b: Button, on: bool) -> void:
+	_style_button(b, C_WARN if on else C_HUD)
+	for k: StringName in [&"font_color", &"font_hover_color"]:
+		b.add_theme_color_override(k, Color(0.05, 0.04, 0.02) if on else C_TEXT)
+	if on:   # relleno: los robots de abajo también tienen borde naranja
+		for st: StringName in [&"normal", &"hover"]:
+			(b.get_theme_stylebox(st) as StyleBoxFlat).bg_color = Color(C_WARN, 0.9)
+
+func chosen_endurance() -> bool:
+	return _rank_bar.visible and level_number == ENDURANCE
+
+## Al crear o cerrar una sala con el hangar abierto, Resistencia aparece o se va.
+func _place_modes() -> void:
+	if not _open or _rank_bar == null:
+		return
+	_rank_bar.visible = _mode_bar.visible and not NetSession.is_online()
+	if not _rank_bar.visible and level_number == ENDURANCE:
+		set_level(0)
+	_layout()
 
 ## Nivel elegido para la partida nueva (null = Supervivencia).
 func chosen_level() -> LevelData:
@@ -384,7 +455,12 @@ func layout_for(s: Vector2) -> Dictionary:
 	var list_full: Rect2 = rects.list
 	rects["modes"] = Rect2(list_full.position, Vector2(list_w, MODE_H))
 	if _mode_bar.visible:
-		rects["list"] = Rect2(m, top + MODE_H + 12.0, list_w, list_full.size.y - MODE_H - 12.0)
+		var used: float = MODE_H + 12.0
+		if _rank_bar.visible:
+			rects["ranks"] = Rect2(m, top + MODE_H + 8.0, list_w, MODE_H)
+			_place(_rank_bar, rects.ranks)
+			used += MODE_H + 8.0
+		rects["list"] = Rect2(m, top + used, list_w, list_full.size.y - used)
 	rects["privacy"] = Rect2(m, s.y - 28.0, vx + vw - m, 24.0)
 	rects["hint"] = Rect2(m, s.y - 60.0, vx + vw - m, 30.0)
 	_place(_title, rects.title)
@@ -923,6 +999,10 @@ func _cycle_form(step: int) -> void:
 			return
 
 func _unhandled_key_input(event: InputEvent) -> void:
+	if is_top_open() and event.is_action_pressed(&"ui_cancel"):
+		close_top()
+		get_viewport().set_input_as_handled()
+		return
 	if not _open or is_loading() or covered or not event.is_pressed():
 		return
 	var k := event as InputEventKey

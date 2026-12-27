@@ -1,6 +1,7 @@
 """E7 · Mezcla los sonidos del juego a partir de grabaciones CC0.
 
 Uso:  python3 tools/audio/mix_sfx.py <carpeta de CC0-Public-Domain-Sounds>
+      Con "war" al final rehace solo disparos y espada.
       (requiere numpy, scipy y ffmpeg; la colección: github.com/lavenderdotpet/CC0-Public-Domain-Sounds)
 
 Cada sonido se arma en capas: golpe (transitorio) + cuerpo + grave + cola. Una pieza de metal
@@ -215,6 +216,59 @@ def variants(name, items, level):
         save(name if i == 0 else "%s_%d" % (name, i + 1), x, level)
 
 
+def field(x, wet=0.3, tail=0.9):
+    """Eco de campo abierto: el disparo rebota en los edificios lejanos y vuelve opaco."""
+    y = np.concatenate([x, np.zeros(int(tail * SR))])
+    out = y.copy()
+    for at, g, cut in ((0.13, 1.0, 1700), (0.27, 0.7, 1100), (0.46, 0.45, 700)):
+        i = int(at * SR)
+        out[i:] += wet * g * lp(y, cut)[:len(y) - i]
+    return fade(out, 0, 0.25)
+
+
+# ------------------------------------------------------------------ combate de guerra (12-27)
+def war():
+    """Cañones y espada con peso: chasquido supersónico + golpe de recámara + cuerpo grave + eco lejano."""
+    shots = []
+    for i, (b, sp, bolt) in enumerate((("B:shot_01", 0.66, "M:metal_close_01"), ("B:shot_02", 0.62, "H:metal_hit_02"),
+                                       ("B:shot_03", 0.6, "M:metal_hit_01"), ("B:shot_01", 0.58, "H:metal_hit_03"))):
+        crack = decay(hp(noise(0.05), 1800) * 3, 0.007)
+        x = mix(0.4, (0, 0.5, crack), (0, 1.0, sat(onset(rec(b, sp)), 2.4)), (0, 0.7, onset(rec("W:machinegun_fire", 0.7 + 0.04 * i))),
+                (0, 1.0, sub(0.2, 210, 62, 0.05)), (0, 0.5, sat(rec("K:impactPlate_heavy_00%d" % i, 0.8), 2)), (0.045, 0.18, onset(rec(bolt, 0.95))))
+        shots.append(field(decay(x, 0.12, 0.05), 0.2, 0.35))
+    variants("SFX_FirePrimary", shots, 0.21)
+
+    heavy = []
+    for c, r, d in (("B:cannon_01", "W:riotgun_fire_strong", "H:rock_falling_01"), ("B:cannon_04", "W:rocket_fire_strong", "H:rock_falling_03"),
+                    ("B:cannon_03", "W:gren_strong_explosion1", "H:rock_falling_05")):
+        crack = decay(hp(noise(0.09), 1200) * 3, 0.014)
+        x = mix(1.7, (0, 0.6, crack), (0, 1.0, sat(onset(rec(c, 0.56)), 2.6)), (0, 0.7, onset(rec(r, 0.62))), (0, 1.2, sub(1.0, 150, 34, 0.26)),
+                (0, 0.45, decay(bp(noise(1.2), 180, 1500) * 2, 0.24)), (0.12, 0.1, lp(rec(d, 0.8), 3500)),
+                (0.36, 0.26, onset(rec("M:metal_close_01", 0.5))), (0.5, 0.3, onset(rec("M:metal_slam_01", 0.62))), (0.42, 0.14, hydraulic(0.4)))
+        heavy.append(field(x, 0.34, 0.9))
+    variants("SFX_FireHeavy", heavy, 0.33)
+
+    # Hoja contra blindaje: choque, chirrido que raja la plancha y pedazos que caen.
+    cuts = []
+    for i, (hit, tear, fall) in enumerate((("K:impactMetal_heavy_001", "M:metal_sheet_02", "H:metal_falling_03"),
+                                           ("K:impactMetal_heavy_003", "M:metal_sheet_04", "H:metal_falling_04"),
+                                           ("K:impactMetal_heavy_004", "M:metal_sheet_06", "H:metal_falling_05"))):
+        grind = bp(rec("J:Big Knife - Unsheath %d" % (1 + i % 2), 0.42), 500, 5200)[:int(0.42 * SR)]
+        x = mix(1.1, (0, 1.0, sat(rec(hit, 0.5), 3)), (0, 0.8, sat(rec("K:impactPlate_heavy_00%d" % (i + 1), 0.5), 2.6)), (0, 1.0, sub(0.45, 150, 46, 0.11)),
+                (0.02, 0.6, decay(sat(onset(rec(tear, 0.55)), 2.4), 0.22, 0.06)), (0.03, 0.45, fade(sat(grind, 2.5), 0.01, 0.15)), (0.3, 0.16, rec(fall, 0.8)))
+        cuts.append(space(x, 0.5, 0.22, 0.25))
+    variants("SFX_MetalCut", cuts, 0.28)
+
+    # Hoja contra carne: tajo, golpe sordo y chasquido de huesos y chatarra.
+    sh = []
+    for i in (1, 2, 3):
+        x = mix(0.95, (0, 0.9, onset(rec("W:blade_hitflsh%d" % i, 0.58))), (0, 1.0, sat(rec("K:impactPunch_heavy_00%d" % i, 0.6), 2.8)),
+                (0.02, 0.5, onset(rec("H:wood_breaking_0%d" % i, 0.55))), (0, 0.3, decay(onset(rec("M:metal_hit_0%d" % (1 if i == 1 else 3), 0.55)), 0.16)),
+                (0, 1.0, sub(0.4, 145, 48, 0.1)))
+        sh.append(space(x, 0.4, 0.18, 0.2))
+    variants("SFX_SwordHit", sh, 0.27)
+
+
 # ------------------------------------------------------------------ cuerpo del mecha
 def build():
     # Pisada: planta de acero contra asfalto + peso + pistón que recupera.
@@ -280,18 +334,7 @@ def build():
     variants("SFX_QuickBoost", boosts, 0.26)
 
     # ------------------------------------------------------------------ armas
-    shots = []
-    for i, (b, sp) in enumerate((("B:shot_01", 0.9), ("B:shot_02", 0.82), ("B:shot_03", 0.8))):
-        shots.append(space(mix(0.34, (0, 1.0, onset(rec(b, sp))), (0, 0.8, onset(rec("W:machinegun_fire", 0.9 + 0.05 * i))),
-                               (0, 0.7, sub(0.14, 260, 90, 0.035)), (0.035, 0.22, onset(rec("P:Spring Loaded Blade %d" % (i + 1), 1.2, 0, 0.12)))),
-                           0.35, 0.18, 0.12))
-    variants("SFX_FirePrimary", shots, 0.2)
-
-    heavy = []
-    for c, r in (("B:cannon_01", "W:riotgun_fire_strong"), ("B:cannon_04", "W:rocket_fire_strong")):
-        heavy.append(space(mix(1.5, (0, 1.0, sat(onset(rec(c, 0.72)), 2)), (0, 0.8, onset(rec(r, 0.75))), (0, 1.0, sub(0.7, 180, 42, 0.18)),
-                               (0.24, 0.22, onset(rec("M:metal_close_01", 0.6))), (0.34, 0.12, hydraulic(0.3))), 0.8, 0.32, 0.3))
-    variants("SFX_FireHeavy", heavy, 0.32)
+    war()
 
     booms = []
     for a, b, d in (("W:rocket_strong_explosion", "B:bang_06", "H:metal_falling_01"), ("W:gren_strong_explosion1", "B:fw_04", "H:rock_falling_01"),
@@ -313,12 +356,6 @@ def build():
         sw.append(space(mix(0.75, (0, 0.8, air_), (0.02, 0.8, lp(rec("W:blade_strike%d" % i, 0.62), 7000)),
                             (0.05, 0.16, fade(bp(rec("J:Big Knife - Unsheath %d" % (1 + i % 2), 0.6), 900, 6000), 0.03, 0.1))), 0.3, 0.12, 0.1))
     variants("SFX_SwordSwing", sw, 0.17)
-    sh = []
-    for i in (1, 2, 3):
-        sh.append(space(mix(0.85, (0, 0.9, onset(rec("W:blade_hitflsh%d" % i, 0.72))), (0, 0.9, sat(rec("K:impactPunch_heavy_00%d" % i, 0.75), 2.4)),
-                            (0, 0.5, decay(onset(rec("M:metal_hit_0%d" % (1 if i == 1 else 3), 0.6)), 0.2)), (0, 0.8, sub(0.3, 170, 60, 0.08))), 0.4, 0.2, 0.2))
-    variants("SFX_SwordHit", sh, 0.26)
-
     # Especial: carga y descarga.
     t = np.linspace(0, 1, int(0.55 * SR))
     ch = np.sin(2 * np.pi * np.cumsum(90 + 520 * t ** 2.4) / SR)
@@ -414,7 +451,14 @@ def credits():
 
 
 if __name__ == "__main__":
-    build()
+    if "war" in sys.argv[2:]:
+        # Solo el combate: el resto no se toca. Los créditos existentes se conservan y se suman los nuevos.
+        cred = os.path.join(OUT, "..", "CREDITOS.md")
+        with open(cred, encoding="utf-8") as f_:
+            used.update(l_[2:].strip() for l_ in f_ if l_.startswith("- "))
+        war()
+    else:
+        build()
     credits()
     print("%-22s %6s %5s %6s %s" % ("sonido", "s", "pico", "celu", "% energía > 250 Hz"))
     for r_ in report:
