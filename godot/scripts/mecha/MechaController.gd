@@ -74,6 +74,14 @@ enum Mode { ROBOT, JET, GUARDIAN }
 ## Invulnerabilidad al iniciar el boost (Esquiva relámpago del SR-5).
 @export var boost_iframes: float = 0.0
 
+@export_group("Ritmo de combate")
+## E13 · Energía extra por cortar un golpe o la recarga del cañón con un dash.
+@export var cancel_energy_cost: float = 8.0
+## Aterrizar sin energía para otro dash clava al robot este tiempo (× √masa).
+@export var heavy_landing_time: float = 0.42
+## Aterrizar con reserva: la energía vuelve a cargar tras este tiempo.
+@export var clean_landing_regen: float = 0.12
+
 @export_group("Modo caza")
 @export var flight_speed: float = 52.0
 @export var flight_acceleration: float = 26.0
@@ -219,6 +227,13 @@ var _stagger_accum_timer: float = 0.0
 var _spawn_transform: Transform3D
 var _prev_velocity: Vector3 = Vector3.ZERO
 var _was_on_floor: bool = true
+## E13: se quedó sin energía para otro dash estando en el aire; se paga al aterrizar.
+var drained: bool = false
+## Segundos que quedan de aterrizaje pesado y su duración total.
+var landing_lag: float = 0.0
+var _landing_total: float = 0.42
+## Destello del visor tras una cancelación (s).
+var cancel_flash: float = 0.0
 var _fall_speed: float = 0.0
 var _last_energy_emit: float = -1.0
 
@@ -519,7 +534,7 @@ func flight_aim_pitch() -> float:
 
 # --- E6: deslizamiento en tierra ---
 func can_skate() -> bool:
-	return skate_enabled and mode == Mode.ROBOT
+	return skate_enabled and mode == Mode.ROBOT and landing_lag <= 0.0
 
 func skate_friction() -> float:
 	return walk_brake() * skate_brake_ratio
@@ -598,7 +613,8 @@ func walk_brake() -> float:
 
 func accelerate_horizontal(target: Vector3, acceleration: float, delta: float) -> void:
 	var h := Vector3(velocity.x, 0.0, velocity.z)
-	h = h.move_toward(Vector3(target.x, 0.0, target.z) * move_speed_multiplier * guard_speed, acceleration * delta)
+	var lag: float = 0.25 if landing_lag > 0.0 else 1.0
+	h = h.move_toward(Vector3(target.x, 0.0, target.z) * move_speed_multiplier * guard_speed * lag, acceleration * delta)
 	velocity.x = h.x
 	velocity.z = h.z
 
@@ -705,7 +721,26 @@ func drain_energy(amount: float) -> bool:
 	return true
 
 func can_quick_boost() -> bool:
-	return energy >= boost_cost()
+	return energy >= boost_cost() and landing_lag <= 0.0
+
+## E13: ¿alcanza para un dash que además corta la acción en curso?
+func can_dash_cancel() -> bool:
+	return can_quick_boost() and energy >= boost_cost() + cancel_energy_cost
+
+## Cobra la cancelación y la hace notar. La llama QuickBoost tras pagar el dash.
+func pay_dash_cancel() -> void:
+	spend_energy(cancel_energy_cost)
+	cancel_flash = 0.35
+	play_sfx(&"SFX_Charge", 0.04, -4.0, 1.5)
+	FX.charge_flash(global_position + Vector3.UP * 4.0, Color(0.55, 0.9, 1.0), 0)
+
+## 0 = ligero (SR-5) · 1 = el más pesado (TITÁN-01). Reparte los tiempos de cancelación.
+func heaviness() -> float:
+	return clampf(inverse_lerp(0.8, 2.0, mass), 0.0, 1.0)
+
+## Peso del aterrizaje pesado, 1 → 0 (postura agachada).
+func landing_weight() -> float:
+	return clampf(landing_lag / maxf(_landing_total, 0.01), 0.0, 1.0)
 
 ## Coste real del Quick Boost: sobrecalentado (Temperatura 100) cuesta más.
 func boost_cost() -> float:
@@ -1323,6 +1358,7 @@ func _respawn() -> void:
 	damage_taken_multiplier = 1.0
 	move_speed_multiplier = 1.0
 	complete_transform(Mode.ROBOT)
+	_clear_landing()
 	visual.visible = true
 	alive = true
 	reset_physics_interpolation()
@@ -1359,8 +1395,37 @@ func get_pivot(pivot_name: StringName) -> Node3D:
 # =====================================================================
 # Aterrizaje y orientación
 # =====================================================================
+func _clear_landing() -> void:
+	drained = false
+	landing_lag = 0.0
+
+## E13: caer con reserva devuelve la energía enseguida; caer agotado clava al robot.
+func _land_energy() -> void:
+	if mode != Mode.ROBOT:
+		return
+	if not drained:
+		_regen_block = minf(_regen_block, clean_landing_regen)
+		return
+	_landing_total = heavy_landing_time * clampf(sqrt(mass), 0.85, 1.45)
+	landing_lag = _landing_total
+	velocity.x *= 0.3
+	velocity.z *= 0.3
+	play_sfx(&"SFX_Landing", 0.04, 0.0, 0.7)
+	FX.steam(global_position + Vector3.UP * 1.5, 1.0)
+
 func _detect_landing() -> void:
 	var on_floor: bool = is_on_floor()
+	var dt: float = get_physics_process_delta_time()
+	landing_lag = maxf(landing_lag - dt, 0.0)
+	cancel_flash = maxf(cancel_flash - dt, 0.0)
+	if mode != Mode.ROBOT:
+		_clear_landing()
+	elif not on_floor and energy < boost_energy_cost:
+		drained = true
+	if on_floor and not _was_on_floor and air_time > 0.15:
+		_land_energy()
+	if on_floor:
+		drained = false
 	if on_floor and not _was_on_floor and air_time > 0.15:
 		var impact: float = maxf(_fall_speed, 0.0)
 		landed.emit(impact)

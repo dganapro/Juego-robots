@@ -283,8 +283,16 @@ func _draw_sight(c: Vector2) -> void:
 	var e0: float = deg_to_rad(53.0)
 	var span: float = deg_to_rad(106.0)
 	draw_arc(c, r, e0 - span, e0, 24, Color(ec, 0.18), 5.0 * k)
+	ec = ec.lerp(Color.WHITE, clampf(hud.mecha.cancel_flash / 0.35, 0.0, 1.0))
+	if hud.mecha.drained or hud.mecha.landing_lag > 0.0:
+		ec = Color(HUD.C_DANGER, 0.6 + 0.4 * sin(_t * 12.0))
 	if en > 0.01:
 		draw_arc(c, r, e0 - span * en, e0, 24, ec, 5.0 * k)
+	# Una marca por dash: se ve de un vistazo cuántos quedan antes de caer pesado.
+	var per: float = hud.mecha.boost_cost() / maxf(hud.mecha.max_energy, 1.0)
+	for i: int in range(1, int(1.0 / maxf(per, 0.05)) + 1):
+		var q := Vector2.from_angle(e0 - span * per * i)
+		draw_line(c + q * (r - 5.0 * k), c + q * (r + 5.0 * k), Color(0.02, 0.06, 0.11, 0.9), 2.0 * k)
 	draw_circle(c + Vector2.from_angle(e0 - span * en) * r, 5.0 * k, Color.WHITE)
 	# Núcleo (Full Burst).
 	var core: float = core_ratio()

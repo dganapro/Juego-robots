@@ -367,7 +367,7 @@ func _build() -> void:
 	_salvo_bar = _bar(arms, Vector2(80, 144), Vector2(284, 6), Color(1.0, 0.62, 0.25))
 
 	_warning = _label(_root, "", 22, C_DANGER, Vector2.ZERO)
-	_centered(_warning, 0.5, Rect2(-220, 70, 440, 30))
+	_centered(_warning, 0.5, Rect2(-220, 204, 440, 30))   # bajo la salva: no tapa las cifras de la mira
 	_center_msg = _label(_root, "", 34, C_DANGER, Vector2.ZERO)
 	_centered(_center_msg, 0.5, Rect2(-400, -130, 800, 50))
 	callout = AbilityCallout.new()
@@ -1396,6 +1396,10 @@ func _process(delta: float) -> void:
 		warn = "¡SOBRECALENTADO! · TOCA TEMPERATURA" if _touch_layout_on else "¡SOBRECALENTADO! · PURGA CON %s" % ("CRUCETA ARRIBA" if _last_input_pad else "X")
 	elif melee != null and melee.overheated > 0.0:
 		warn = "NÚCLEO SOBRECALENTADO · VULNERABLE"
+	elif mecha.landing_lag > 0.0:
+		warn = "ATERRIZAJE PESADO"
+	elif mecha.drained:
+		warn = "SIN IMPULSO"
 	elif mecha.energy < mecha.boost_energy_cost:
 		warn = "ENERGÍA BAJA"
 	elif mecha.health / mecha.max_health < 0.3:

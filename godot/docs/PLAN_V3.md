@@ -966,7 +966,15 @@ Una sola fuente, `scripts/ui/MoveList.gd`: lee las teclas y el mando del Input M
 - **TOP** (`Leaderboard`, `RankBoard`, `EnduranceResult`, `tools/online/top.sql`): hoy, semana e histórico, un puesto por jugador. Solo se publica con el botón. El servidor exige que el tiempo haya pasado de verdad, que los puntos sean posibles para la oleada y acepta cada partida una vez. El puntaje se calcula en el equipo del jugador: no frena toda trampa. Moderación: instrucciones al inicio de `top.sql`. Si cambian presupuestos, puntos por enemigo o bonos, actualizar `top.presupuesto` y `top.maximo`.
 - Pruebas: filtros `guerra` (2) y `resistencia` (4). Capturas: `tools/snap_war.tscn -- <carpeta> [touch]` con `--fixed-fps 60`.
 
-## E13 · Mapa de 480 m, misiones, Coloso por fases, música y taller (2026-12-27)
+## E13 · Ritmo de combate (2026-12-27)
+- **Cortar con dash** (`MechaController.can_dash_cancel`, `pay_dash_cancel`, `cancel_energy_cost` 8): cuesta el dash más 8 de energía. En la espada, los pesados tardan hasta 0,14 s más (`MeleeAttack.HEAVY_CANCEL_DELAY`); pasada media recuperación vuelve a ser gratis. Sin reserva hay que esperar ese momento.
+- **Cañón** (`WeaponSystem.dash_cancel_shot`): un dash en los 0,5 s siguientes deja la recarga en 30 % (ligero) a 60 % (TITÁN-01). El calor y la energía limitan la cadena.
+- **Aterrizaje** (`drained`, `landing_lag`, `_land_energy`): caer con reserva recarga energía a los 0,12 s; si en el aire la energía bajó de un dash, el robot queda clavado 0,36 a 0,6 s según su masa (puede disparar). Solo en forma robot.
+- **Visor**: una marca por dash en el arco de energía, destello blanco al cortar, "SIN IMPULSO" y "ATERRIZAJE PESADO"; el aviso bajó para no tapar las cifras de la mira.
+- Pruebas: filtro `ritmo` (4). En línea, el destello solo lo ve el anfitrión.
+- LevelBench antes de integrar la E12 (7 semillas, piloto al azar): combate 224 → 272 s y Coloso 111 → 150 s de media, 0 caídas. Falta calibrar con personas.
+
+## E14 · Mapa de 480 m, misiones, Coloso por fases, música y taller (2026-12-27)
 - **Mapa** (`tools/ArenaDistricts.gd`, `scripts/world/`): muros de ±120 a ±240 m (`ArenaMap.HALF`), 4 veces el área. El centro no cambia. Norte: planta de energía; este: puerto seco; oeste: aeródromo; sur: barrio alto; esquinas: tanques, coloso caído, plaza y vagones. Una malla por material y distrito. Tras tocarlo: `tools/build_scenes_cli.gd` y actualizar `ARENA_FINGERPRINT`.
 - **Caminos** (`ArenaMap.route`, `Zombie._steer`): rejilla de 4 m horneada en `Arena.tscn`; solo se usa si algo tapa al blanco. `WaveDirector._recall_strays` acerca a quien quedó a más de 165 m y fuera de la vista.
 - **Rompibles** (`Breakable`): contenedores, camiones y tanques que estallan. En línea no se rompen: el invitado no simula daño.

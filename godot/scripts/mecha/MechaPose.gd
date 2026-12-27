@@ -337,7 +337,7 @@ func _update_legs(delta: float, speed: float, ground: bool, tuck: float) -> void
 	var on_left: float = clampf(1.0 - fposmod(_phase, 1.0) / 0.5, 0.0, 1.0)
 	var weak: float = maxf(hurt.x * sin(PI * on_left), hurt.y * sin(PI * clampf((fposmod(_phase, 1.0) - 0.5) / 0.5, 0.0, 1.0))) * _gait
 	var lean: float = (hurt.x - hurt.y) * (0.05 + 0.07 * weak) * (1.0 - _air)
-	var drop: float = crouch - _bounce - bob + len * (0.075 * weak + 0.02 * maxf(hurt.x, hurt.y)) * (1.0 - _air) + len * 0.17 * sk
+	var drop: float = crouch - _bounce - bob + len * (0.075 * weak + 0.02 * maxf(hurt.x, hurt.y)) * (1.0 - _air) + len * 0.17 * sk + len * 0.2 * m.landing_weight() * (1.0 - _air)
 	_pel.position.y = _pel_y - drop
 	_spine.position.y = _spine_y - drop
 	_pel.rotation.x = _tilt.x * 0.35
@@ -409,7 +409,7 @@ func _update_torso(delta: float, sm: float, speed: float, melee: Dictionary) -> 
 	var fwd: float = clampf((m.global_basis.inverse() * m.velocity).z / maxf(m.walk_speed, 1.0), -1.6, 1.6)
 	var crouch_lean: float = 0.17 * fwd * _skate * (1.0 - _air)
 	var breathe: float = sin(_t * 1.5) * 0.012 * (1.0 - _gait)
-	var goal := Vector3(_tilt.x * 0.8 + crouch_lean + breathe + m.stagger_pose() * deg_to_rad(-22.0),
+	var goal := Vector3(_tilt.x * 0.8 + crouch_lean + breathe - 0.3 * m.landing_weight() + m.stagger_pose() * deg_to_rad(-22.0),
 		melee.twist if melee.active else lead + twist + _twist, _tilt.y * 0.8 - _pel.rotation.z * 0.6)
 	_spine.rotation = Vector3(lerp_angle(_spine.rotation.x, goal.x, maxf(k, 1.0 - exp(-20.0 * delta))),
 		lerp_angle(_spine.rotation.y, goal.y, k), lerp_angle(_spine.rotation.z, goal.z, k))

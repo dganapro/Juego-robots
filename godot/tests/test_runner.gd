@@ -49,6 +49,9 @@ func _run() -> void:
 	await _test_thrust_cleanup()
 	await _test_melee_combo()
 	await _test_melee_cancel_window()
+	await _test_e13_shot_cancel()
+	await _test_e13_melee_cancel()
+	await _test_e13_landing()
 	await _test_chassis_switch()
 	await _test_specials()
 	await _test_upgrades()
@@ -284,6 +287,11 @@ func _run_only(group: String) -> void:
 			await _test_walk()
 			await _test_quick_boost()
 			await _test_jump_and_hover()
+		"ritmo":
+			await _test_melee_cancel_window()
+			await _test_e13_shot_cancel()
+			await _test_e13_melee_cancel()
+			await _test_e13_landing()
 		"peso":
 			await _test_e11_nobody_flies()
 			await _test_e11_leap_low()
@@ -738,6 +746,103 @@ func _test_melee_cancel_window() -> void:
 	_check("Cancelación controlada: el boost no corta la preparación pero sí tras la ventana",
 		early == &"MeleeAttack" and late == &"QuickBoost", "pulsado al inicio → %s · tras la ventana → %s" % [early, late])
 	await _seconds(0.5)
+
+# --- E13 · Ritmo de combate ---
+## Dispara el cañón y hace un dash. Devuelve [recarga restante / total, energía gastada].
+func _e13_cannon_dash(dash: bool, energy: float) -> Array:
+	await _reset_gv3()
+	var w := gv3.get_node("WeaponSystem") as WeaponSystem
+	w.heat = 0.0
+	w.overheated = false
+	w._secondary_cd = 0.0
+	Input.action_press(IN.FIRE_SECONDARY)
+	for i: int in 60:
+		await _frames(1)
+		if w._secondary_cd > 0.0:
+			break
+	Input.action_release(IN.FIRE_SECONDARY)
+	gv3.energy = energy
+	await _frames(3)
+	if dash:
+		await _tap(IN.QUICK_BOOST)
+	else:
+		await _frames(2)
+	var out: Array = [w._secondary_cd / (w.secondary_cooldown * w.secondary_cooldown_mult), energy - gv3.energy]
+	await _seconds(0.6)
+	return out
+
+func _test_e13_shot_cancel() -> void:
+	var plain: Array = await _e13_cannon_dash(false, 100.0)
+	var cut: Array = await _e13_cannon_dash(true, 100.0)
+	var poor: Array = await _e13_cannon_dash(true, gv3.boost_energy_cost + 2.0)
+	var m0: float = gv3.mass
+	gv3.mass = 2.0
+	var heavy: Array = await _e13_cannon_dash(true, 100.0)
+	gv3.mass = m0
+	var cost: float = gv3.boost_energy_cost + gv3.cancel_energy_cost
+	_check("E13: el dash tras el cañón corta la recarga, cuesta energía y rinde menos en el pesado",
+		plain[0] > 0.85 and cut[0] < 0.4 and absf(cut[1] - cost) < 0.5 and poor[0] > 0.8 and heavy[0] > cut[0] + 0.1 and heavy[0] < 0.65,
+		"recarga sin dash %.2f · con dash %.2f (energía %.0f) · sin reserva %.2f · masa 2: %.2f" % [plain[0], cut[0], cut[1], poor[0], heavy[0]])
+
+## Cuadros desde el golpe hasta el dash con la tecla repetida, y energía gastada.
+func _e13_swing_dash(energy: float) -> Array:
+	await _reset_gv3()
+	gv3.energy = energy
+	gv3._regen_block = 2.0   # sin recarga durante la medida
+	await _tap(IN.MELEE)
+	var n: int = 0
+	while n < 90 and gv3.state_machine.current_name() != &"QuickBoost":
+		gv3.buffer_input(IN.QUICK_BOOST)
+		await _frames(1)
+		n += 1
+	gv3.clear_input_buffer()
+	var spent: float = energy - gv3.energy
+	await _seconds(0.6)
+	return [n, spent]
+
+func _test_e13_melee_cancel() -> void:
+	var m0: float = gv3.mass
+	gv3.mass = 0.8
+	var light: Array = await _e13_swing_dash(100.0)
+	gv3.mass = 2.0
+	var heavy: Array = await _e13_swing_dash(100.0)
+	gv3.mass = 0.8
+	var poor: Array = await _e13_swing_dash(gv3.boost_energy_cost + 2.0)
+	gv3.mass = m0
+	var cost: float = gv3.boost_energy_cost + gv3.cancel_energy_cost
+	_check("E13: cortar la espada cuesta energía, el pesado tarda más y sin reserva se espera al final del golpe",
+		light[0] < heavy[0] and heavy[0] < 90 and absf(light[1] - cost) < 0.5 and poor[0] > light[0] and poor[0] < 90 and poor[1] < cost - 5.0,
+		"ligero %d cuadros (energía %.0f) · pesado %d · sin reserva %d (energía %.0f)" % [light[0], light[1], heavy[0], poor[0], poor[1]])
+
+## Cae desde 8 m con la energía dada. Devuelve [aterrizaje pesado (s), avanza (m/s), energía a los 0,3 s].
+func _e13_drop(energy: float) -> Array:
+	await _reset_gv3(Vector3(-80.0, 8.0, 95.0))
+	for i: int in 120:
+		if gv3.is_on_floor():
+			break
+		gv3.energy = energy
+		gv3._regen_block = gv3.energy_regen_delay
+		await _frames(1)
+	var lag: float = gv3.landing_lag
+	Input.action_press(IN.MOVE_FORWARD)
+	await _tap(IN.QUICK_BOOST)
+	var dashed: bool = gv3.state_machine.current_name() == &"QuickBoost"
+	await _frames(16)
+	var out: Array = [lag, gv3.horizontal_speed(), gv3.energy, dashed]
+	await _seconds(0.7)
+	out.append(gv3.landing_lag)
+	out.append(gv3.horizontal_speed())
+	Input.action_release(IN.MOVE_FORWARD)
+	return out
+
+func _test_e13_landing() -> void:
+	var clean: Array = await _e13_drop(60.0)
+	var empty: Array = await _e13_drop(2.0)
+	await _seconds(0.5)
+	_check("E13: caer con reserva deja actuar al instante; caer sin energía clava al robot y luego lo suelta",
+		clean[0] == 0.0 and clean[3] and empty[0] > 0.3 and not empty[3] and empty[1] < gv3.walk_speed * 0.4
+			and empty[4] == 0.0 and empty[5] > gv3.walk_speed * 0.4,
+		"con reserva: pesado %.2f s, dash %s · agotado: %.2f s, dash %s, %.1f m/s y después %.1f m/s" % [clean[0], clean[3], empty[0], empty[3], empty[1], empty[5]])
 
 func _chassis(id: String) -> ChassisData:
 	return load("res://data/chassis/%s.tres" % id) as ChassisData

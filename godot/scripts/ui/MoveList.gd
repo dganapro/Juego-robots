@@ -275,8 +275,10 @@ static func _basics(out: Array[Dictionary], c: ChassisData) -> void:
 	_add(out, b, "Moverse", "", [[&"move", TAP]], "Camina; tras los primeros pasos se desliza con sus propulsores.")
 	_add(out, b, "Mirar y apuntar", "", [[&"look", TAP]], "Gira la cámara. Los disparos van a la mira.")
 	_add(out, b, "Correr", "", [[InputSetup.SPRINT, HOLD]], "Se desliza a máxima velocidad.")
-	_add(out, b, "Esquivar", "", [[InputSetup.QUICK_BOOST, TAP]], "Impulso rápido hacia donde te mueves. También corta tu propio golpe.")
-	_add(out, b, "Saltar", "", [[InputSetup.JUMP_ASCEND, TAP]], "Salto. Mantenido, los propulsores te elevan mientras quede energía.")
+	_add(out, b, "Esquivar", "", [[InputSetup.QUICK_BOOST, TAP]], "Impulso rápido hacia donde te mueves.")
+	_add(out, b, "Cortar con dash", "GASTA ENERGÍA", [[InputSetup.FIRE_SECONDARY, TAP], [InputSetup.QUICK_BOOST, TAP]],
+		"Un dash justo tras el cañón acorta su recarga. También corta tus golpes de espada. Los robots ligeros lo hacen antes.")
+	_add(out, b, "Saltar", "", [[InputSetup.JUMP_ASCEND, TAP]], "Salto. Mantenido, los propulsores te elevan mientras quede energía. Si caes sin energía, el robot se clava un momento.")
 	_add(out, b, "Ráfaga", "", [[InputSetup.FIRE_PRIMARY, HOLD]],
 		"Miniguns en ambos brazos." if c.dual_primary else "Disparo rápido. Sube la Temperatura.")
 	_add(out, b, "Artillería" if c.heavy_artillery else "Cañón", "", [[InputSetup.FIRE_SECONDARY, TAP]], "Disparo pesado con daño en área.")
