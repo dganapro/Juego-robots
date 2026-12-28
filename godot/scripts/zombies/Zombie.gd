@@ -151,6 +151,10 @@ func activate(pos: Vector3) -> void:
 	_down = false
 	_lying = 0.0
 	_strafe_sign = 1.0 if randf() < 0.5 else -1.0
+	_route = PackedVector3Array()
+	_route_t = randf_range(0.0, 1.0)   # repartidos: no calculan camino todos a la vez
+	_target = null
+	_retarget_t = 0.0
 	for p: Node3D in _plate_nodes:
 		p.visible = true
 	if _sac != null:
@@ -232,6 +236,7 @@ func _physics_process(delta: float) -> void:
 	_retarget_t -= delta
 	if _retarget_t <= 0.0 or not _target_valid():
 		_target = _nearest_player()
+		_extent = float(_target.get("extent")) if _target is DefendTarget else 0.0
 		_retarget_t = 0.5
 	_fall(delta)
 
@@ -356,7 +361,8 @@ func _chase(delta: float) -> void:
 	var tp: Vector3 = _target_pos()
 	var to := Vector3(tp.x - global_position.x, 0.0, tp.z - global_position.z)
 	var dist: float = to.length()
-	var dir: Vector3 = to / maxf(dist, 0.01)
+	var dir: Vector3 = _steer(to / maxf(dist, 0.01), tp, delta)
+	dist = maxf(dist - _extent, 0.1)
 	var desired: Vector3 = dir * data.move_speed
 	match data.role:
 		ZombieData.Role.SPITTER:
@@ -371,13 +377,13 @@ func _chase(delta: float) -> void:
 			if dist <= data.attack_range and _attack_cd <= 0.0:
 				_set_state(Z.WINDUP)
 				return
-			if dist <= data.leap_range and dist > data.attack_range * 1.5 and _leap_cd <= 0.0 and is_on_floor() \
+			if dist <= data.leap_range and dist > data.attack_range * 1.5 and _leap_cd <= 0.0 and is_on_floor() and _route.is_empty() \
 					and tp.y - global_position.y < LEAP_REACH:
 				_pounce = true
 				_set_state(Z.WINDUP)
 				return
 			# Oleadas altas: no vienen en fila, abren en arco para rodearte.
-			if skill > 0.0 and dist > 13.0 and dist < 60.0:
+			if skill > 0.0 and dist > 13.0 and dist < 60.0 and _route.is_empty():
 				desired = desired.rotated(Vector3.UP, _strafe_sign * (0.35 + 0.45 * skill))
 		ZombieData.Role.BRUTE, ZombieData.Role.GUARD:
 			if dist <= data.attack_range * 0.9 and _attack_cd <= 0.0:
@@ -388,7 +394,8 @@ func _chase(delta: float) -> void:
 		_sep = _separation()
 		_avoid_n = _obstacle_normal(desired)
 	desired += _sep * data.move_speed * 0.8
-	desired = _apply_avoid(desired)
+	if _route.is_empty():   # el camino ya rodea los obstáculos
+		desired = _apply_avoid(desired)
 	var h := Vector3(velocity.x, 0.0, velocity.z).move_toward(desired, data.acceleration * delta)
 	velocity.x = h.x
 	velocity.z = h.z
@@ -397,13 +404,40 @@ func _chase(delta: float) -> void:
 		velocity.y = data.climb_speed
 	_face(global_position + (h if h.length() > 1.0 else dir), delta, 1.0)
 
+## Rodeo: si un edificio tapa al blanco, sigue el camino de ArenaMap en vez de empujar el muro.
+var _route: PackedVector3Array = []
+var _route_t: float = 0.0
+## Radio de lo que persigue (0 en un mecha; el reactor es grande y se golpea desde fuera).
+var _extent: float = 0.0
+const ROUTE_REACH: float = 4.5
+
+func _steer(straight: Vector3, tp: Vector3, delta: float) -> Vector3:
+	_route_t -= delta
+	if _route_t <= 0.0:
+		_route_t = randf_range(0.9, 1.5)
+		_route = PackedVector3Array()
+		var flat := Vector3(tp.x, global_position.y, tp.z)
+		if global_position.distance_to(flat) > 9.0 + _extent:
+			var up := Vector3.UP * 1.4
+			var q := PhysicsRayQueryParameters3D.create(global_position + up, flat - straight * (_extent + 1.5) + up, CollisionLayers.SCENERY)
+			if not get_world_3d().direct_space_state.intersect_ray(q).is_empty():
+				var map := ArenaMap.find(get_tree())
+				if map != null:
+					_route = map.route(global_position, tp)
+	while not _route.is_empty():
+		var to := Vector3(_route[0].x - global_position.x, 0.0, _route[0].z - global_position.z)
+		if to.length() > ROUTE_REACH:
+			return to.normalized()
+		_route.remove_at(0)
+	return straight
+
 func _windup_time() -> float:
 	return data.attack_windup
 
-## Mechas que los zombis pueden perseguir y golpear: jugadores y aliados.
+## Lo que los zombis pueden perseguir y golpear: jugadores, aliados y lo que se defiende (DefendTarget).
 static func victims(tree: SceneTree) -> Array[Node3D]:
 	var out: Array[Node3D] = []
-	for g: StringName in [&"player", &"allies"]:
+	for g: StringName in [&"player", &"allies", &"defend"]:
 		for n: Node in tree.get_nodes_in_group(g):
 			if not "alive" in n or n.get("alive"):
 				out.append(n as Node3D)
@@ -444,7 +478,8 @@ func _strike() -> void:
 			# El embate de escudo solo alcanza al frente: por la espalda estás a salvo.
 			if data.role == ZombieData.Role.GUARD and not _from_front(pl.global_position):
 				continue
-			if pl.global_position.distance_to(global_position) <= data.attack_range + 2.0:
+			var ex: float = (pl as DefendTarget).extent if pl is DefendTarget else 0.0
+			if pl.global_position.distance_to(global_position) - ex <= data.attack_range + 2.0:
 				_hit_player(pl, true)
 	elif _target_valid() and _flat_dist() <= data.attack_range * 1.3 and absf(_target_pos().y - global_position.y) < data.height + 6.0:
 		_hit_player(_target, false)
@@ -784,7 +819,7 @@ func _target_pos() -> Vector3:
 
 func _flat_dist() -> float:
 	var tp: Vector3 = _target_pos()
-	return Vector2(tp.x - global_position.x, tp.z - global_position.z).length()
+	return maxf(Vector2(tp.x - global_position.x, tp.z - global_position.z).length() - _extent, 0.0)
 
 func _nearest_player() -> Node3D:
 	var best: Node3D = null
@@ -838,6 +873,8 @@ func _apply_avoid(desired: Vector3) -> Vector3:
 
 func _has_line_of_sight(point: Vector3) -> bool:
 	var from: Vector3 = global_position + Vector3.UP * data.height * 0.85
+	if _extent > 0.0:   # el blanco es sólido: basta con ver su cara
+		point = point.move_toward(Vector3(from.x, point.y, from.z), _extent + 2.0)
 	var q := PhysicsRayQueryParameters3D.create(from, point + Vector3.UP * 3.0, CollisionLayers.SCENERY)
 	return get_world_3d().direct_space_state.intersect_ray(q).is_empty()
 

@@ -18,6 +18,7 @@ const DEFAULT_PATH: String = "user://settings.cfg"
 const BENCH_SCENE: String = "res://tools/bench/StressBench.tscn"
 const BUS_SFX: StringName = &"SFX"
 const BUS_AMBIENT: StringName = &"Ambient"
+const BUS_MUSIC: StringName = &"Music"
 const FPS_OPTIONS: PackedInt32Array = [0, 30, 60, 120]   # 0 = sin límite
 
 ## Modo de ventana (escritorio). Sin bordes = pantalla completa sin cambiar el modo
@@ -132,6 +133,7 @@ var visor_filter: bool = true
 var master_volume: float = 0.9
 var sfx_volume: float = 1.0
 var ambient_volume: float = 0.8
+var music_volume: float = 0.55
 # --- Controles ---
 var mouse_sensitivity: float = 1.0      # multiplicador sobre el valor base de CameraRig
 var pad_sensitivity: float = 1.0
@@ -233,6 +235,7 @@ func save_settings() -> Error:
 	cf.set_value("audio", "master", master_volume)
 	cf.set_value("audio", "sfx", sfx_volume)
 	cf.set_value("audio", "ambient", ambient_volume)
+	cf.set_value("audio", "music", music_volume)
 	cf.set_value("controls", "mouse_sensitivity", mouse_sensitivity)
 	cf.set_value("controls", "pad_sensitivity", pad_sensitivity)
 	cf.set_value("controls", "invert_y", invert_y)
@@ -282,6 +285,7 @@ func load_settings() -> bool:
 	master_volume = clampf(float(cf.get_value("audio", "master", master_volume)), 0.0, 1.0)
 	sfx_volume = clampf(float(cf.get_value("audio", "sfx", sfx_volume)), 0.0, 1.0)
 	ambient_volume = clampf(float(cf.get_value("audio", "ambient", ambient_volume)), 0.0, 1.0)
+	music_volume = clampf(float(cf.get_value("audio", "music", music_volume)), 0.0, 1.0)
 	mouse_sensitivity = clampf(float(cf.get_value("controls", "mouse_sensitivity", mouse_sensitivity)), 0.2, 3.0)
 	pad_sensitivity = clampf(float(cf.get_value("controls", "pad_sensitivity", pad_sensitivity)), 0.2, 3.0)
 	invert_y = cf.get_value("controls", "invert_y", invert_y)
@@ -649,7 +653,7 @@ func apply_decor_density(scene: Node, fraction: float) -> void:
 		mm.visible_instance_count = -1 if fraction >= 0.999 else maxi(1, int(mm.instance_count * fraction))
 
 func _ensure_buses() -> void:
-	for bus: StringName in [BUS_SFX, BUS_AMBIENT]:
+	for bus: StringName in [BUS_SFX, BUS_AMBIENT, BUS_MUSIC]:
 		if AudioServer.get_bus_index(bus) < 0:
 			AudioServer.add_bus()
 			var idx: int = AudioServer.bus_count - 1
@@ -680,6 +684,7 @@ func _apply_audio() -> void:
 	_set_bus(&"Master", master_volume)
 	_set_bus(BUS_SFX, sfx_volume)
 	_set_bus(BUS_AMBIENT, ambient_volume)
+	_set_bus(BUS_MUSIC, music_volume)
 
 func _set_bus(bus: StringName, v: float) -> void:
 	var idx: int = AudioServer.get_bus_index(bus)

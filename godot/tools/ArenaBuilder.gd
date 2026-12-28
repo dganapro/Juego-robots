@@ -2,9 +2,9 @@
 class_name ArenaBuilder
 extends RefCounted
 ## Arena "Distrito 7": ciudad industrial destruida a escala de mechas (GV-3 = 8 m).
-## Mantiene EXACTAMENTE las mismas colisiones y puntos de aparición que la arena
-## de prototipo (coberturas, plataformas, rampa, muros), así que la jugabilidad y
-## las pruebas no cambian; lo que cambia es la lectura visual:
+## El centro (±120 m) conserva las colisiones y puntos de aparición de siempre. Desde el
+## 27-12-2026 los muros están en ±240 m (ArenaMap.HALF) y alrededor hay cuatro distritos
+## y cuatro esquinas propias: ver ArenaDistricts.
 ##  · Suelo de asfalto agrietado con avenida, líneas y paso de cebra (shader).
 ##  · Coberturas bajas = barreras de hormigón tipo "jersey" biseladas.
 ##  · Coberturas altas = bloques de edificio en ruinas con ventanas (shader, sin geometría extra).
@@ -15,7 +15,9 @@ extends RefCounted
 ## Rendimiento: StaticBody3D + BoxShape3D (en vez de CSG), mallas biseladas en
 ## caché (BevelMesh), 6 materiales compartidos y una sola luz con sombras.
 
-const HALF: float = 120.0
+const HALF: float = ArenaMap.HALF
+## Centro de la ciudad: la arena original.
+const CORE: float = 120.0
 const WALL_H: float = 26.0
 const WALL_T: float = 2.0
 ## Niebla de altura base (Settings la restaura desde la metadata del Environment).
@@ -38,7 +40,7 @@ static var _m: Dictionary = {}
 
 static func build() -> Node3D:
 	_make_materials()
-	var root := Node3D.new()
+	var root := ArenaMap.new()
 	root.name = "Arena"
 	_environment(root)
 	var geo := Node3D.new()
@@ -50,6 +52,8 @@ static func build() -> Node3D:
 	_high_cover(geo)
 	_platforms(geo)
 	_wall_containers(geo)
+	ArenaDistricts.build(geo)
+	_bake_grid(root, geo)
 	var deco := Node3D.new()
 	deco.name = "Decor"
 	root.add_child(deco)
@@ -108,6 +112,8 @@ static func _make_materials() -> void:
 		{"paint_color": Color(0.14, 0.27, 0.45), "rib_frequency": 2.6, "rib_strength": 0.6})
 	_m["container_c"] = _shader_mat("res://art/env/m_container_green.tres", "res://art/env/steel.gdshader",
 		{"paint_color": Color(0.2, 0.36, 0.24), "rib_frequency": 2.6, "rib_strength": 0.6, "rust": 0.5})
+	_m["steel_relic"] = _shader_mat("res://art/env/m_steel_relic.tres", "res://art/env/steel.gdshader",
+		{"paint_color": Color(0.3, 0.33, 0.36), "rib_strength": 0.0, "rust": 0.6, "grime_height": 9.0})
 	_m["steel_silo"] = _shader_mat("res://art/env/m_steel_silo.tres", "res://art/env/steel.gdshader",
 		{"paint_color": Color(0.55, 0.56, 0.55), "rib_frequency": 0.9, "rib_strength": 0.25, "rust": 0.4, "grime_height": 6.0})
 	_m["steel_drum"] = _shader_mat("res://art/env/m_steel_drum.tres", "res://art/env/steel.gdshader",
@@ -128,6 +134,20 @@ static func _make_materials() -> void:
 	ResourceSaver.save(lamp, "res://art/env/m_lamp.tres")
 	lamp.take_over_path("res://art/env/m_lamp.tres")
 	_m["lamp"] = lamp
+	_m["asphalt_runway"] = _shader_mat("res://art/env/m_asphalt_runway.tres", "res://art/env/asphalt.gdshader",
+		{"road_half_width": 400.0, "puddle_amount": 0.0, "base_color": Color(0.075, 0.078, 0.085), "landing_marks": 0.0})
+	for e: Array in [["paint", Color(0.82, 0.8, 0.72), Color.BLACK, 0.0], ["reactor_glow", Color(0.1, 0.35, 0.45), Color(0.35, 0.95, 1.0), 3.2],
+			["window_band", Color(0.05, 0.12, 0.16), Color(0.45, 0.8, 1.0), 0.7]]:
+		var sm := StandardMaterial3D.new()
+		sm.albedo_color = e[1]
+		sm.roughness = 0.7
+		sm.emission_enabled = float(e[3]) > 0.0
+		sm.emission = e[2]
+		sm.emission_energy_multiplier = e[3]
+		var path: String = "res://art/env/m_%s.tres" % e[0]
+		ResourceSaver.save(sm, path)
+		sm.take_over_path(path)
+		_m[e[0]] = sm
 	var crater := StandardMaterial3D.new()
 	crater.albedo_color = Color(0.035, 0.032, 0.03)
 	crater.roughness = 1.0
@@ -260,7 +280,7 @@ static func _ground(geo: Node3D) -> void:
 	_mesh(body, "Asphalt", plane, Vector3(0.0, 1.0, 0.0), "asphalt", Vector3.ZERO, false)
 	# Suelo exterior (se ve sobre los muros) sin colisión
 	var outer := PlaneMesh.new()
-	outer.size = Vector2(900.0, 900.0)
+	outer.size = Vector2(1500.0, 1500.0)
 	_mesh(geo, "OuterGround", outer, Vector3(0.0, -0.05, 0.0), "asphalt_far", Vector3.ZERO, false)
 
 static func _walls(geo: Node3D) -> void:
@@ -278,7 +298,7 @@ static func _walls(geo: Node3D) -> void:
 	var buttress: ArrayMesh = BevelMesh.box(Vector3(3.0, WALL_H + 2.0, 3.0), 0.3)
 	# Optimización: antes 36 MeshInstance3D (36 llamadas + sombras); ahora 1 MultiMesh.
 	var bt: Array[Transform3D] = []
-	for i: int in 9:
+	for i: int in 17:
 		var t: float = -HALF + i * 30.0
 		for p: Vector3 in [Vector3(t, 0, -HALF - 1.0), Vector3(t, 0, HALF + 1.0), Vector3(-HALF - 1.0, 0, t), Vector3(HALF + 1.0, 0, t)]:
 			bt.append(Transform3D(Basis.IDENTITY, p + Vector3(0.0, WALL_H * 0.5 + 1.0, 0.0)))
@@ -366,8 +386,9 @@ static func _wall_containers(geo: Node3D) -> void:
 	geo.add_child(stacks)
 	var c := Vector3(12.0, 2.6, 2.4)
 	var mats: Array[String] = ["container_a", "container_b", "container_c"]
-	var spots: Array = [[Vector3(-70, 0, 117.6), 0.0, 3], [Vector3(55, 0, 117.6), 0.0, 2], [Vector3(-40, 0, -117.6), 0.0, 2],
-		[Vector3(85, 0, -117.6), 0.0, 3], [Vector3(117.6, 0, 70), 90.0, 2], [Vector3(-117.6, 0, -60), 90.0, 3]]
+	var spots: Array = [[Vector3(-70, 0, 112.0), 0.0, 3], [Vector3(55, 0, 112.0), 0.0, 2], [Vector3(-40, 0, -112.0), 0.0, 2],
+		[Vector3(85, 0, -112.0), 0.0, 3], [Vector3(112.0, 0, 70), 90.0, 2], [Vector3(-112.0, 0, -60), 90.0, 3],
+		[Vector3(-130, 0, 237.0), 0.0, 3], [Vector3(140, 0, 237.0), 0.0, 2], [Vector3(-120, 0, -237.0), 0.0, 2], [Vector3(128, 0, -237.0), 0.0, 3]]
 	var k: int = 0
 	for s: Array in spots:
 		for h: int in int(s[2]):
@@ -399,11 +420,12 @@ static func _multimesh(parent: Node3D, n: String, mesh: Mesh, mat: String, trans
 static func _skyline(deco: Node3D) -> void:
 	var rng := RandomNumberGenerator.new()
 	rng.seed = 7
-	var sizes: Array[Vector3] = [Vector3(30, 60, 26), Vector3(22, 90, 22), Vector3(40, 40, 30), Vector3(26, 75, 34)]
+	var sizes: Array[Vector3] = [Vector3(34, 76, 30), Vector3(26, 118, 26), Vector3(46, 52, 34), Vector3(30, 96, 38)]
 	var per: Array = [[], [], [], []]
-	for i: int in 34:
-		var ang: float = TAU * float(i) / 34.0 + rng.randf_range(-0.05, 0.05)
-		var r: float = rng.randf_range(175.0, 245.0)
+	for i: int in 52:
+		var ang: float = TAU * float(i) / 52.0 + rng.randf_range(-0.04, 0.04)
+		# Borde del cuadrado en esa dirección, más 45-120 m
+		var r: float = HALF / maxf(absf(cos(ang)), absf(sin(ang))) + rng.randf_range(45.0, 120.0)
 		var kind: int = rng.randi() % 4
 		var h_scale: float = rng.randf_range(0.6, 1.25)
 		var b := Basis(Vector3.UP, ang + rng.randf_range(-0.2, 0.2)).scaled(Vector3(1.0, h_scale, 1.0))
@@ -430,6 +452,19 @@ static func _rubble(deco: Node3D) -> void:
 			var b := Basis.from_euler(Vector3(rng.randf_range(-0.5, 0.5), rng.randf() * TAU, rng.randf_range(-0.5, 0.5))).scaled(s)
 			var off := Vector3(rng.randf_range(-6.0, 6.0), s.y * 0.3, rng.randf_range(-6.0, 6.0))
 			list.append(Transform3D(b, c + off))
+	# Distritos: montones en un MultiMesh por cuadrante, para que se descarten fuera de la vista.
+	for q: int in 4:
+		var far: Array[Transform3D] = []
+		for k: int in 7:
+			var c := Vector3(rng.randf_range(16.0, 226.0), 0.0, rng.randf_range(16.0, 226.0))
+			if maxf(c.x, c.z) < CORE + 8.0:
+				c.x = rng.randf_range(CORE + 8.0, 226.0)
+			c = Vector3(c.x * (1.0 if q & 1 else -1.0), 0.0, c.z * (1.0 if q & 2 else -1.0))
+			for i: int in 14:
+				var s := Vector3(rng.randf_range(0.6, 3.0), rng.randf_range(0.4, 1.6), rng.randf_range(0.6, 2.6))
+				var b := Basis.from_euler(Vector3(rng.randf_range(-0.5, 0.5), rng.randf() * TAU, rng.randf_range(-0.5, 0.5))).scaled(s)
+				far.append(Transform3D(b, c + Vector3(rng.randf_range(-6.0, 6.0), s.y * 0.3, rng.randf_range(-6.0, 6.0))))
+		_multimesh(deco, "Rubble_%d" % q, BevelMesh.box(Vector3.ONE, 0.12), "concrete", far, false)
 	_multimesh(deco, "Rubble", BevelMesh.box(Vector3.ONE, 0.12), "concrete", _shuffled(list, 405), true)
 
 ## Farolas a lo largo de la avenida (postes + cabezas emisivas, sin luces reales).
@@ -466,7 +501,9 @@ static func _craters(deco: Node3D) -> void:
 	disc.height = 0.04
 	disc.radial_segments = 24
 	var list: Array[Transform3D] = []
-	for c: Vector4 in [Vector4(-30, 0, 60, 7), Vector4(55, 0, 40, 5), Vector4(-60, 0, 10, 6), Vector4(10, 0, -55, 8), Vector4(80, 0, -80, 6), Vector4(-85, 0, 80, 5)]:
+	for c: Vector4 in [Vector4(-30, 0, 60, 7), Vector4(55, 0, 40, 5), Vector4(-60, 0, 10, 6), Vector4(10, 0, -55, 8), Vector4(80, 0, -80, 6), Vector4(-85, 0, 80, 5),
+			Vector4(24, 0, -152, 8), Vector4(-52, 0, -214, 6), Vector4(-168, 0, -70, 7), Vector4(-206, 0, 118, 8), Vector4(150, 0, 12, 7),
+			Vector4(206, 0, 126, 9), Vector4(146, 0, 150, 6), Vector4(-138, 0, 210, 7), Vector4(12, 0, 178, 6), Vector4(126, 0, -128, 8)]:
 		list.append(Transform3D(Basis.IDENTITY.scaled(Vector3(c.w, 1.0, c.w * 0.85)), Vector3(c.x, 0.03, c.z)))
 	_multimesh(deco, "Craters", disc, "crater", list, false)
 
@@ -524,12 +561,45 @@ static func _spawns(root: Node3D) -> void:
 	var zi: int = 0
 	for k: int in 16:
 		var ang: float = TAU * float(k) / 16.0
-		var r: float = HALF - 12.0
+		var r: float = CORE - 12.0
 		_marker(zs, "Z_%02d" % zi, Vector3(cos(ang) * r, 0.0, sin(ang) * r))
 		zi += 1
 	for c: Vector3 in [Vector3(-100, 0, -100), Vector3(100, 0, -100), Vector3(-100, 0, 100), Vector3(100, 0, 100)]:
 		_marker(zs, "Z_%02d" % zi, c)
 		zi += 1
+	# Distritos: malla de 40 m, solo donde hay sitio.
+	var map := root as ArenaMap
+	for gx: int in range(-5, 6):
+		for gz: int in range(-5, 6):
+			var p := Vector3(gx * 42.0, 0.0, gz * 42.0)
+			if maxf(absf(p.x), absf(p.z)) < CORE + 4.0:
+				continue
+			var free: bool = true
+			for dx: int in [-1, 0, 1]:
+				for dz: int in [-1, 0, 1]:
+					var q: Vector2i = ArenaMap.cell_of(p + Vector3(dx, 0.0, dz) * ArenaMap.CELL)
+					free = free and map.blocked[q.y * ArenaMap.N + q.x] == 0
+			if free:
+				_marker(zs, "Z_%02d" % zi, p)
+				zi += 1
+
+## Rejilla de caminos: cuántos sólidos de más de 1,5 m, apoyados cerca del suelo, pisan cada celda.
+static func _bake_grid(root: ArenaMap, geo: Node3D) -> void:
+	root.blocked.resize(ArenaMap.N * ArenaMap.N)
+	root.blocked.fill(0)
+	for n: Node in geo.find_children("*", "StaticBody3D", true, false):
+		var body := n as StaticBody3D
+		if body.name == "Floor":
+			continue
+		for ch: Node in body.get_children():
+			var cs := ch as CollisionShape3D
+			if cs == null or not cs.shape is BoxShape3D:
+				continue
+			var size: Vector3 = (cs.shape as BoxShape3D).size
+			var xf := body.transform * cs.transform   # los grupos intermedios no se mueven
+			if xf.origin.y - size.y * 0.5 > 5.0 or xf.origin.y + size.y * 0.5 < 1.5:
+				continue
+			root.mark_box(xf, size, true)
 
 # =====================================================================
 # Salto visual: módulos industriales a escala humana
@@ -582,7 +652,7 @@ static func _plain_part(size: Vector3, pos: Vector3, basis: Basis = Basis.IDENTI
 ## Transformaciones de un tramo por muro (entre contrafuertes). Local +Z = hacia la arena.
 static func _wall_slots() -> Array[Transform3D]:
 	var out: Array[Transform3D] = []
-	for i: int in 8:
+	for i: int in 16:
 		var t: float = -HALF + 15.0 + i * 30.0
 		out.append(Transform3D(Basis.IDENTITY, Vector3(t, 0.0, -HALF)))
 		out.append(Transform3D(Basis(Vector3.UP, PI), Vector3(t, 0.0, HALF)))
@@ -591,7 +661,7 @@ static func _wall_slots() -> Array[Transform3D]:
 	return out
 
 ## Pasarela metálica a 16 m (sobre los contenedores de 7,8 m) con baranda, ménsulas
-## diagonales y 2 tuberías a 9–10 m: una malla por tramo de 30 m, 32 tramos = 1 draw.
+## diagonales y 2 tuberías a 9–10 m: una malla por tramo de 30 m, 64 tramos = 1 draw.
 static func _wall_modules(ind: Node3D) -> void:
 	var parts: Array = []
 	var deck_y: float = 16.0
@@ -617,7 +687,14 @@ static func _wall_modules(ind: Node3D) -> void:
 		parts.append(_plain_part(Vector3(0.07, deck_y, 0.07), Vector3(9.0 + side, deck_y * 0.5, 0.35), Basis.IDENTITY))
 	for k: int in 13:
 		parts.append(_plain_part(Vector3(0.7, 0.05, 0.05), Vector3(9.0, 0.6 + k * 1.2, 0.35), Basis.IDENTITY))
-	_multimesh(ind, "WallModules", _merge(parts), "steel", _wall_slots(), true)
+	# Un MultiMesh por muro: el que queda fuera de la vista no se dibuja (64 tramos juntos eran ~90 k triángulos fijos).
+	var mesh: ArrayMesh = _merge(parts)
+	var slots: Array[Transform3D] = _wall_slots()
+	for side: int in 4:
+		var list: Array[Transform3D] = []
+		for i: int in range(side, slots.size(), 4):
+			list.append(slots[i])
+		_multimesh(ind if side == 0 else ind.get_parent() as Node3D, "WallModules" if side == 0 else "WallModules_%d" % side, mesh, "steel", list, side == 0)
 
 ## Viga en I de 12 m (alas + alma): apiladas junto a escombros y apoyadas en las ruinas.
 static func _ibeams(ind: Node3D) -> void:
@@ -746,8 +823,8 @@ static func _hazard_marks(ind: Node3D) -> void:
 static func _backdrop(ind: Node3D) -> void:
 	var parts: Array = []
 	var beacons: Array[Transform3D] = []
-	var silos: Array[Vector3] = [Vector3(-152, 0, -36), Vector3(-152, 0, -54), Vector3(-166, 0, -45),
-		Vector3(150, 0, 96), Vector3(150, 0, 114), Vector3(-60, 0, 152), Vector3(-42, 0, 152)]
+	var silos: Array[Vector3] = [Vector3(-272, 0, -36), Vector3(-272, 0, -54), Vector3(-286, 0, -45),
+		Vector3(270, 0, 96), Vector3(270, 0, 114), Vector3(-60, 0, 272), Vector3(-42, 0, 272)]
 	for c: Vector3 in silos:
 		var h: float = 36.0 + fmod(absf(c.x + c.z), 9.0)
 		parts.append([_cyl(7.0, h, 20), Transform3D(Basis.IDENTITY, c + Vector3(0.0, h * 0.5, 0.0))])
@@ -766,7 +843,7 @@ static func _backdrop(ind: Node3D) -> void:
 		var basis := Basis.looking_at(d.normalized(), Vector3.UP)
 		parts.append(_box_part(Vector3(2.2, 2.6, d.length()), mid, basis, 0.15))
 	# Torres de comunicaciones: 4 patas convergentes + riostras en X cada 6 m
-	for t: Vector3 in [Vector3(146, 0, -150), Vector3(-160, 0, 150), Vector3(168, 0, 6)]:
+	for t: Vector3 in [Vector3(266, 0, -270), Vector3(-280, 0, 270), Vector3(288, 0, 6)]:
 		var th: float = 62.0
 		var base_r: float = 4.0
 		var top_r: float = 0.8

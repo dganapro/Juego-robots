@@ -16,6 +16,7 @@ const BANK: Dictionary = {
 	&"SFX_MetalCut": [1, Vector3(0.0, 5.0, -2.0), 45, 1],
 	&"SFX_Special": [1, Vector3(0.0, 5.0, 0.0), 60, 1], &"SFX_Charge": [1, Vector3(0.0, 5.0, 0.0), 60, 1],
 	&"SFX_Pickup": [2, Vector3(0.0, 4.0, 0.0), 50, 0], &"SFX_Servo": [1, Vector3(0.0, 5.0, 0.0), 120, 0],
+	&"SFX_Radio": [1, Vector3(0.0, 7.0, 0.0), 200, 2],
 	&"SFX_Transform": [1, Vector3(0.0, 5.0, 0.0), 60, 1],
 	&"SFX_TfUnlock": [1, Vector3(0.0, 5.0, 0.0), 60, 1], &"SFX_TfServo": [1, Vector3(0.0, 5.0, 0.0), 60, 1],
 	&"SFX_TfLegs": [1, Vector3(0.0, 2.0, 0.0), 60, 1], &"SFX_TfArms": [1, Vector3(0.0, 5.0, 0.0), 60, 1],

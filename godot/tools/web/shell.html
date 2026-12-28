@@ -396,6 +396,43 @@ window.GavGuard = (() => {
     note: () => (died ? `La partida anterior se cerró de golpe (${st.last}). Se inicia en modo liviano; en el hangar pulsa CONTINUAR.` : ''),
   };
 })();
+// Música: la toca la página con <audio> (se lee por partes; el motor la descomprimiría entera).
+// Dos reproductores por pista: la vuelta siguiente empieza mientras suena la cola de la anterior.
+window.GavMusic = (() => {
+  let vol = 0.5, cur = null, timer = 0;
+  const make = (name) => { const a = new Audio('music/' + name + '.mp3'); a.preload = 'auto'; return a; };
+  const go = (a) => { a.currentTime = 0; a.volume = vol; a.play().catch(() => { /* sin permiso o sin conexión: sigue el juego */ }); };
+  const fade = (t) => {
+    const t0 = performance.now(), v0 = vol;
+    const step = () => {
+      const k = Math.min(1, (performance.now() - t0) / 1400);
+      t.pair.forEach((a) => { a.volume = v0 * (1 - k); });
+      if (k < 1) setTimeout(step, 40); else t.pair.forEach((a) => { a.pause(); a.removeAttribute('src'); a.load(); });
+    };
+    step();
+  };
+  const tick = () => {
+    if (!cur || !cur.loop) return;
+    const a = cur.pair[cur.i];
+    if (a.currentTime >= cur.loop) { cur.i = 1 - cur.i; go(cur.pair[cur.i]); }
+  };
+  document.addEventListener('visibilitychange', () => {
+    if (!cur) return;
+    if (document.hidden) cur.pair.forEach((a) => a.pause());
+    else cur.pair[cur.i].play().catch(() => {});
+  });
+  return {
+    play(name, loop) {
+      if (cur) fade(cur);
+      cur = { name, loop, i: 0, pair: loop ? [make(name), make(name)] : [make(name)] };
+      go(cur.pair[0]);
+      if (!timer) timer = setInterval(tick, 15);
+    },
+    volume(v) { vol = Math.max(0, Math.min(1, v)); if (cur) cur.pair.forEach((a) => { a.volume = vol; }); },
+    stop() { if (cur) { cur.pair.forEach((a) => a.pause()); cur = null; } },
+    state: () => (cur ? { name: cur.name, t: cur.pair[cur.i].currentTime, paused: cur.pair[cur.i].paused, vol } : null),
+  };
+})();
 // Antes que el oyente de Godot, que solo muestra una alerta y deja la pantalla muerta.
 document.getElementById('canvas').addEventListener('webglcontextlost', (e) => {
   e.preventDefault();
@@ -591,6 +628,9 @@ document.getElementById('canvas').addEventListener('webglcontextlost', (e) => {
       'Un dash justo después del CAÑÓN acorta su recarga. Guarda energía para no caer pesado.',
       'Cada 5 oleadas llega el Coloso. Rompe su maza, su garra, su saco y su casco para quitarle ataques.',
       'La partida se guarda al superar cada oleada.',
+      'Sigue el rombo naranja: marca el objetivo de la oleada y a cuántos metros está.',
+      'Las piezas que recoges quedan en el TALLER del hangar. Arma con ellas tu kit de salida.',
+      'Los tanques amarillos estallan: atrae a la horda y dispárales.',
     ] : [
       'RESISTENCIA: tres vidas, oleadas sin fin y TOP mundial. Bajas seguidas y oleadas sin daño dan más puntos.',
       'Mantén Shift para ir a máxima velocidad en todas las formas. C es un dash para esquivar.',
@@ -607,6 +647,9 @@ document.getElementById('canvas').addEventListener('webglcontextlost', (e) => {
       'Pulsa H para abrir el hangar y cambiar de mecha.',
       'Cada 5 oleadas llega el Coloso. Rompe su maza, su garra, su saco y su casco para quitarle ataques.',
       'La partida se guarda al superar cada oleada.',
+      'Sigue el rombo naranja: marca el objetivo de la oleada y a cuántos metros está.',
+      'Las piezas que recoges quedan en el TALLER del hangar. Arma con ellas tu kit de salida.',
+      'Los tanques amarillos estallan: atrae a la horda y dispárales.',
     ];
     const art = document.getElementById('art');
     const who = document.getElementById('who');

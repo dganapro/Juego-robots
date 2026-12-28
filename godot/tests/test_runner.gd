@@ -30,7 +30,8 @@ func _run() -> void:
 	Settings.touch_layout.ui_scale = 1.0
 	# Solo un grupo (desarrollo): GODOT_TEST_ONLY=tactil ejecuta solo las pruebas nuevas.
 	if OS.get_environment("GODOT_TEST_ONLY") != "":
-		await _run_only(OS.get_environment("GODOT_TEST_ONLY"))
+		for g: String in OS.get_environment("GODOT_TEST_ONLY").split(","):   # varios: grupo1,grupo2
+			await _run_only(g)
 		_finish()
 		return
 
@@ -209,6 +210,7 @@ func _run() -> void:
 	await _run_only("canones")
 	await _run_only("propulsion")
 	await _run_only("peso")
+	await _run_only("misiones")
 	await _run_only("guerra")
 	await _run_only("resistencia")
 	await _run_only("combate")
@@ -225,6 +227,20 @@ func _finish() -> void:
 
 func _run_only(group: String) -> void:
 	match group:
+		"misiones":
+			_test_map_routes()
+			await _test_map_breakables()
+			await _test_enemy_goes_around()
+			await _test_strays_recalled()
+			await _test_drones_pass_towers()
+			await _test_mission_defend()
+			await _test_mission_chase()
+			await _test_mission_beacons()
+			await _test_boss_stages()
+			await _test_boss_cinema()
+			await _test_pilot_profile()
+			await _test_workshop()
+			_test_radio_and_music()
 		"guerra":
 			await _test_war_shots()
 			await _test_war_blade()
@@ -3455,9 +3471,9 @@ func _test_m9_heli_form() -> void:
 # =====================================================================
 # Salto visual · Fase A
 # =====================================================================
-## Huella de la arena original (etapa 4.6): 70 colisiones + marcadores con sus capas,
-## posiciones, giros y tamaños. La decoración nueva no puede tocar nada de esto.
-const ARENA_FINGERPRINT: String = "70:393ac584e10ce2a7939663ff24c2f472"
+## Huella de la arena de 480 m (27-12-2026; la original de 240 m tenía 70): colisiones + marcadores
+## con sus capas, posiciones, giros y tamaños. La decoración nueva no puede tocar nada de esto.
+const ARENA_FINGERPRINT: String = "268:9da3c53633a182734d9ff8c54c91ba11"
 
 func _arena() -> Node3D:
 	return main.get_node("Arena") as Node3D
@@ -3514,7 +3530,7 @@ func _test_arena_industrial_budget() -> void:
 	var buttress := _arena().get_node_or_null("Geometry/Walls/Buttresses") as MultiMeshInstance3D
 	var loose: int = _arena().get_node("Geometry/Walls").find_children("Buttress*", "MeshInstance3D", false, false).size()
 	var ok: bool = same and multi_surface.is_empty() and shadow_casters <= 3 and instances >= 300 \
-		and buttress != null and buttress.multimesh.instance_count == 36 and loose == 0
+		and buttress != null and buttress.multimesh.instance_count == 68 and loose == 0
 	_check("Visual: presupuesto de props industriales", ok,
 		"familias %s, multi-superficie %s, con sombra %d, instancias %d, contrafuertes %s, sueltos %d" % [
 			names, multi_surface, shadow_casters, instances, buttress.multimesh.instance_count if buttress else -1, loose])
@@ -5621,7 +5637,7 @@ func _test_t2_reverse_steering() -> void:
 	var rev: bool = _v_fwd() < -1.0
 	Input.action_release(IN.MOVE_BACK)
 	Input.action_release(IN.MOVE_RIGHT)
-	await _seconds(2.0)
+	await _seconds(3.0)   # hasta detenerse: antes lo paraba el muro de z = 120, que ya no está
 	# Adelante + derecha: la dirección va al lado contrario que en marcha atrás.
 	var yaw_f0: float = gv3.facing_yaw
 	Input.action_press(IN.MOVE_FORWARD)
@@ -8660,16 +8676,459 @@ func _test_melee_heft() -> void:
 	_check("Peso en los golpes: SR-5 < GV-3 = 1 < TITÁN-01", h.sr5 < 1.0 and is_equal_approx(h.gv3, 1.0) and h.titan01 > 1.25, str(h))
 
 func _test_drone_stays_inside() -> void:
-	await _reset_gv3(Vector3(-110.0, 0.0, -70.0))
-	var d: Zombie = await _spawn_zombie("drone", Vector3(124.0, -6.0, -59.0))   # donde se atascaba
+	# Mismas distancias que con el muro viejo (±120 m), ahora contra el nuevo.
+	var out: float = ArenaMap.HALF + 4.0
+	var me := Vector3(out - 234.0, 0.0, -70.0)
+	await _reset_gv3(me)
+	var d: Zombie = await _spawn_zombie("drone", Vector3(out, -6.0, -59.0))   # donde se atascaba
 	d.health = 1e6
-	for f: int in 480:
-		gv3.global_position = Vector3(-110.0, 0.0, -70.0)
+	for f: int in 960:   # cruza el puerto por encima de los contenedores: hasta 16 s
+		gv3.global_position = me
 		await _frames(1)
+		if f > 60 and d.global_position.distance_to(me) < 110.0:
+			break
 	var x: float = absf(d.global_position.x)
 	var dist: float = d.global_position.distance_to(gv3.global_position)
 	d.queue_free()
-	_check("Avispa: no queda atascada fuera de los muros; vuelve y persigue al mecha", x <= 114.0 and dist < 117.0, "x %.0f · a %.0f m del mecha" % [x, dist])
+	_check("Avispa: no queda atascada fuera de los muros; vuelve y persigue al mecha", x <= DroneZombie.BOUND and dist < 117.0, "x %.0f · a %.0f m del mecha" % [x, dist])
+
+
+# =====================================================================
+# Mapa grande, misiones, Coloso por fases y progreso del piloto (27-12-2026)
+# =====================================================================
+const PILOT_TEST_PATH: String = "user://piloto_prueba.cfg"
+
+## Todo lo que el juego necesita alcanzar está abierto y comunicado con el centro.
+func _test_map_routes() -> void:
+	var map := ArenaMap.find(get_tree())
+	var bad: PackedStringArray = []
+	var goal: Vector3 = Vector3(0.0, 0.0, 80.0)
+	var spots: Dictionary = {"reactor": MissionDirector.REACTOR + Vector3(0.0, 0.0, 16.0)}
+	for m: Node in _arena().get_node("Spawns/ZombieSpawns").get_children():
+		spots[String(m.name)] = (m as Node3D).global_position
+	for k: String in spots:
+		var p: Vector3 = spots[k]
+		var r: PackedVector3Array = map.route(p, goal)
+		if absf(p.x) > ArenaMap.HALF or absf(p.z) > ArenaMap.HALF or r.is_empty() or r[-1].distance_to(goal) > 6.0:
+			bad.append(k)
+	var ring_bad: int = 0
+	for i: int in 200:
+		if not map.is_open(MissionTarget.ring_at(MissionTarget.ring_length() * i / 200.0)[0]):
+			ring_bad += 1
+	# La ronda es continua: a 1 m de avance, 1 m de distancia, y el rumbo sigue la marcha.
+	var smooth: bool = true
+	for i: int in int(MissionTarget.ring_length()):
+		var a: Array = MissionTarget.ring_at(i)
+		var b: Array = MissionTarget.ring_at(i + 1.0)
+		var go: Vector3 = (b[0] as Vector3) - (a[0] as Vector3)
+		var nose := Vector3(-sin(float(a[1])), 0.0, -cos(float(a[1])))
+		smooth = smooth and absf(go.length() - 1.0) < 0.05 and go.normalized().dot(nose) > 0.98
+	_check("Mapa: 480 m de lado, todas las apariciones y el reactor llegan al centro y la ronda del transporte está libre",
+		bad.is_empty() and spots.size() >= 60 and ring_bad == 0 and smooth and is_equal_approx(ArenaMap.HALF, 240.0),
+		"sin camino %s · puntos %d · ronda tapada %d · continua %s" % [bad, spots.size(), ring_bad, smooth])
+
+## Romper abre el paso, los tanques estallan, el Coloso los aplasta y una partida nueva los repone.
+func _test_map_breakables() -> void:
+	var map := ArenaMap.find(get_tree())
+	var tank: Breakable = null
+	var box: Breakable = null
+	for n: Node in get_tree().get_nodes_in_group(&"breakables"):
+		var b := n as Breakable
+		if b.blast > 0.0 and tank == null:
+			tank = b
+		elif b.blast <= 0.0 and box == null:
+			box = b
+	var closed: bool = not map.is_open(box.global_position)
+	box.take_damage(box.max_health * 0.5)
+	var holds: bool = not box.broken
+	box.take_damage(box.max_health)
+	await _frames(3)
+	var opened: bool = box.broken and not box.visible and map.is_open(box.global_position) and (box.get_node("Shape") as CollisionShape3D).disabled
+	var d := main.get_node("WaveDirector") as WaveDirector
+	var z: Zombie = d._take_from_pool(&"brute")
+	z.activate(tank.global_position + Vector3(9.0, 0.5, 0.0))
+	var hp: float = z.health + z.plates
+	await _frames(2)
+	tank.take_damage(9999.0)
+	await _frames(3)
+	var burnt: bool = z.health + z.plates < hp
+	z.deactivate()
+	Breakable.restore_all(get_tree())
+	await _frames(2)
+	var back: bool = not box.broken and box.visible and not tank.broken and not map.is_open(box.global_position)
+	var crushed: int = Breakable.smash(get_tree(), box.global_position, 4.0)
+	Breakable.restore_all(get_tree())
+	await _frames(2)
+	_check("Mapa: las estructuras se rompen y abren el paso, los tanques queman a la horda, el Coloso las aplasta y vuelven en otra partida",
+		closed and holds and opened and burnt and back and crushed >= 1,
+		"tapa %s · aguanta %s · abre %s · quema %s · vuelve %s · aplasta %d" % [closed, holds, opened, burnt, back, crushed])
+
+## Con un edificio en medio, el Blindado lo rodea en vez de empujar la pared.
+func _test_enemy_goes_around() -> void:
+	await _reset_gv3(Vector3(-40.0, 0.0, 128.0))
+	gv3.max_health = 99999.0
+	gv3.health = 99999.0
+	var d := main.get_node("WaveDirector") as WaveDirector
+	var z: Zombie = d._take_from_pool(&"brute")
+	z.activate(Vector3(-40.0, 0.5, 174.0))   # torre de 18 m entre los dos
+	var t: float = 0.0
+	var best: float = INF
+	while t < 14.0 and best > 14.0:
+		await _frames(6)
+		t += 0.1
+		best = minf(best, z.global_position.distance_to(gv3.global_position))
+	z.deactivate()
+	_park_enemies()
+	_check("Mapa: un enemigo con un edificio delante lo rodea", best <= 14.0, "llegó a %.0f m en %.1f s" % [best, t])
+
+## Las torres no atrapan a las Avispas: llegan aunque tengan un edificio de 34 m o una ruina delante.
+func _test_drones_pass_towers() -> void:
+	var far: PackedStringArray = []
+	for c: Array in [[Vector3(-40.0, 14.0, 186.0), Vector3(-40.0, 0.0, 112.0)], [Vector3(64.0, 12.0, 222.0), Vector3(64.0, 0.0, 170.0)],
+			[Vector3(132.0, 8.0, -52.0), Vector3(70.0, 0.0, -52.0)], [Vector3(-74.0, 20.0, -228.0), Vector3(-74.0, 0.0, -160.0)]]:
+		await _reset_gv3(c[1])
+		var d: Zombie = await _spawn_zombie("drone", c[0])
+		d.health = 1e6
+		var best: float = INF
+		for f: int in 600:
+			gv3.global_position = c[1]
+			gv3.health = gv3.max_health
+			await _frames(1)
+			best = minf(best, d.global_position.distance_to(gv3.global_position))
+			if best < 36.0:
+				break
+		if best >= 36.0:
+			far.append("%s se quedó a %.0f m" % [c[0], best])
+		d.queue_free()
+	_check("Mapa: las Avispas rodean torres y ruinas hasta llegar al mecha", far.is_empty(), "%s" % [far])
+
+func _test_strays_recalled() -> void:
+	await _reset_gv3(Vector3(200.0, 0.0, 10.0))
+	var d := main.get_node("WaveDirector") as WaveDirector
+	var z: Zombie = d._take_from_pool(&"runner")
+	z.activate(Vector3(-200.0, 0.5, 100.0))
+	z.data = z.data.duplicate()
+	z.data.move_speed = 0.0
+	d._alive.append(z)
+	for i: int in 8:
+		d._recall_strays(0.3)
+	var near: float = z.global_position.distance_to(gv3.global_position)
+	d._alive.erase(z)
+	z.queue_free()
+	(d._pools[&"runner"] as Array).erase(z)
+	_check("Mapa: quien quedó a más de 165 m y fuera de la vista reaparece cerca", near < 165.0, "a %.0f m" % near)
+
+func _mission_setup() -> MissionDirector:
+	_park_enemies()
+	var d := main.get_node("WaveDirector") as WaveDirector
+	d.start(LevelData.by_number(1))
+	d.phase = WaveDirector.Phase.IDLE
+	var m := MissionDirector.new()
+	add_child(m)
+	m.bind(d, gv3)
+	gv3.max_health = 99999.0
+	gv3.health = 99999.0
+	await _frames(1)
+	return m
+
+func _mission_teardown(m: MissionDirector) -> void:
+	var d := main.get_node("WaveDirector") as WaveDirector
+	m.stop()
+	d.mission = null
+	m.queue_free()
+	for z: Zombie in d._alive.duplicate():
+		z.deactivate()
+	d._alive.clear()
+	d.level = null
+	d.phase = WaveDirector.Phase.IDLE
+	_park_enemies()
+	await _frames(2)
+
+func _test_mission_defend() -> void:
+	await _reset_gv3()
+	var m: MissionDirector = await _mission_setup()
+	var d := main.get_node("WaveDirector") as WaveDirector
+	var ev: Array = []
+	m.objective_done.connect(func(k: String) -> void: ev.append("ok " + k))
+	m.objective_failed.connect(func(k: String) -> void: ev.append("falla " + k))
+	d.wave = 1
+	d._begin_wave()
+	await _frames(90)
+	var waits: bool = m.kind == "defend" and m.state == "travel" and d._alive.is_empty() and m.reactor != null
+	gv3.global_position = MissionDirector.REACTOR + Vector3(0.0, 0.0, 45.0)
+	await _frames(100)
+	var fights: bool = m.state == "active" and not d._alive.is_empty()
+	# Un Enjambre junto al reactor lo golpea; los disparos del jugador no lo dañan.
+	gv3.global_position = Vector3(0.0, 0.0, 60.0)
+	var z: Zombie = d._take_from_pool(&"runner")
+	z.activate(MissionDirector.REACTOR + Vector3(12.0, 0.5, 0.0))
+	d._alive.append(z)
+	var full: float = m.reactor.health
+	var t: float = 0.0
+	while t < 8.0 and m.reactor.health >= full:
+		await _frames(6)
+		t += 0.1
+	var bitten: bool = m.reactor.health < full
+	m.reactor.take_damage(99999.0, m.reactor.global_position)
+	await _frames(3)
+	var lost: bool = ev.has("falla defend") and d.wave == 1 and d.phase == WaveDirector.Phase.INTERMISSION and m.retries == 1
+	d._begin_wave()
+	var tougher: bool = m.reactor.max_health > full
+	m.state = "active"
+	for a: Zombie in d._alive.duplicate():
+		a.deactivate()
+	d._alive.clear()
+	d._budget = 0
+	d.phase = WaveDirector.Phase.CLEARING
+	await _frames(3)
+	var won: bool = ev.has("ok defend") and d.wave == 2 and d.phase == WaveDirector.Phase.INTERMISSION
+	(main.get_node("HUD") as HUD)._close_picker()
+	d._pending_picks.clear()
+	await _mission_teardown(m)
+	_check("Misión 2: la horda espera a que llegues, ataca el reactor, perderlo repite la oleada con más aguante y limpiar la salva",
+		waits and fights and bitten and lost and tougher and won,
+		"espera %s · pelea %s · lo muerden %s · repite %s · aguanta más %s · gana %s" % [waits, fights, bitten, lost, tougher, won])
+
+func _test_mission_chase() -> void:
+	await _reset_gv3()
+	var m: MissionDirector = await _mission_setup()
+	var d := main.get_node("WaveDirector") as WaveDirector
+	d.wave = 2
+	d._begin_wave()
+	await _frames(2)
+	var t: MissionTarget = m.targets[0] if not m.targets.is_empty() else null
+	var ok: bool = m.kind == "chase" and t != null and t.is_targetable() and EnemyRegistry.all(get_tree()).has(t)
+	var p0: Vector3 = t.global_position
+	await _seconds(2.0)
+	var v: float = t.global_position.distance_to(p0) / 2.0
+	var fast: bool = v > gv3.walk_speed and v < gv3.vehicle_speed
+	# Sin enemigos la oleada no termina mientras el transporte siga vivo.
+	for a: Zombie in d._alive.duplicate():
+		a.deactivate()
+	d._alive.clear()
+	d._budget = 0
+	d.phase = WaveDirector.Phase.CLEARING
+	await _frames(20)
+	var holds: bool = d.phase == WaveDirector.Phase.CLEARING and d.wave == 3
+	t._t = MissionTarget.TIRE_S + 1.0
+	var tire: bool = t.speed() < gv3.walk_speed
+	t.take_damage(99999.0, t.get_aim_point(), Vector3.ZERO, true, gv3.global_position)
+	await _frames(5)
+	var won: bool = m.state == "done" and d.phase == WaveDirector.Phase.INTERMISSION
+	(main.get_node("HUD") as HUD)._close_picker()
+	d._pending_picks.clear()
+	await _mission_teardown(m)
+	_check("Misión 3: el transporte huye más rápido que un robot a pie y menos que un vehículo; la oleada no termina hasta destruirlo",
+		ok and fast and holds and tire and won, "blanco %s · %.0f m/s %s · retiene %s · rueda %s · gana %s" % [ok, v, fast, holds, tire, won])
+
+func _test_mission_beacons() -> void:
+	await _reset_gv3()
+	var m: MissionDirector = await _mission_setup()
+	var d := main.get_node("WaveDirector") as WaveDirector
+	d.wave = 3
+	d._begin_wave()
+	await _frames(2)
+	var three: bool = m.kind == "beacons" and m.targets.size() == 3
+	var stands: bool = true
+	for t: MissionTarget in m.targets:   # cada una apoyada en una azotea o plataforma
+		var q := PhysicsRayQueryParameters3D.create(t.global_position + Vector3.UP * 0.5, t.global_position + Vector3.DOWN * 1.0, CollisionLayers.SCENERY)
+		stands = stands and not get_viewport().world_3d.direct_space_state.intersect_ray(q).is_empty()
+	var b: MissionTarget = m.targets[0]
+	b.take_damage(100.0, b.get_aim_point(), Vector3.ZERO, false, b.global_position + Vector3(60.0, 0.0, 0.0))
+	var outside: float = b.max_health - b.health
+	b.take_damage(100.0, b.get_aim_point(), Vector3.ZERO, false, b.global_position + Vector3(12.0, 0.0, 0.0))
+	var inside: float = b.max_health - b.health - outside
+	for t: MissionTarget in m.targets.duplicate():
+		t.take_damage(99999.0, t.get_aim_point(), Vector3.ZERO, false, t.global_position)
+	await _frames(3)
+	var won: bool = m.state == "done" and m.targets.is_empty()
+	# Pasado un rato la cúpula se agota: se rompen también de lejos.
+	var late := MissionTarget.make(MissionTarget.Type.BEACON, 500.0)
+	add_child(late)
+	late._t = MissionTarget.DOME_S + 1.0
+	late.take_damage(100.0, late.get_aim_point(), Vector3.ZERO, false, Vector3(80.0, 0.0, 0.0))
+	won = won and is_equal_approx(late.health, 400.0)
+	late.free()
+	# Resistencia no lleva misiones: el TOP compara partidas iguales.
+	d.start_endurance()
+	m.begin_wave(3, null)
+	won = won and m.kind == "" and m.targets.is_empty()
+	d.endurance = false
+	await _mission_teardown(m)
+	_check("Misión 4: tres balizas en alto cuya cúpula frena lo que viene de fuera", three and stands and is_equal_approx(outside, 10.0) and is_equal_approx(inside, 100.0) and won,
+		"tres %s · apoyadas %s · fuera %.0f · dentro %.0f · gana %s" % [three, stands, outside, inside, won])
+
+func _spawn_test_boss(at: Vector3) -> BossZombie:
+	var d := main.get_node("WaveDirector") as WaveDirector
+	var b := d._take_from_pool(&"boss") as BossZombie
+	b.toughness = 1.0
+	b.activate(at)
+	return b
+
+func _test_boss_stages() -> void:
+	await _reset_gv3(Vector3(0.0, 0.0, 60.0))
+	_park_enemies()
+	gv3.max_health = 99999.0
+	gv3.health = 99999.0
+	var b := _spawn_test_boss(Vector3(0.0, 0.0, 20.0))
+	var stages: Array = []
+	b.phase_changed.connect(func(n: int) -> void: stages.append(n))
+	await _frames(3)
+	b.health = b.data.max_health * 0.6
+	await _frames(3)
+	var pools: int = get_tree().get_nodes_in_group(&"acid_pools").size()
+	b.health = b.data.max_health * 0.3
+	await _frames(3)
+	var more: int = get_tree().get_nodes_in_group(&"acid_pools").size()
+	# El charco avisa antes de quemar, y saltando no quema.
+	b.process_mode = Node.PROCESS_MODE_DISABLED
+	for n: Node in get_tree().get_nodes_in_group(&"acid_pools"):
+		n.queue_free()
+	await _frames(2)
+	gv3.invulnerable_time = 0.0
+	gv3.velocity = Vector3.ZERO
+	gv3.global_position.y = 0.0
+	var pool := AcidPool.spawn(b, gv3.global_position)
+	var hp: float = gv3.health
+	await _seconds(AcidPool.WARN - 0.3)
+	var warned: bool = gv3.health >= hp
+	await _seconds(1.2)
+	var burns: bool = gv3.health < hp
+	b.deactivate()
+	b.process_mode = Node.PROCESS_MODE_DISABLED
+	await _frames(3)
+	var dries: bool = not is_instance_valid(pool)
+	_check("Coloso: cambia de fase al 66 % y al 33 %, siembra charcos que avisan antes de quemar y se secan con él",
+		stages == [2, 3] and pools == 5 and more == 13 and warned and burns and dries,
+		"fases %s · charcos %d → %d · avisa %s · quema %s · se secan %s" % [stages, pools, more, warned, burns, dries])
+
+func _test_boss_cinema() -> void:
+	await _reset_gv3(Vector3(0.0, 0.0, 60.0))
+	var hud := main.get_node("HUD") as HUD
+	var c := BossCinema.new()
+	hud.add_child(c)
+	c.hud = hud
+	var b := _spawn_test_boss(Vector3(0.0, 0.0, 10.0))
+	c.play(b, "intro")
+	await _frames(20)
+	var shows: bool = c.visible and not hud.visible and c._cam.current and gv3.invulnerable_time > 2.0
+	var key := InputEventKey.new()
+	key.physical_keycode = KEY_SPACE
+	key.pressed = true
+	c._t = 1.0
+	c._input(key)
+	await _frames(2)
+	var skipped: bool = hud.visible and not c.visible and gv3.camera_rig.camera.current
+	c.play(b, "outro")
+	await _frames(4)
+	var slow: bool = Engine.time_scale < 0.5
+	c._t = BossCinema.OUTRO_S
+	await get_tree().process_frame
+	await get_tree().process_frame
+	var normal: bool = is_equal_approx(Engine.time_scale, 1.0) and hud.visible and gv3.camera_rig.camera.current
+	b.deactivate()
+	c.queue_free()
+	Engine.time_scale = 1.0
+	gv3.invulnerable_time = 0.0   # el cine lo protege varios segundos: no contagiar a las siguientes
+	_park_enemies()
+	_check("Coloso: la entrada oculta el HUD, protege al jugador y se salta; la caída va lenta y devuelve el tiempo y la cámara",
+		shows and skipped and slow and normal, "entrada %s · salta %s · lenta %s · vuelve %s" % [shows, skipped, slow, normal])
+
+func _pilot_begin() -> void:
+	DirAccess.remove_absolute(PILOT_TEST_PATH)
+	PilotProfile.path = PILOT_TEST_PATH
+
+func _pilot_end() -> void:
+	DirAccess.remove_absolute(PILOT_TEST_PATH)
+	PilotProfile.path = PilotProfile.DEFAULT_PATH
+
+func _test_pilot_profile() -> void:
+	await _reset_gv3()
+	_pilot_begin()
+	var fresh: bool = PilotProfile.level() == 1 and PilotProfile.kit_slots() == 0 and PilotProfile.kit().is_empty()
+	var cat: Array[PartData] = BuildManager.catalog()
+	var first: bool = PilotProfile.discover(cat[0].id) and not PilotProfile.discover(cat[0].id)
+	var locked: bool = PilotProfile.toggle_kit(String(cat[0].id)) != "" and PilotProfile.toggle_kit("no_existe") != ""
+	var got: PackedStringArray = PilotProfile.gain(300)
+	var up: bool = PilotProfile.level() == 2 and got.size() == 2 and PilotProfile.kit_slots() == 1
+	var on: bool = PilotProfile.toggle_kit(String(cat[0].id)) == "" and PilotProfile.kit().size() == 1
+	var other: PartData = null
+	for p: PartData in cat:
+		if p.slot != cat[0].slot:
+			other = p
+	PilotProfile.discover(other.id)
+	var full: bool = PilotProfile.toggle_kit(String(other.id)).contains("nivel 4") and PilotProfile.kit().size() == 1
+	var build := gv3.get_node("Build") as BuildManager
+	_clear_build(build)
+	var worn: bool = PilotProfile.equip_kit(build) == 1 and build.part_in(cat[0].slot) == cat[0]
+	_clear_build(build)
+	# Pintura: cambia los colores del recurso y "de fábrica" los devuelve exactos.
+	var c: ChassisData = _chassis("gv3")
+	var orig: Color = c.color_primary
+	var denied: bool = not PilotProfile.set_paint(c, "oro") and c.color_primary == orig
+	var painted: bool = PilotProfile.set_paint(c, "arena") and c.color_primary != orig
+	var clean: bool = PilotProfile.set_paint(c, "") and c.color_primary == orig
+	PilotProfile.gain(9999999)
+	var top: Dictionary = PilotProfile.rank(PilotProfile.xp())
+	var capped: bool = int(top.level) == PilotProfile.MAX_LEVEL and int(top.into) <= int(top.need) and PilotProfile.next_unlock().is_empty()
+	_pilot_end()
+	_check("Piloto: la experiencia abre espacios de kit y pinturas, las piezas quedan guardadas y el kit se equipa al empezar",
+		fresh and first and locked and up and on and full and worn and denied and painted and clean and capped,
+		"nuevo %s · descubre %s · cerrado %s · sube %s · kit %s · lleno %s · equipa %s · pintura %s/%s/%s · tope %s" % [
+			fresh, first, locked, up, on, full, worn, denied, painted, clean, capped])
+
+func _test_workshop() -> void:
+	_pilot_begin()
+	PilotProfile.gain(2000)
+	PilotProfile.discover(BuildManager.catalog()[0].id)
+	var hud := main.get_node("HUD") as HUD
+	var hs: HangarScreen = hud.hangar_screen
+	hs.open(hud._chassis_list, gv3.chassis, false, true)
+	await _frames(2)
+	var fits: bool = true
+	for s: Vector2 in [Vector2(1920, 1080), Vector2(2340, 1080), Vector2(1440, 1080)]:
+		fits = fits and hs.layout_problems(s).is_empty()
+	hs._layout()
+	hs._workshop_btn.pressed.emit()
+	await get_tree().process_frame
+	await get_tree().process_frame
+	var w: WorkshopPanel = hs.workshop
+	var opens: bool = w.visible and hs.covered and w._parts.get_child_count() == BuildManager.catalog().size() and w._paints.get_child_count() == PilotProfile.PAINTS.size()
+	var screen := Rect2(Vector2.ZERO, w.size)
+	var inside: bool = true
+	for g: GridContainer in [w._parts, w._paints]:
+		for b: Node in g.get_children():
+			inside = inside and screen.encloses((b as Control).get_global_rect())
+	(w._parts.get_child(0) as Button).pressed.emit()
+	var kit: bool = PilotProfile.kit().size() == 1
+	w._back.pressed.emit()
+	var closes: bool = not w.visible and not hs.covered and hs.is_open()
+	hs.close(true)
+	_pilot_end()
+	_check("Taller: cabe en el hangar en tres tamaños de pantalla, muestra piezas y pinturas y arma el kit",
+		fits and opens and inside and kit and closes, "cabe %s · abre %s · dentro %s · kit %s · cierra %s" % [fits, opens, inside, kit, closes])
+
+func _test_radio_and_music() -> void:
+	var bad: PackedStringArray = []
+	for k: String in ["defend", "chase", "beacons"]:
+		for part: String in ["_start", "_done"]:
+			if RadioScript.lines(k + part).is_empty():
+				bad.append(k + part)
+	for id: String in RadioScript.LINES:
+		for l: Array in RadioScript.LINES[id]:
+			if String(l[1]).length() > 110:   # dos líneas en el panel
+				bad.append("largo: " + id)
+	var P := WaveDirector.Phase
+	var tracks: bool = MusicDirector.track_for(P.IDLE, true, false) == "calma" and MusicDirector.track_for(P.SPAWNING, false, false) == "combate" \
+		and MusicDirector.track_for(P.CLEARING, false, true) == "jefe" and MusicDirector.track_for(P.VICTORY, false, false) == "victoria" \
+		and MusicDirector.track_for(P.CLEARING, true, true) == "calma"
+	var files: bool = true
+	for t: String in MusicDirector.LOOPS:
+		var s := load(MusicDirector.DIR + t + ".mp3") as AudioStream
+		files = files and s != null and s.get_length() > float(MusicDirector.LOOPS[t]) + 1.0
+	_check("Radio y música: cada misión tiene voz al empezar y al terminar, los textos caben y cada pista dura más que su vuelta",
+		bad.is_empty() and tracks and files and AudioServer.get_bus_index(&"Music") > 0, "faltan %s · pistas %s · archivos %s" % [bad, tracks, files])
+
 
 ## Al recargar la escena las Avispas se eliminan sin deactivate(): su turno de disparo debe volver.
 func _test_drone_freed_firing() -> void:

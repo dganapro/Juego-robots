@@ -15,6 +15,9 @@ const DIR: String = "res://data/levels/"
 ## Multiplica el presupuesto de amenaza de cada oleada (la 1 es el primer valor); sin dato, 1.
 @export var budget_mult: PackedFloat32Array = []
 
+## Objetivo de cada oleada (la 1 es el primer valor): "", "defend", "chase" o "beacons" (MissionDirector).
+@export var missions: PackedStringArray = []
+
 func budget_for(wave: int, base: int) -> int:
 	return roundi(base * budget_mult[wave - 1]) if wave >= 1 and wave <= budget_mult.size() else base
 

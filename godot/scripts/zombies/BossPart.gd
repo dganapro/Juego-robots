@@ -59,7 +59,7 @@ func get_aim_point() -> Vector3:
 
 func take_damage(amount: float, hit_position: Vector3, _knockback: Vector3 = Vector3.ZERO, heavy: bool = false,
 		source_position: Vector3 = Vector3.ZERO, poise_multiplier: float = 1.0, break_damage: float = -1.0) -> void:
-	if not is_targetable() or amount <= 0.0:
+	if not is_targetable() or amount <= 0.0 or boss.entering:
 		return
 	amount = minf(amount, health * 1.5)   # lo que sobra al romperla no pasa al cuerpo
 	health -= amount * (GameFeelManager.ALLY_DAMAGE if GameFeelManager.ally_ctx else 1.0) * (1.5 if boss.is_broken() else 1.0)

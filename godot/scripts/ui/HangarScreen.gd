@@ -16,6 +16,9 @@ signal closed
 signal continue_chosen(run: Dictionary)
 ## Abrir la página "Jugar en línea" (la muestra PauseMenu encima del hangar).
 signal online_pressed
+## Taller: nivel del piloto, kit de salida y pintura.
+var workshop: WorkshopPanel
+var _workshop_btn: Button
 
 const C_HUD := Color(0.50, 0.91, 1.0)
 const C_DIM := Color(0.50, 0.91, 1.0, 0.45)
@@ -122,6 +125,7 @@ func open(list: Array[ChassisData], current: ChassisData, pause_game: bool, canc
 	if pause_game and not get_tree().paused and not NetSession.blocks_pause():
 		get_tree().paused = true
 		_paused_by_me = true
+	_refresh_workshop()
 	_fill_list()
 	_make_viewer()
 	_layout()
@@ -138,6 +142,7 @@ func close(force: bool = false) -> void:
 func _finish_close() -> void:
 	_open = false
 	visible = false
+	workshop.close()
 	_loading_t = -1.0
 	_destroy_viewer()
 	if _paused_by_me:
@@ -224,6 +229,11 @@ func _build() -> void:
 	_online_btn.pressed.connect(func() -> void:
 		if not is_loading():
 			online_pressed.emit())
+	_workshop_btn = _button(_root, "TALLER", 20, Vector2(210, 56))
+	_workshop_btn.pressed.connect(func() -> void:
+		if not is_loading():
+			workshop.open())
+	_style_button(_workshop_btn, C_WARN)
 	NetSession.status_changed.connect(func(_t: String) -> void: _refresh_online())
 	NetSession.update_found.connect(_refresh_online)
 	_refresh_online()
@@ -247,6 +257,19 @@ func _build() -> void:
 	for b: Button in [_endurance_btn, _top_btn]:
 		b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_privacy = _label(_root, "Contamos las partidas con un número al azar, sin tu nombre ni correo. Se apaga en Pausa, Estadísticas.", 16, Color(C_HUD, 0.75))
+	workshop = WorkshopPanel.new()
+	_root.add_child(workshop)
+	workshop.setup(self)
+	workshop.closed.connect(_refresh_workshop)
+	workshop.paint_changed.connect(func() -> void:
+		var c := selected_chassis()
+		_show_model(c)
+		_fill_list()
+		_layout()
+		_select(selected)
+		# Cambiar solo la pintura del robot que ya se usa: se repinta al volver al combate.
+		if can_cancel and hud != null and hud.mecha != null and hud.mecha.chassis == c:
+			ChassisBuilder.restyle(hud.mecha.visual, c))
 	# Pantalla de carga
 	_loading = ColorRect.new()
 	(_loading as ColorRect).color = Color(0.01, 0.02, 0.03, 0.97)
@@ -267,6 +290,9 @@ func _build() -> void:
 	_loading_bar.add_theme_stylebox_override(&"fill", fill)
 	_loading_bar.add_theme_stylebox_override(&"background", back)
 	_loading.add_child(_loading_bar)
+
+func _refresh_workshop() -> void:
+	_workshop_btn.text = "TALLER · NV %d" % PilotProfile.level()
 
 func open_top() -> void:
 	if hud == null or is_loading():
@@ -416,6 +442,12 @@ func layout_for(s: Vector2) -> Dictionary:
 		"list": Rect2(m, top, list_w, s.y - top - 80.0),
 		"info": Rect2(s.x - m - info_w, top, info_w, s.y - top - m),
 	}
+	# El taller va al final del título, junto a la sala en línea.
+	var tr: Rect2 = rects.title
+	rects["title"] = Rect2(tr.position, Vector2(rects.online.position.x - 16.0 - 210.0 - 16.0 - tr.position.x, tr.size.y))
+	rects["workshop"] = Rect2(rects.online.position.x - 16.0 - 210.0, 28.0, 210.0, 56.0)
+	_title.clip_text = true
+	_title.add_theme_font_size_override(&"font_size", 34 if rects.title.size.x > 540.0 else 26)
 	var vx: float = m + list_w + 24.0
 	var vw: float = (s.x - m - info_w - 24.0) - vx
 	rects["view"] = Rect2(vx, top, vw, s.y - top - 170.0)
@@ -436,6 +468,7 @@ func layout_for(s: Vector2) -> Dictionary:
 	var cw: float = minf(420.0, s.x * 0.24)
 	_place(_continue_btn, Rect2(s.x - m - cw, 28.0, cw, 56.0))
 	_place(_online_btn, rects.online)
+	_place(_workshop_btn, rects.workshop)
 	_place(_list_box, rects.list)
 	_place(_info, rects.info)
 	_place(_view_frame, rects.view)
@@ -467,7 +500,7 @@ func layout_problems(s: Vector2) -> Array:
 	var r: Dictionary = layout_for(s)
 	var out: Array = []
 	var screen := Rect2(Vector2.ZERO, s)
-	var keys: Array = ["title", "online", "back", "list", "info", "view", "forms", "hint"]
+	var keys: Array = ["title", "workshop", "online", "back", "list", "info", "view", "forms", "hint"]
 	for k: String in keys:
 		if not screen.encloses(r[k]):
 			out.append([k, "fuera"])

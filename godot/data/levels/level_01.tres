@@ -7,3 +7,4 @@ script = ExtResource("1_nppek")
 place = "Sector 7"
 tutorial = true
 budget_mult = PackedFloat32Array(1, 1.5, 1.7, 1.5, 1.2)
+missions = PackedStringArray("", "defend", "chase", "beacons", "")

@@ -77,6 +77,10 @@ var _spawn_t: float = 0.0
 var _phase_t: float = 0.0
 var _current: WaveData
 var _spawn_points: Array[Node3D] = []
+## Objetivos de cada oleada (reactor, transporte, balizas). null = solo limpiar la oleada:
+## en línea, en las pruebas y en los bancos que no lo piden.
+var mission: MissionDirector = null
+var _stray_t: float = 0.0
 var _pending_picks: Dictionary = {}   # player_index → Array[UpgradeData]
 ## Red (N1): en un CLIENTE la horda la simula el anfitrión. Con net_proxy (NetGame)
 ## este nodo no hace aparecer zombis: refleja el estado recibido (net_apply) y
@@ -122,6 +126,9 @@ func start(p_level: LevelData = null) -> void:
 			(z as Zombie).deactivate()
 	_alive.clear()
 	_pending_picks.clear()
+	Breakable.restore_all(get_tree())
+	if mission != null:
+		mission.stop()
 	level = p_level
 	endurance = false
 	lives = 0
@@ -201,10 +208,13 @@ func restart_wave() -> void:
 		z.deactivate()
 	_alive.clear()
 	_pending_picks.clear()
+	if mission != null:
+		mission.stop()
 	FX.ribbon_clear_all()  # sin colas de estela colgadas tras reiniciar
 	wave = maxi(wave - 1, 0)
 	phase = Phase.INTERMISSION
-	_phase_t = intermission_time - 2.0
+	# Sin mejoras pendientes el descanso dura 3 s (ver INTERMISSION): antes, desde la oleada 2, no había pausa.
+	_phase_t = 0.0 if wave > 0 else intermission_time - 2.0
 	for p: Node in get_tree().get_nodes_in_group(&"player"):
 		var m := p as MechaController
 		if m != null:
@@ -234,8 +244,11 @@ func _physics_process(delta: float) -> void:
 	if endurance:
 		_tick_endurance(delta)
 	_phase_t += delta
+	_recall_strays(delta)
 	match phase:
 		Phase.SPAWNING:
+			if mission != null and mission.holds_spawn():
+				return
 			_spawn_t -= delta
 			var cap: int = mini(_current.max_alive, hard_alive_cap)
 			while _spawn_t <= 0.0 and _budget > 0 and _alive.size() < cap:
@@ -246,7 +259,7 @@ func _physics_process(delta: float) -> void:
 			if _budget <= 0:
 				phase = Phase.CLEARING
 		Phase.CLEARING:
-			if _alive.is_empty():
+			if _alive.is_empty() and (mission == null or not mission.blocks_clear()):
 				_on_wave_cleared()
 		Phase.INTERMISSION:
 			if _phase_t >= intermission_time or (wave > 0 and _pending_picks.is_empty() and _phase_t >= 3.0):
@@ -268,6 +281,38 @@ func _begin_wave() -> void:
 	phase = Phase.SPAWNING
 	wave_started.emit(wave)
 	alive_changed.emit(_alive.size(), _budget)
+	if mission != null:
+		mission.begin_wave(wave, level)
+
+## Refuerzos mientras un objetivo sigue pendiente y ya no queda nadie en pie.
+func reinforce(budget: int) -> void:
+	if phase == Phase.CLEARING and net_proxy == null:
+		_budget = budget
+		phase = Phase.SPAWNING
+
+## Mapa grande: quien quedó muy lejos de todos y fuera de la vista reaparece cerca, para que la
+## oleada no termine buscando al último zombi. Revisa a uno por vez.
+const STRAY_DIST: float = 165.0
+var _stray_i: int = 0
+func _recall_strays(delta: float) -> void:
+	_stray_t -= delta
+	if _stray_t > 0.0 or _alive.is_empty():
+		return
+	_stray_t = 0.25
+	_stray_i = (_stray_i + 1) % _alive.size()
+	var z: Zombie = _alive[_stray_i]
+	if not is_instance_valid(z) or not z.active or z is BossZombie:
+		return
+	for v: Node3D in Zombie.victims(get_tree()):
+		if v.global_position.distance_to(z.global_position) < STRAY_DIST:
+			return
+	var cam: Camera3D = get_viewport().get_camera_3d()
+	if cam != null and cam.is_position_in_frustum(z.global_position) and cam.global_position.distance_to(z.global_position) < 260.0:
+		return
+	var p: Vector3 = _pick_spawn_point()
+	z.global_position = p + (Vector3.UP * 14.0 if z is DroneZombie else Vector3.ZERO)
+	z.velocity = Vector3.ZERO
+	z.reset_physics_interpolation()
 
 func _wave_data(n: int) -> WaveData:
 	if _waves.is_empty():
@@ -484,6 +529,10 @@ func _pick_spawn_point() -> Vector3:
 	var players: Array[Node3D] = []
 	for p: Node in get_tree().get_nodes_in_group(&"player"):
 		players.append(p as Node3D)
+	# Defensa: la mitad de la oleada va por el reactor, venga el jugador o no.
+	var guarded: Node3D = mission.spawn_focus() if mission != null else null
+	if guarded != null and randf() < 0.6:
+		players = [guarded]
 	var cam: Camera3D = get_viewport().get_camera_3d()
 	var best: Vector3 = _spawn_points[0].global_position
 	var best_score: float = -INF

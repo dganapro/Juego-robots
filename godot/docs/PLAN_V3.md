@@ -985,3 +985,14 @@ Una sola fuente, `scripts/ui/MoveList.gd`: lee las teclas y el mando del Input M
 - Pruebas: filtro `combate` (7). La lista de COMBOS pasó de 7 a 8 filas por el movimiento nuevo. Capturas: `tools/snap_combat.tscn -- <carpeta> [misiles] [disparos] [golpes] [quemarropa]`.
 - Entrega 2 (aprobación pendiente): dos armas a la vez, partes que se rompen y saltan, habilidades que se cargan al encadenar.
 - LevelBench nivel 1, antes de integrar el dash de la E13 (2 semillas): 217 y 185 s, 0 caídas; `main` de entonces, 269 s y una sin terminar. El combate es algo más rápido: falta calibrar con personas.
+
+## E15 · Mapa de 480 m, misiones, Coloso por fases, música y taller (2026-12-27)
+- **Mapa** (`tools/ArenaDistricts.gd`, `scripts/world/`): muros de ±120 a ±240 m (`ArenaMap.HALF`), 4 veces el área. El centro no cambia. Norte: planta de energía; este: puerto seco; oeste: aeródromo; sur: barrio alto; esquinas: tanques, coloso caído, plaza y vagones. Una malla por material y distrito. Tras tocarlo: `tools/build_scenes_cli.gd` y actualizar `ARENA_FINGERPRINT`.
+- **Caminos** (`ArenaMap.route`, `Zombie._steer`): rejilla de 4 m horneada en `Arena.tscn`; solo se usa si algo tapa al blanco. `WaveDirector._recall_strays` acerca a quien quedó a más de 165 m y fuera de la vista.
+- **Rompibles** (`Breakable`): contenedores, camiones y tanques que estallan. En línea no se rompen: el invitado no simula daño.
+- **Misiones** (`MissionDirector`, `LevelData.missions`): oleada 2 reactor, 3 transporte, 4 balizas. En Supervivencia se repiten cada 5 oleadas. No hay en línea ni en Resistencia (el TOP compara partidas iguales; el kit tampoco entra). Nadie se atasca: al transporte se le revienta una rueda a los 70 s y las cúpulas se agotan a los 75 s.
+- **Coloso**: `stage` 2 y 3 (66 % y 33 %), charcos (`AcidPool`), rompe estructuras, entrada y caída con cámara (`BossCinema`, se salta con cualquier botón). Vida 5200 → 7200.
+- **Música** (`MusicDirector`, `tools/audio/make_music.py`): calma, combate, jefe y victoria. En web la toca la página (`window.GavMusic`) desde `music/`, fuera del `.pck`.
+- **Radio** (`RadioScript`): toda la historia en un archivo. **Taller** (`PilotProfile`, `WorkshopPanel`): nivel 1 a 20, kit de salida de hasta 4 piezas y 8 pinturas, en `user://piloto.cfg`.
+- **Corregido**: un blanco liberado rompía `WeaponSystem`; al repetir una oleada desde la 2 no había pausa.
+- Pruebas: filtro `misiones` (13); se aceptan varios filtros separados por coma. Medidor: `LevelBench -- --missions=1`. Capturas: `tools/snap_missions.tscn -- <carpeta> [touch]` con `--fixed-fps 60`.
