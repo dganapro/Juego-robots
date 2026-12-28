@@ -1000,3 +1000,15 @@ Una sola fuente, `scripts/ui/MoveList.gd`: lee las teclas y el mando del Input M
 ### Ajuste del Coloso (2026-12-28)
 - Vida 7200 → 6000 en todos los modos (`boss.tres` y `DataBuilder`). LevelBench, 7 semillas por caso, 2 aliados. Duración media del Coloso con 7200 / 6000 / 5200: piloto que apunta (`--missions=1`) 53 / 52 / 42 s; piloto al azar 198 / 132 / 132 s. 0 caídas en el Coloso.
 - La oleada 4 (balizas) dura 106 s de media con el piloto que apunta y concentra las 2 caídas de las 21 partidas. Falta separar cuánto se debe a las balizas y cuánto a la horda.
+
+## E16 · Impacto y vuelo (2026-12-28)
+Referencia del usuario: un video con SPARE (vuelo, humo, escala) y un juego de mechas en el desierto. Se mantiene el estilo cómic con efectos realistas; diseños propios.
+- **Humo pesado** (`CombatFX.smoke_column`, `plume`, `art/fx/plume.gdshader`): columna negra y nube clara de hasta 7,5 s, en su propia lista de 260 nubes y 1 llamada de dibujo. Explosiones de radio ≥ `FX.BIG_BLAST` (4,5) y proyectil pesado. Dura menos en perfiles bajos. A menos de 15 m de la cámara se abre en trama para no tapar la vista.
+- **Onda de presión** (`FX.shock_dome`, `shock_dome.gdshader`): esfera que solo se ve de canto. Pool de 5, sin luces ni lectura de pantalla.
+- **Restos ardiendo** (`BurningWreck`): `launch` copia las mallas de una pieza, la lanza, rebota y arde; `fire` es un foco fijo. Tope de 8. Lo usan las 4 partes del Coloso, su cuerpo, los tanques y las misiones. No hacen daño.
+- **Propulsores** (`Thrusters`): `cold` = encendido rojo y corto (0,24 s); `glow` = luz del chorro sobre el casco, calculada en `mecha_hull` (`jet_glow`, `jet_from`, `jet_color`); `retro` = dos chorros en V desde el pecho al frenar o ir hacia atrás, solo en robot. Se crean al usarlos por primera vez.
+- **Cámara** (`CameraRig`): base 13,5 → 15 m, +3 m con propulsores a tope; frente al Coloso (`boss_k`) se aleja, sube y se corre al hombro sin mover la mira. Una explosión a menos de 45 m la empuja al lado contrario.
+- **Cadena aérea** (`AirChain`): en el aire, alternar dash, cañón, salva y corte (1,7 s entre acciones, con un enemigo a < 90 m). Desde el segundo eslabón, cada uno devuelve 5 de energía y adelanta la habilidad un 10 %. Con 2 o más, la caída de espada cierra: +15 % de daño por eslabón, hasta ×1,75. Fila nueva en COMBOS (9) y rótulo en el visor.
+- Límites: en línea, el invitado no ve el rótulo de la cadena ni los chorros de frenado; el resto de efectos depende de lo que ya se replicaba.
+- Pruebas: filtro `impacto` (6). Capturas: `tools/snap_impact.tscn -- <carpeta> [explosion] [propulsor] [coloso] [cadena]` con `--fixed-fps 60`.
+- Pendiente: FPS reales en celular y PC (es más carga que E15) y opinión del usuario.

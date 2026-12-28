@@ -73,6 +73,9 @@ func _break_off() -> void:
 	retire()
 	FX.explosion(global_position, radius * 1.8)
 	FX.break_burst(global_position, boss.data.color_glow)
+	# La pieza sale despedida y arde donde cae (antes solo desaparecía); el muñón queda en llamas.
+	var away: Vector3 = global_position - boss.global_position
+	BurningWreck.launch(hide_nodes, global_position, away, radius, 13.0, boss.global_position.y)
 	for n: Node3D in hide_nodes:
 		n.visible = false
 	broken_off.emit(self)

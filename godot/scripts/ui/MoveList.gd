@@ -332,6 +332,9 @@ static func _combos(out: Array[Dictionary], c: ChassisData) -> void:
 	if m.plunge_step != null:
 		_add(out, k, m.plunge_step.name, "EN EL AIRE", [[InputSetup.JUMP_ASCEND, TAP], [InputSetup.HEAVY, TAP]],
 			"Cae en vertical y explota al tocar el suelo.", _dmg([m.plunge_step]))
+		_add(out, k, "Cadena aérea", "EN EL AIRE, CON ENEMIGOS CERCA",
+			[[InputSetup.QUICK_BOOST, TAP], [InputSetup.FIRE_SECONDARY, TAP], [InputSetup.QUICK_BOOST, TAP], [InputSetup.SALVO, TAP], [InputSetup.HEAVY, TAP]],
+			"Alterna acciones sin tocar el suelo: cada una devuelve energía y adelanta tu habilidad. Cierra con la caída: hasta ×%s." % _num(AirChain.FINISH_MAX))
 
 static func _specials(out: Array[Dictionary], c: ChassisData) -> void:
 	var k: Cat = Cat.SPECIAL

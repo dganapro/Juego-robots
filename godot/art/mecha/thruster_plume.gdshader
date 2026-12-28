@@ -5,6 +5,7 @@ render_mode unshaded, blend_premul_alpha, cull_disabled, depth_draw_never, shado
 // UV.x = alrededor, UV.y = de la boca (0) a la punta (1). Sin texturas ni luces.
 uniform vec3 tint : source_color = vec3(1.0, 0.55, 0.2);
 uniform float burn : hint_range(0.0, 1.0) = 0.0;   // postcombustión: anillos de choque
+uniform float cold : hint_range(0.0, 1.0) = 0.0;   // E16: recién encendida o apagándose = roja y corta
 
 varying float layer;
 
@@ -28,14 +29,15 @@ void vertex() {
 void fragment() {
 	float y = UV.y;
 	float face = abs(dot(normalize(NORMAL), normalize(VIEW)));
-	vec3 hot = mix(tint, vec3(1.0, 0.95, 0.85), 0.5);
+	vec3 tone = mix(tint, vec3(1.0, 0.07, 0.03), cold * 0.9);
+	vec3 hot = mix(tone, vec3(1.0, 0.95, 0.85), 0.5 * (1.0 - 0.75 * cold));
 	vec3 c;
 	float a;
 	float solid;
 	if (layer > 0.9) {
 		float r = UV.x;
 		a = 1.0 - smoothstep(0.45, 1.0, r);
-		c = mix(vec3(1.0, 0.98, 0.93), hot, smoothstep(0.1, 0.8, r));
+		c = mix(mix(vec3(1.0, 0.98, 0.93), hot, cold * 0.7), hot, smoothstep(0.1, 0.8, r));
 		solid = 0.85;
 	} else if (layer > 0.25) {
 		float beads = burn * pow(0.5 + 0.5 * cos((y * 5.0 - 0.35) * 6.2832), 3.0) * (1.0 - y);
@@ -46,7 +48,7 @@ void fragment() {
 		float n = vn(vec2(UV.x * 8.0, y * 3.2 - TIME * 8.0)) * 0.65 + vn(vec2(UV.x * 16.0, y * 7.0 - TIME * 13.0)) * 0.35;
 		float body = smoothstep(0.02, 0.75, face) * pow(1.0 - y, 1.15) * (0.55 + 0.9 * n);
 		a = smoothstep(0.05, 0.50, body);
-		c = mix(tint, hot, smoothstep(0.35, 0.95, body)) * (0.95 + 0.1 * burn);
+		c = mix(tone, hot, smoothstep(0.35, 0.95, body)) * (0.95 + 0.1 * burn);
 		solid = 0.62;
 	}
 	ALBEDO = c * clamp(a, 0.0, 1.0);

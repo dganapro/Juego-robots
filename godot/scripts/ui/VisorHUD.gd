@@ -307,6 +307,7 @@ func _draw_sight(c: Vector2) -> void:
 	if full or not small:
 		var burst_key: String = hud.action_key(InputSetup.BURST)
 		_mid(c + Vector2(0, -118) * k, "FULL BURST" + ("" if small else " · " + burst_key) if full else "NÚCLEO %d%%" % int(core * 100.0), roundi(15 * k), cc)
+	_draw_chain(c, k)
 	# Escudo: arco inferior con su integridad; el filo dorado es lo absorbido.
 	var l: Loadout = hud.mecha.loadout
 	if l.blade_active():
@@ -339,6 +340,25 @@ func _draw_sight(c: Vector2) -> void:
 	text(c + Vector2(82, 110) * k, "ENERGÍA", roundi(13 * k), ec)
 	_draw_ability(c + Vector2(0, 128) * k, k)
 	_draw_salvo(c + Vector2(0, 186) * k, k)
+
+## E16 · Cadena aérea: eslabones, tiempo que queda y multiplicador del cierre.
+func _draw_chain(c: Vector2, k: float) -> void:
+	var a: AirChain = hud.mecha.air_chain
+	if a == null or not a.showing():
+		return
+	var n: int = a.count()
+	var closed: bool = a.links.size() > 0 and a.links[-1] == &"fall"
+	var col: Color = Color(1.0, 0.80, 0.32) if n >= AirChain.FINISH_MIN - 1 else Color(0.42, 0.85, 1.0)
+	if closed:
+		col = Color(1.0, 0.52, 0.22)
+	var y: float = -150.0
+	var pw: float = maxf(text_w(a.text(), roundi(14 * k)), 170.0 * k) + 28.0 * k
+	plate(self, Rect2(c.x - pw * 0.5, c.y + (y - 42.0) * k, pw, 56.0 * k), 8.0 * k, C_BG, Color(col, 0.7))
+	_mid(c + Vector2(0, y - 20.0) * k, "COMBO AÉREO ×%d" % n if not closed else "¡CAÍDA! ×%d" % n, roundi(21 * k), col)
+	_mid(c + Vector2(0, y) * k, a.text(), roundi(14 * k), Color(1, 1, 1, 0.9))
+	if not closed:
+		var w: float = 90.0 * k
+		draw_line(c + Vector2(-w * 0.5, (y + 7.0) * k), c + Vector2(-w * 0.5 + w * a.time_left(), (y + 7.0) * k), col, 3.0 * k)
 
 func _mid(pos: Vector2, s: String, fs: int, col: Color) -> void:
 	text(pos - Vector2(text_w(s, fs) * 0.5, 0), s, fs, col)

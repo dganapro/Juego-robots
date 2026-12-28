@@ -22,7 +22,7 @@ extends Node3D
 @export var shoulder_offset: float = 2.4
 
 @export_group("Velocidad")
-@export var base_spring_length: float = 13.5
+@export var base_spring_length: float = 15.0
 @export var speed_spring_bonus: float = 5.5
 @export var base_fov: float = 70.0
 @export var speed_fov_bonus: float = 14.0
@@ -30,6 +30,14 @@ extends Node3D
 ## FOV extra con Shift (postcombustión), en todas las formas.
 @export var skate_fov_bonus: float = 9.0
 @export var dynamic_sharpness: float = 4.0
+## E16 · Metros extra con los propulsores a tope: el robot se aleja de la cámara al salir disparado.
+@export var burn_spring_bonus: float = 3.0
+## E16 · Frente al Coloso: más lejos, pivote más alto (robot abajo en pantalla) y campo más abierto.
+@export var boss_spring_bonus: float = 4.5
+@export var boss_rise: float = 2.6
+@export var boss_shoulder: float = 3.2
+@export var boss_fov_bonus: float = 4.0
+@export var boss_range: float = 75.0
 
 @export_group("Vuelo")
 ## En vuelo/aire rápido la cámara se relaja (más retraso = sensación de velocidad)…
@@ -114,6 +122,10 @@ var remote_control: bool = false
 ## Vista de cabina (null en cámaras de jugadores remotos y aliados).
 var cockpit: CockpitView
 var _fp: float = 0.0
+## 0..1: el Coloso está cerca y delante.
+var boss_k: float = 0.0
+var _boss_scan: float = 0.0
+var _boss_near: Node3D = null
 
 func _ready() -> void:
 	_body = get_parent() as CharacterBody3D
@@ -255,13 +267,14 @@ func _process(delta: float) -> void:
 		_imp_pos += _imp_vel * h
 		remaining -= h
 	_imp_pos = _imp_pos.limit_length(2.5)
-	pitch_node.position = _imp_pos
+	_update_boss_framing(real_dt)
+	pitch_node.position = _imp_pos + Vector3.UP * boss_rise * boss_k * (1.0 - fps)
 
 	# Distancia y FOV según velocidad
 	var speed: float = _body.velocity.length()
 	var s: float = clampf(speed / speed_for_max_effect, 0.0, 1.0)
 	var dyn_k: float = 1.0 - exp(-dynamic_sharpness * real_dt)
-	_desired_len = lerpf(_desired_len, (base_spring_length + speed_spring_bonus * s) * distance_factor(), dyn_k)
+	_desired_len = lerpf(_desired_len, (base_spring_length + speed_spring_bonus * s + burn_spring_bonus * _burn() + boss_spring_bonus * boss_k) * distance_factor(), dyn_k)
 	_resolve_collision(real_dt)
 	if _fp > 0.0:   # el ojo va en la cabeza: ni brazo ni hombro
 		spring.spring_length = lerpf(spring.spring_length, 0.0, fps)
@@ -273,7 +286,7 @@ func _process(delta: float) -> void:
 		camera.add_child(_streaks)
 	if _streaks != null:
 		_streaks.update(_body.velocity, _mecha.afterburn() if camera.current else 0.0, real_dt)
-	_dynamic_fov = lerpf(_dynamic_fov, base_fov + speed_fov_bonus * s + skate, dyn_k)
+	_dynamic_fov = lerpf(_dynamic_fov, base_fov + speed_fov_bonus * s + skate + boss_fov_bonus * boss_k, dyn_k)
 	camera.fov = clampf(_dynamic_fov + _fov_kick, 40.0, max_total_fov)
 
 	# Shake por trauma (cuadrático: los golpes pequeños casi no sacuden)
@@ -301,6 +314,27 @@ func _process(delta: float) -> void:
 			camera.rotation.x += ra * _noise.get_noise_2d(_rumble_t, 500.0)
 			camera.rotation.y += ra * 0.6 * _noise.get_noise_2d(_rumble_t, 600.0)
 
+func _burn() -> float:
+	return _mecha.afterburn() if _mecha != null else 0.0
+
+## Busca al Coloso 4 veces por segundo; no gira la vista, solo abre el plano.
+func _update_boss_framing(real_dt: float) -> void:
+	_boss_scan -= real_dt
+	if _boss_scan <= 0.0:
+		_boss_scan = 0.25
+		_boss_near = null
+		for b: Node in get_tree().get_nodes_in_group(&"boss"):
+			var z := b as BossZombie
+			if z != null and z.active and z.global_position.distance_to(global_position) < boss_range:
+				_boss_near = z
+	var goal: float = 0.0
+	if is_instance_valid(_boss_near):
+		var to: Vector3 = _boss_near.global_position - global_position
+		to.y = 0.0
+		if to.length() > 1.0:
+			goal = smoothstep(0.2, 0.7, to.normalized().dot(-global_basis.z))
+	boss_k = lerpf(boss_k, goal, 1.0 - exp(-2.0 * real_dt))
+
 ## Distancia elegida en Ajustes y corregida por la estatura del robot (los colosos piden más sitio).
 func distance_factor() -> float:
 	var h: float = _mecha.chassis.height if _mecha != null and _mecha.chassis != null else 8.0
@@ -319,9 +353,9 @@ func _resolve_collision(real_dt: float) -> void:
 	var pivot: Vector3 = pitch_node.global_position
 	var side: Vector3 = pitch_node.global_basis.x.normalized()
 	# Hombro
-	var want_sh: float = shoulder_offset
+	var want_sh: float = shoulder_offset + boss_shoulder * boss_k
 	_ray_q.from = pivot
-	_ray_q.to = pivot + side * (shoulder_offset + probe_radius)
+	_ray_q.to = pivot + side * (want_sh + probe_radius)
 	var hit: Dictionary = space.intersect_ray(_ray_q)
 	if not hit.is_empty():
 		want_sh = maxf(pivot.distance_to(hit.position) - probe_radius, 0.0)
@@ -401,6 +435,10 @@ func _on_trauma_requested(amount: float, origin: Vector3, use_falloff: bool) -> 
 	if use_falloff and is_instance_valid(_body):
 		var d: float = origin.distance_to(_body.global_position)
 		amount *= clampf(1.0 - d / trauma_falloff_distance, 0.0, 1.0)
+		# E16: la onda de una explosión cercana empuja la cámara hacia el lado contrario.
+		if amount > 0.3 and d < 45.0:
+			var away: Vector3 = global_basis.inverse() * (_body.global_position - origin).normalized()
+			impulse(Vector3(away.x, 0.25, away.z) * amount * (1.0 - d / 45.0))
 	add_trauma(amount)
 
 func capture_mouse(capture: bool) -> void:

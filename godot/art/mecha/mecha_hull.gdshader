@@ -46,6 +46,11 @@ uniform vec4 role_params2[5];
 // E5: daño por zona (0..1; índice = zona − 1): hollín, metal desnudo y brasas.
 uniform float zone_damage[6];
 
+// E16: resplandor de los propulsores sobre el casco (lo escribe Thrusters; sin luz dinámica).
+uniform float jet_glow = 0.0;
+uniform vec3 jet_from = vec3(0.0);
+uniform vec3 jet_color : source_color = vec3(1.0, 0.62, 0.26);
+
 varying float v_dmg;
 varying float v_modeled;  // 1 = pieza de Blender: detalle real, sin rejilla de paneles
 varying float v_ao;
@@ -156,6 +161,13 @@ void fragment() {
 	float crack = abs(vnoise(lpos * 4.7 + vec3(2.0)) - 0.5);
 	float ember = smoothstep(0.55, 1.0, v_dmg) * (1.0 - smoothstep(0.012, 0.05, crack)) * soot * smoothstep(0.50, 0.62, vnoise(lpos * 1.6 + vec3(21.0)));
 	emit += mix(vec3(1.0, 0.20, 0.03), vec3(1.0, 0.62, 0.18), 1.0 - smoothstep(0.0, 0.02, crack)) * ember * (0.8 + 0.2 * sin(TIME * 7.0 + lpos.y * 5.0)) * 3.0;
+	if (jet_glow > 0.0) {
+		vec3 jl = jet_from - wpos;
+		float jd = dot(jl, jl);
+		vec3 wn = normalize((INV_VIEW_MATRIX * vec4(NORMAL, 0.0)).xyz);
+		float jw = clamp(dot(wn, jl / sqrt(jd + 0.01)) * 0.7 + 0.3, 0.0, 1.0) / (1.0 + jd * 0.16);
+		emit += (col + 0.06) * jet_color * smoothstep(0.10, 0.45, jw) * jet_glow * 2.4;
+	}
 	EMISSION = emit;
 	RIM = v_par2.x;
 	RIM_TINT = 0.4;

@@ -214,6 +214,18 @@ func can_special() -> bool:
 	return data != null and data.special_step != null and special_cooldown <= 0.0 \
 		and _mecha.energy >= data.special_energy and _mecha.alive
 
+## Cierre de una cadena aérea: vale desde el primer contacto de la hoja, no solo para la explosión.
+func boost_swing(k: float) -> void:
+	_charge_mult *= k
+
+## Adelanta la recarga de la habilidad en una fracción de su total (combo aéreo).
+func speed_up_special(fraction: float) -> void:
+	if data == null or special_cooldown <= 0.0:
+		return
+	var total: float = maxf(data.special_cooldown * special_cooldown_mult, 0.01)
+	special_cooldown = maxf(special_cooldown - total * fraction, 0.0)
+	special_changed.emit(1.0 - special_cooldown / total)
+
 func next_combo_index() -> int:
 	if _combo_timer > 0.0 and _last_index + 1 < data.combo.size():
 		return _last_index + 1
@@ -464,7 +476,15 @@ func area_hit(step: MeleeStep, center: Vector3, radius: float) -> int:
 
 ## Impacto del picado al tocar suelo.
 func plunge_impact(step: MeleeStep) -> void:
-	area_hit(step, _mecha.global_position, maxf(step.aoe_radius, 8.0))
+	var r: float = maxf(step.aoe_radius, 8.0)
+	# E16: cerrar una cadena aérea pega más, llega más lejos y se nota.
+	var k: float = _mecha.air_chain.take_finish() if _mecha.air_chain != null else 1.0
+	if k > 1.0:
+		r *= 1.0 + (k - 1.0) * 0.4
+		FX.shock_dome(_mecha.global_position + Vector3.UP * 0.5, r * 1.7)
+		CombatFX.smoke_column(_mecha.global_position + Vector3.UP * 0.5, r * 0.8, false)
+		FX.ground_crack(_mecha.global_position, r * 0.9)
+	area_hit(step, _mecha.global_position, r)
 	GameFeelManager.hit_stop(step.hitstop)
 	_mecha.camera_rig.add_trauma(step.trauma)
 	_mecha.play_sfx(&"SFX_FireHeavy", 0.05, 0.0, 0.7)

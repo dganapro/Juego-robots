@@ -326,6 +326,7 @@ var zones: ZoneDamage
 ## E7: sonido (variantes, bucles, voces).
 var audio: MechaAudio
 ## Dos armas ↔ espada y escudo (bloqueo, escudo).
+var air_chain: AirChain
 var loadout: Loadout
 ## Golpe pesado pedido con el clic mantenido (lo escribe Loadout).
 var virtual_heavy: bool = false
@@ -386,6 +387,9 @@ func _ready() -> void:
 	audio = MechaAudio.new(self, audio_root)
 	state_machine.setup(self)
 	state_machine.state_changed.connect(_on_state_changed)
+	air_chain = AirChain.new()
+	air_chain.setup(self)
+	add_child(air_chain)
 	var ws := get_node_or_null("WeaponSystem") as WeaponSystem
 	if ws != null and not ws.heat_changed.is_connected(_on_weapon_heat):
 		ws.heat_changed.connect(_on_weapon_heat)
@@ -676,6 +680,22 @@ func air_pose_deg() -> Vector2:
 func thrust_level() -> float:
 	return _thrust
 
+## Empuje ya suavizado, aceleración suavizada (mundo) y pivotes: los usa Thrusters.
+func thrust_now() -> float:
+	return _thrust
+
+func accel_smooth() -> Vector3:
+	return _anim_accel
+
+func is_transforming() -> bool:
+	return _transforming or _fold_running
+
+func is_pivot(n: Node) -> bool:
+	return _pivots.values().has(n)
+
+func pivot(n: StringName) -> Node3D:
+	return _pivots.get(n) as Node3D
+
 # =====================================================================
 # Empuje con dueño (propulsores + bucle de audio)
 # =====================================================================
@@ -719,6 +739,11 @@ func drain_energy(amount: float) -> bool:
 	_regen_block = energy_regen_delay
 	_emit_energy()
 	return true
+
+## Devuelve energía (combo aéreo). No adelanta la regeneración normal.
+func restore_energy(amount: float) -> void:
+	energy = minf(energy + amount, max_energy)
+	_emit_energy()
 
 func can_quick_boost() -> bool:
 	return energy >= boost_cost() and landing_lag <= 0.0

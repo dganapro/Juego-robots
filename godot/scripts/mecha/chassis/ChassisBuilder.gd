@@ -1827,6 +1827,7 @@ func _make_materials() -> void:
 		m.set_shader_parameter(&"grime", _data.grime)
 		m.set_shader_parameter(&"grime_height", _data.height * 0.4)
 		m.set_shader_parameter(&"energy_color", _data.color_glow)
+		m.set_shader_parameter(&"jet_color", _data.color_flame)
 		# Costuras de energía en las placas oscuras/secundarias (acento Mobile Suit).
 		m.set_shader_parameter(&"energy_amount", {"dark": 0.8, "secondary": 0.45}.get(role, 0.0))
 		m.set_shader_parameter(&"rim_amount", 0.12 if role == "joint" else 0.28)
@@ -1840,6 +1841,7 @@ func _make_materials() -> void:
 	hull.set_shader_parameter(&"use_role_table", true)
 	hull.set_shader_parameter(&"grime_height", _data.height * 0.4)
 	hull.set_shader_parameter(&"energy_color", _data.color_glow)
+	hull.set_shader_parameter(&"jet_color", _data.color_flame)
 	_fill_role_table(hull, _data)
 	_m["hull"] = hull
 	var glow := StandardMaterial3D.new()

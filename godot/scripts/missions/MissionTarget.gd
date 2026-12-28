@@ -158,6 +158,7 @@ func _die() -> void:
 	collision_layer = 0
 	FX.explosion(get_aim_point(), 11.0)
 	FX.shockwave(global_position + Vector3.UP, 20.0, Color(1.0, 0.6, 0.25))
+	BurningWreck.fire(global_position + Vector3.UP * 0.5, 3.0, 14.0)
 	GameFeelManager.add_trauma(0.6, global_position, true)
 	for i: int in 4:
 		PartPickup.spawn(global_position, PartPickup.Kind.CORE)

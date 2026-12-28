@@ -90,3 +90,6 @@ func _warm_fx() -> void:
 	FX.hit_flash(p, 2.0, Color(1.0, 0.8, 0.4))
 	FX.smoke(p, 2.0)
 	CombatFX.fireball(p, 2.0)
+	CombatFX.smoke_column(p, 2.0)
+	CombatFX.burn_puff(p, 1.0)
+	FX.shock_dome(p, 2.0)

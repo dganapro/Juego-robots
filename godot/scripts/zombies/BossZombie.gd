@@ -165,6 +165,9 @@ func _die(hit_position: Vector3) -> void:
 	for p: BossPart in parts.values():
 		p.retire()
 	FX.explosion(get_aim_point(), 9.0)
+	for i: int in 3:   # el cuerpo queda ardiendo en el suelo
+		var a: float = TAU * i / 3.0 + 0.6
+		BurningWreck.fire(global_position + Vector3(cos(a) * 3.6, 0.6, sin(a) * 3.6), 2.6, 16.0)
 	for i: int in 2:
 		PartPickup.spawn(global_position, PartPickup.Kind.PART, BuildManager.random_part(1.0))
 	super._die(hit_position)

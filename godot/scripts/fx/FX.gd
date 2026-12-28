@@ -479,8 +479,57 @@ static func explosion(pos: Vector3, radius: float) -> void:
 	debris.initial_velocity_max = 40.0
 	debris.gravity = Vector3(0.0, -40.0, 0.0)
 	hit_flash(pos, radius * 3.6, Color(1.0, 0.62, 0.28), 0.32)
+	if radius >= BIG_BLAST:
+		CombatFX.smoke_column(pos, radius)
+		shock_dome(pos, radius * 2.4)
 	_flash_light(pos, Color(1.0, 0.6, 0.3), 14.0, radius * 6.0, 0.5)
 	GameFeelManager.add_trauma(0.55, pos, true)
+
+## E16 · Onda de presión esférica. Pool de 5, sin luces ni lectura de pantalla.
+const BIG_BLAST: float = 4.5
+const MAX_DOMES: int = 5
+static var _domes: Array[MeshInstance3D] = []
+static var _dome_i: int = 0
+static var _dome_mesh: SphereMesh
+static var domes_made: int = 0
+static func shock_dome(pos: Vector3, radius: float, color: Color = Color(1.0, 0.90, 0.76)) -> void:
+	var root: Node = _root()
+	if not _domes.is_empty() and not is_instance_valid(_domes[0]):
+		_domes.clear()
+		_dome_i = 0
+	if _dome_mesh == null:
+		_dome_mesh = SphereMesh.new()
+		_dome_mesh.radius = 1.0
+		_dome_mesh.height = 2.0
+		_dome_mesh.radial_segments = 28
+		_dome_mesh.rings = 14
+	var mi: MeshInstance3D
+	if _domes.size() < MAX_DOMES:
+		mi = MeshInstance3D.new()
+		mi.mesh = _dome_mesh
+		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		mi.physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF
+		var mat := ShaderMaterial.new()
+		mat.shader = load("res://art/fx/shock_dome.gdshader")
+		mi.material_override = mat
+		root.add_child(mi)
+		_domes.append(mi)
+	else:
+		_dome_i = (_dome_i + 1) % _domes.size()
+		mi = _domes[_dome_i]
+	domes_made += 1
+	var m := mi.material_override as ShaderMaterial
+	m.set_shader_parameter(&"tint", color)
+	m.set_shader_parameter(&"t", 0.0)
+	mi.visible = true
+	mi.global_position = pos
+	mi.scale = Vector3.ONE * radius * 0.25
+	var dur: float = clampf(0.30 + radius * 0.012, 0.35, 0.65)
+	var tw := _fresh_tween(mi)
+	tw.set_parallel(true)
+	tw.tween_property(mi, "scale", Vector3.ONE * radius, dur).set_ease(Tween.EASE_OUT).set_trans(Tween.TRANS_QUAD)
+	tw.tween_property(m, "shader_parameter/t", 1.0, dur)
+	tw.chain().tween_callback(mi.hide)
 
 ## Llamarada del Kage-Pyro al transformarse: lenguas que suben y un destello.
 static func ignite(pos: Vector3, radius: float) -> void:

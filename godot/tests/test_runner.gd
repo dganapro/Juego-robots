@@ -214,6 +214,7 @@ func _run() -> void:
 	await _run_only("guerra")
 	await _run_only("resistencia")
 	await _run_only("combate")
+	await _run_only("impacto")
 
 	await _test_arcade_suite()
 	_finish()
@@ -293,6 +294,13 @@ func _run_only(group: String) -> void:
 			await _test_e14_point_blank()
 			await _test_e14_salvo_in_combo()
 			await _test_e14_low_bounce()
+		"impacto":
+			await _test_e16_smoke_and_dome()
+			await _test_e16_boss_wreck()
+			await _test_e16_jets()
+			await _test_e16_air_chain()
+			await _test_e16_chain_rules()
+			await _test_e16_boss_camera()
 		"caminar":
 			await _test_walk()
 			await _test_quick_boost()
@@ -7519,7 +7527,7 @@ func _test_cmd_moves_screen() -> void:
 	await get_tree().process_frame
 	var closed: bool = not pm.is_open() and not get_tree().paused
 	_check("COMBOS: F1 la abre en el robot actual y la cierra; categorías, robot y control cambian la lista y nada se corta",
-		opened and n_combo == 8 and n_special >= 4 and next and inside and closed,
+		opened and n_combo == 9 and n_special >= 4 and next and inside and closed,
 		"abre %s · combos %d · especiales %d · otro robot %s · dentro %s · cierra %s" % [opened, n_combo, n_special, next, inside, closed])
 
 func _test_cmd_touch_guide() -> void:
@@ -9605,3 +9613,203 @@ func _test_e14_low_bounce() -> void:
 	await _frames(2)
 	_check("E14: el derribado rebota una vez y bajo (sin malabares altos)", landed and down and peak < 3.6 and hop > 0.03 and hop < 0.7,
 		"lanzado %.2f m · rebote %.2f m · termina en el suelo %s" % [peak, hop, down])
+
+# =====================================================================
+# E16 · Impacto y vuelo: humo pesado, onda de presión, restos ardiendo, propulsores, cadena aérea y cámara
+# =====================================================================
+func _test_e16_smoke_and_dome() -> void:
+	await _e14_ready()
+	var at: Vector3 = gv3.global_position + Vector3(0.0, 4.0, -60.0)
+	var p0: int = CombatFX.plumes_made
+	var d0: int = FX.domes_made
+	FX.explosion(at, 3.0)
+	var small: bool = CombatFX.plumes_made == p0 and FX.domes_made == d0
+	for i: int in FX.MAX_DOMES + 3:
+		FX.explosion(at, 8.0)
+	var made: int = CombatFX.plumes_made - p0
+	var capped: bool = FX._domes.size() == FX.MAX_DOMES
+	# En perfil bajo el humo dura menos.
+	var ps: float = FX.particle_scale
+	FX.particle_scale = 1.0
+	var long: float = CombatFX.plume_life()
+	FX.particle_scale = 0.5
+	var short: float = CombatFX.plume_life()
+	FX.particle_scale = ps
+	await _seconds(0.9)
+	var gone: bool = FX._domes.all(func(m: MeshInstance3D) -> bool: return not m.visible)
+	_check("E16: solo las explosiones grandes dejan columna de humo y onda; las ondas tienen tope y se apagan",
+		small and made >= FX.MAX_DOMES * 4 and capped and gone and short < long * 0.6 and long > 5.0,
+		"chica %s · nubes %d · tope %s · apagadas %s · humo %.1f/%.1f s" % [small, made, capped, gone, long, short])
+
+func _test_e16_boss_wreck() -> void:
+	await _e14_ready()
+	var b: BossZombie = await _spawn_boss_test(gv3.global_position + Vector3(0.0, 0.0, -45.0))
+	b.set_physics_process(false)
+	var n0: int = BurningWreck.live()
+	var part: BossPart = b.parts[&"mace"]
+	part.take_damage(99999.0, part.global_position)
+	var w: BurningWreck = BurningWreck._live.back() if BurningWreck.live() > n0 else null
+	var has: bool = w != null and w.pieces() > 0
+	var hidden: bool = not part.hide_nodes[0].visible
+	var p0: int = CombatFX.plumes_made
+	await _seconds(2.2)
+	var landed: bool = w != null and is_instance_valid(w) and not w._flying and w.global_position.y < b.global_position.y + part.radius
+	var burns: bool = CombatFX.plumes_made - p0 > 5
+	for i: int in BurningWreck.MAX_LIVE + 3:
+		BurningWreck.fire(gv3.global_position + Vector3(i, 0.0, -50.0), 1.0, 0.6)
+	var capped: bool = BurningWreck.live() <= BurningWreck.MAX_LIVE
+	await _seconds(0.9)
+	var over: bool = BurningWreck.live() == 0
+	b.queue_free()
+	await _frames(2)
+	_check("E16: la maza del Coloso sale volando, cae y sigue ardiendo; los focos tienen tope y se apagan",
+		has and hidden and landed and burns and capped and over,
+		"piezas %s · oculta %s · en el suelo %s · arde %s · tope %s · fin %s" % [has, hidden, landed, burns, capped, over])
+
+func _test_e16_jets() -> void:
+	await _e14_ready()
+	var out: PackedStringArray = []
+	for id: String in ["gv3", "titan01", "ignis01", "sr5", "kage_pyro", "titan_v", "m9_valkyr"]:
+		gv3.apply_chassis(_chassis(id))
+		await _reset_gv3(Vector3(-80.0, 0.0, 95.0))
+		await _seconds(0.4)
+		var j: Thrusters = gv3._jets
+		var cold0: float = j.cold
+		Input.action_press(&"move_forward")
+		Input.action_press(&"sprint")
+		await _seconds(0.7)
+		var warm: bool = cold0 > 0.9 and j.cold < 0.05 and j.glow > 0.2
+		var idle: bool = j.retro <= 0.0
+		Input.action_release(&"move_forward")
+		Input.action_press(&"move_back")
+		gv3.aim_hold_time = 3.0
+		var seen: float = 0.0
+		var front: bool = false
+		for i: int in 40:
+			gv3.aim_hold_time = 3.0
+			await _frames(1)
+			if j.retro > seen:
+				seen = j.retro
+				front = j._retros.size() == 2 and j._retros[0].visible \
+					and (j._retros[0].get_parent() as Node3D).global_basis.z.normalized().dot(-gv3.global_basis.z) > 0.35
+		Input.action_release(&"move_back")
+		Input.action_release(&"sprint")
+		if not (warm and idle and seen > 0.5 and front):
+			out.append("%s: frío %.2f→%.2f brillo %.2f reposo %s freno %.2f frente %s" % [id, cold0, j.cold, j.glow, idle, seen, front])
+	gv3.apply_chassis(_chassis("gv3"))
+	_check("E16: en los 7 robots la llama enciende roja y se estira, ilumina la espalda, y al frenar salen chorros del pecho al frente",
+		out.is_empty(), "todos" if out.is_empty() else " · ".join(out))
+
+func _e16_air() -> AirChain:
+	gv3.global_position = Vector3(-80.0, 30.0, 95.0)
+	gv3.velocity = Vector3.ZERO
+	gv3.state_machine.transition_to(&"Airborne", {})
+	await _frames(3)
+	gv3.air_chain._show_t = 0.0
+	gv3.air_chain.reset()
+	return gv3.air_chain
+
+func _test_e16_air_chain() -> void:
+	var w: WeaponSystem = await _e14_ready()
+	var zs: Array[Zombie] = await _e14_row(3, 8.0, 90000.0)
+	var ml := gv3.get_node("MeleeSystem") as MeleeSystem
+	var a: AirChain = await _e16_air()
+	var ended: Array = []
+	var cb := func(n: int, k: float) -> void: ended.append([n, k])
+	a.finished.connect(cb)
+	ml.special_cooldown = ml.data.special_cooldown
+	var cd0: float = ml.special_cooldown
+	var t0: int = Engine.get_physics_frames()
+	gv3.energy = 60.0
+	gv3.state_machine.transition_to(&"QuickBoost", {})
+	await _frames(4)
+	w.fired.emit(true)
+	var two: bool = a.count() == 2 and a.showing()
+	gv3.state_machine.transition_to(&"QuickBoost", {})
+	await _frames(4)
+	w.use_salvo()
+	var four: bool = a.count() == 4 and a.text() == "DASH > CAÑÓN > DASH > SALVA"
+	var saved: float = cd0 - ml.special_cooldown - float(Engine.get_physics_frames() - t0) / Engine.physics_ticks_per_second
+	w._salvo_left = 0
+	gv3.global_position = Vector3(-80.0, 9.0, 95.0)
+	gv3.velocity = Vector3.ZERO
+	for z: Zombie in zs:
+		z.health = 90000.0
+	gv3.state_machine.transition_to(&"MeleeAttack", {"kind": &"plunge"})
+	await _seconds(1.2)
+	var chain_dmg: float = 90000.0 - zs[1].health
+	var closed: bool = ended.size() == 1 and ended[0][0] == 5 and absf(float(ended[0][1]) - 1.75) < 0.01
+	# La misma caída sin cadena, para comparar el daño.
+	a._show_t = 0.0
+	a.links.clear()
+	await _reset_gv3(Vector3(-80.0, 0.0, 95.0))
+	w._salvo_left = 0
+	await _e14_free(zs)   # otros enteros: los de antes quedaron rotos y reciben más
+	zs = await _e14_row(3, 8.0, 90000.0)
+	a = await _e16_air()
+	gv3.global_position = Vector3(-80.0, 9.0, 95.0)
+	await _frames(1)
+	gv3.state_machine.transition_to(&"MeleeAttack", {"kind": &"plunge"})
+	await _seconds(1.2)
+	var plain: float = 90000.0 - zs[1].health
+	a.finished.disconnect(cb)
+	await _e14_free(zs)
+	var full: float = ml.data.special_cooldown * ml.special_cooldown_mult
+	_check("E16: dash, cañón, dash y salva en el aire suman 4, adelantan la habilidad y la caída pega más",
+		two and four and closed and saved > full * 0.25 and saved < full * 0.36 and plain > 0.0 and chain_dmg > plain * 1.6,
+		"dos %s · cuatro %s [%s] · cierre %s · recarga −%.1f de %.1f s · daño %d contra %d" % [two, four, a.text(), ended, saved, full, int(chain_dmg), int(plain)])
+
+func _test_e16_chain_rules() -> void:
+	var w: WeaponSystem = await _e14_ready()
+	var dummies: Array[Node] = []
+	var a: AirChain = await _e16_air()
+	for d: Node in get_tree().get_nodes_in_group(&"enemies"):   # los muñecos de práctica también cuentan
+		if d is DummyEnemy:
+			d.remove_from_group(&"enemies")
+			dummies.append(d)
+	await _frames(1)
+	w.fired.emit(true)
+	var needs_enemy: bool = a.count() == 0
+	var zs: Array[Zombie] = await _e14_row(1, 20.0, 9000.0)
+	a = await _e16_air()
+	w.fired.emit(true)
+	w.fired.emit(true)
+	var no_repeat: bool = a.count() == 1
+	w.salvo_fired.emit(8)
+	var two: bool = a.count() == 2
+	gv3.global_position.y = 60.0
+	await _seconds(AirChain.WINDOW + 0.2)
+	var expires: bool = a.count() == 0
+	await _reset_gv3(Vector3(-80.0, 0.0, 95.0))
+	await _frames(5)
+	w.fired.emit(true)
+	w.salvo_fired.emit(8)
+	var ground: bool = a.count() == 0
+	await _e14_free(zs)
+	for d: Node in dummies:
+		d.add_to_group(&"enemies")
+	_check("E16: la cadena exige un enemigo cerca, alternar y estar en el aire; si tardas, caduca",
+		needs_enemy and no_repeat and two and expires and ground,
+		"enemigo %s · sin repetir %s · suma %s · caduca %s · en el suelo no %s" % [needs_enemy, no_repeat, two, expires, ground])
+
+func _test_e16_boss_camera() -> void:
+	await _e14_ready()
+	var cam: CameraRig = gv3.camera_rig
+	cam.yaw = 0.0
+	cam.pitch = 0.0
+	await _seconds(0.3)
+	var calm: bool = cam.boss_k < 0.02
+	var d0: float = cam._desired_len
+	var b: BossZombie = await _spawn_boss_test(gv3.global_position + Vector3(0.0, 0.0, -40.0))
+	b.set_physics_process(false)
+	await _seconds(2.0)
+	var wide: bool = cam.boss_k > 0.8 and cam._desired_len > d0 + 2.0
+	var aim_kept: bool = absf(angle_difference(cam.yaw, 0.0)) < 0.02 and absf(cam.pitch) < 0.02
+	cam.yaw = PI
+	await _seconds(2.0)
+	var back: bool = cam.boss_k < 0.1
+	b.queue_free()
+	cam.yaw = 0.0
+	await _frames(2)
+	_check("E16: con el Coloso delante la cámara abre el plano sin mover la mira, y vuelve al darle la espalda",
+		calm and wide and aim_kept and back, "sin jefe %s · abre %s (%.1f→%.1f m) · mira %s · vuelve %s" % [calm, wide, d0, cam._desired_len, aim_kept, back])

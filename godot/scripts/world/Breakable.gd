@@ -42,6 +42,7 @@ func shatter() -> void:
 	if blast > 0.0:
 		FX.explosion(c, blast * 0.7)
 		FX.shockwave(global_position + Vector3.UP * 0.5, blast, Color(1.0, 0.55, 0.2))
+		BurningWreck.fire(global_position + Vector3.UP * 0.5, clampf(blast * 0.22, 1.6, 3.4), 11.0)
 		# Diferido: dos tanques juntos se encienden en cadena sin recursión.
 		_blast.call_deferred(c)
 	else:

@@ -42,5 +42,6 @@ func take_damage(amount: float, hit: Vector3, _push: Vector3 = Vector3.ZERO, hea
 	if health <= 0.0:
 		alive = false
 		FX.explosion(global_position + Vector3.UP * 9.0, 16.0)
+		BurningWreck.fire(global_position + Vector3.UP * 0.5, 3.4, 16.0)
 		GameFeelManager.add_trauma(0.9, global_position, false)
 		destroyed.emit()
