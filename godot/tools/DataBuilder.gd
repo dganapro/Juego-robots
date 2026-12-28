@@ -706,7 +706,7 @@ static func _build_zombies() -> void:
 	c.boss = true
 	c.role = ZombieData.Role.BRUTE
 	c.height = 17.0
-	c.max_health = 7200.0
+	c.max_health = 6000.0
 	c.poise = 99999.0
 	c.move_speed = 9.0
 	c.acceleration = 12.0

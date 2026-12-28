@@ -996,3 +996,7 @@ Una sola fuente, `scripts/ui/MoveList.gd`: lee las teclas y el mando del Input M
 - **Radio** (`RadioScript`): toda la historia en un archivo. **Taller** (`PilotProfile`, `WorkshopPanel`): nivel 1 a 20, kit de salida de hasta 4 piezas y 8 pinturas, en `user://piloto.cfg`.
 - **Corregido**: un blanco liberado rompía `WeaponSystem`; al repetir una oleada desde la 2 no había pausa.
 - Pruebas: filtro `misiones` (13); se aceptan varios filtros separados por coma. Medidor: `LevelBench -- --missions=1`. Capturas: `tools/snap_missions.tscn -- <carpeta> [touch]` con `--fixed-fps 60`.
+
+### Ajuste del Coloso (2026-12-28)
+- Vida 7200 → 6000 en todos los modos (`boss.tres` y `DataBuilder`). LevelBench, 7 semillas por caso, 2 aliados. Duración media del Coloso con 7200 / 6000 / 5200: piloto que apunta (`--missions=1`) 53 / 52 / 42 s; piloto al azar 198 / 132 / 132 s. 0 caídas en el Coloso.
+- La oleada 4 (balizas) dura 106 s de media con el piloto que apunta y concentra las 2 caídas de las 21 partidas. Falta separar cuánto se debe a las balizas y cuánto a la horda.
