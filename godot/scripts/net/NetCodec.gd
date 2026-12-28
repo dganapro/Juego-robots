@@ -81,6 +81,7 @@ static func encode(s: Dictionary) -> PackedByteArray:
 		var zf: int = int(z.get("state", 0)) & 7
 		zf |= ZF_PLATES if z.get("plates", false) else 0
 		zf |= ZF_BROKEN if z.get("broken", false) else 0
+		zf |= (int(z.get("limbs", 0)) & 7) << 5   # E17: brazos y pierna perdidos
 		b.put_u16(int(z.get("id", 0)) & 0xFFFF)
 		b.put_u8(int(z.get("type", 0)))
 		b.put_u8(zf)
@@ -159,6 +160,7 @@ static func decode(bytes: PackedByteArray) -> Dictionary:
 		z.state = zf & 7
 		z.plates = (zf & ZF_PLATES) != 0
 		z.broken = (zf & ZF_BROKEN) != 0
+		z.limbs = zf >> 5
 		z.pos = _get_v3h(b)
 		z.yaw = float(b.get_u8()) / 256.0 * TAU
 		z.vel = _get_v3h(b)

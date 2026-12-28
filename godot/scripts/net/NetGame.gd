@@ -238,7 +238,7 @@ func build_snapshot() -> Dictionary:
 		for z: Zombie in director._alive:
 			if is_instance_valid(z) and z.active:
 				zs.append({"id": z.net_id, "type": maxi(_zombie_types.find(z.data.id), 0), "state": int(z.state),
-					"plates": z.plates > 0.0, "broken": z.is_broken(), "pos": z.global_position,
+					"plates": z.plates > 0.0, "broken": z.is_broken(), "limbs": z.limbs_lost, "pos": z.global_position,
 					"yaw": z.rotation.y, "vel": z.velocity, "hp": clampf(z.health / maxf(z.data.max_health, 1.0), 0.0, 1.0),
 					"brk": z.break_ratio()})
 	s.zombies = zs

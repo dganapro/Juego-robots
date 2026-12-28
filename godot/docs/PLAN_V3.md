@@ -1012,3 +1012,10 @@ Referencia del usuario: un video con SPARE (vuelo, humo, escala) y un juego de m
 - Límites: en línea, el invitado no ve el rótulo de la cadena ni los chorros de frenado; el resto de efectos depende de lo que ya se replicaba.
 - Pruebas: filtro `impacto` (6). Capturas: `tools/snap_impact.tscn -- <carpeta> [explosion] [propulsor] [coloso] [cadena]` con `--fixed-fps 60`.
 - Pendiente: FPS reales en celular y PC (es más carga que E15) y opinión del usuario.
+
+## E17 · Combate híbrido, entrega 2 (2026-12-28)
+- **Fuego doble** (`WeaponSystem._update_dual`, `dual_firing`): con los dos gatillos, el otro brazo dispara ráfaga además de su cañón (60 % de la cadencia, 85 % del daño). Más calor y dispersión ×1,8. Miniguns gemelas: las dos a la vez. En celular entra solo tras 0,8 s de ATAQUE con la Temperatura bajo 60 %.
+- **Miembros** (`Zombie._hurt_limb`, `sever_arm`, `cripple_leg`, `limbs_lost`): brazo arrancado = −35 % de daño cuerpo a cuerpo cada uno; pierna rota = 60 % de velocidad, cojera y sin salto. La ruptura arranca un brazo (menos al Enjambre). El Escudero no los pierde con el muro entero. La Avispa suelta sus rotores (`PlateDebris.launch_limb`, tope de 18); las partes del Coloso son de `BurningWreck` (E16). En red van en 3 bits libres de cada enemigo.
+- **Carga de la habilidad** (`MeleeSystem.skill_charge`, 0 a 3): variar golpes +0,34, repetir +0,10, arrancar pieza +0,40 (Enjambre, la mitad). Cada nivel: +25 % de daño y +8 % de alcance al especial del robot (Berserker: +1 s). Cada golpe acorta la recarga 0,3 s. Sin pegar 5 s, se pierde. No afecta a las habilidades de vehículo. En línea el anillo solo lo ve el anfitrión.
+- Pruebas: filtro `piezas` (5). Capturas: `tools/snap_combat.tscn -- <carpeta> [doble] [piezas]`.
+- LevelBench `--missions=1`, semillas 3 y 6: 267 y 264 s, 0 caídas (E15: 189 y 240 s).

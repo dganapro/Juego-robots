@@ -103,7 +103,7 @@ body.touch .tkeys{display:grid}
   <div id="art" aria-hidden="true"><img class="on" src="loading/desliza.webp?v=3892ab5e6c" alt="" fetchpriority="high" style="object-position:50% 50%"></div>
   <div class="ui">
     <div class="top">
-      <h1>Escuadrón Gaviota<span>Horda · build 2026-12-28 00:43</span></h1>
+      <h1>Escuadrón Gaviota<span>Horda · build 2026-12-28 00:50</span></h1>
       <button class="alt" id="openControls" type="button">Controles</button>
     </div>
     <div class="foot">
@@ -363,7 +363,7 @@ window.GavGuard = (() => {
       const ext = gl.getExtension('WEBGL_debug_renderer_info');
       gpu = gl.getParameter(ext ? ext.UNMASKED_RENDERER_WEBGL : gl.RENDERER);
     } catch (e) { gpu = 'sin WebGL'; }
-    return ['Escuadrón Gaviota · build 2026-12-28 00:43', navigator.userAgent, 'GPU: ' + gpu,
+    return ['Escuadrón Gaviota · build 2026-12-28 00:50', navigator.userAgent, 'GPU: ' + gpu,
       `Pantalla: ${innerWidth}×${innerHeight} @${devicePixelRatio} · memoria: ${navigator.deviceMemory || '?'} GB`,
       'Cierres seguidos: ' + st.crashes, ...st.lines].join('\n');
   };
@@ -452,7 +452,7 @@ document.getElementById('canvas').addEventListener('webglcontextlost', (e) => {
   // se publica en partes y aquí se reensambla antes de entregarlo a Godot.
   const PARTS = [{"file": "index.wasm", "size": 39514754}];
   // El juego (index.pck.js) se descarga a la vez que el motor y cuenta en la misma barra.
-  const PCK = { file: 'index.pck.js', size: 24676215 };
+  const PCK = { file: 'index.pck.js', size: 24691555 };
   const FILES = PARTS.concat(PCK);
   const TOTAL = FILES.reduce((a, p) => a + p.size, 0);
   const fill = document.getElementById('fill');
@@ -588,7 +588,7 @@ document.getElementById('canvas').addEventListener('webglcontextlost', (e) => {
     state.textContent = 'Error';
   };
 
-  const config = {"args": [], "canvasResizePolicy": 2, "emscriptenPoolSize": 8, "ensureCrossOriginIsolationHeaders": false, "executable": "index", "experimentalVK": false, "fileSizes": {"index.pck": 18507144, "index.wasm": 39514754}, "focusCanvas": true, "gdextensionLibs": [], "godotPoolSize": 4, "serviceWorker": "index.service.worker.js"};
+  const config = {"args": [], "canvasResizePolicy": 2, "emscriptenPoolSize": 8, "ensureCrossOriginIsolationHeaders": false, "executable": "index", "experimentalVK": false, "fileSizes": {"index.pck": 18518648, "index.wasm": 39514754}, "focusCanvas": true, "gdextensionLibs": [], "godotPoolSize": 4, "serviceWorker": "index.service.worker.js"};
   config.onPrintError = (...a) => { console.error(...a); window.GavGuard.engineError(a.join(' ')); };
   const engine = new Engine(config);
   document.getElementById('crashReload').addEventListener('click', () => location.reload());
@@ -625,6 +625,7 @@ document.getElementById('canvas').addEventListener('webglcontextlost', (e) => {
       'Arrastra CAÑÓN o SALVA para apuntar. Llévalo a la X para cancelar.',
       'Mantén SALVA sin arrastrar para marcar enemigos. Al soltar, cada misil va al suyo.',
       'Tras conectar un golpe de espada, dispara: el combo sigue donde iba.',
+      'Encadena golpes distintos y arranca brazos: tu habilidad se carga hasta 3 niveles.',
       'TRANSFORMAR: un toque cambia de forma. Mantén para elegirla.',
       'Toca a un enemigo para fijarlo como blanco.',
       'ESCUDO cambia a espada y escudo. Mantén el botón para cubrirte de frente.',
@@ -646,6 +647,8 @@ document.getElementById('canvas').addEventListener('webglcontextlost', (e) => {
       'B te pone en la cabina del piloto. El balanceo se ajusta en Pausa.',
       'El Escudero solo cae por la espalda o con golpes pesados.',
       'F encadena golpes de espada; mantenla para el golpe pesado. R lanza el especial de tu mecha.',
+      'Mantén los dos clics: ambos brazos disparan a la vez. Vigila la Temperatura.',
+      'Encadena golpes distintos y arranca brazos: tu habilidad se carga hasta 3 niveles.',
       'Mantén X para marcar enemigos con los misiles. Al soltar, cada uno va al suyo.',
       'Tras conectar un golpe de espada, dispara a quemarropa y vuelve a cortar: el combo sigue.',
       'E fija un blanco para que no se te escape entre la horda.',

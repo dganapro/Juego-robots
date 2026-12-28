@@ -102,6 +102,18 @@ var _wall: Node3D            # muro del Escudero (Plate_wall)
 var _wall_push: float = 0.0
 static var _model_cache: Dictionary = {}
 
+# E17 · Miembros: se dañan por separado, saltan y cambian lo que el enemigo puede hacer.
+##   Brazo arrancado → pega 35 % menos (cada uno). Pierna rota → anda al 60 %, cojea y no salta.
+const ARM_FRACTION: float = 0.40     # daño para arrancar un brazo, como fracción de la vida
+const LEG_FRACTION: float = 0.45
+const ARM_LOSS: float = 0.35
+const LEG_SPEED: float = 0.6
+## Miembros perdidos: bit 1 = brazo izquierdo, 2 = brazo derecho, 4 = pierna (viaja en red).
+var limbs_lost: int = 0
+var _limb_dmg := Vector3.ZERO        # brazo izq., brazo der., piernas
+var _stumps: Dictionary = {}
+static var _stump_mesh: Mesh
+
 static var _halo_mesh: TorusMesh
 static var _halo_mats: Dictionary = {}
 
@@ -141,6 +153,7 @@ func activate(pos: Vector3) -> void:
 	velocity = Vector3.ZERO
 	health = data.max_health
 	plates = data.armor_plates
+	_restore_limbs()
 	_poise_dmg = 0.0
 	_break = 0.0
 	_broken_t = 0.0
@@ -377,7 +390,7 @@ func _chase(delta: float) -> void:
 			if dist <= data.attack_range and _attack_cd <= 0.0:
 				_set_state(Z.WINDUP)
 				return
-			if dist <= data.leap_range and dist > data.attack_range * 1.5 and _leap_cd <= 0.0 and is_on_floor() and _route.is_empty() \
+			if dist <= data.leap_range and dist > data.attack_range * 1.5 and _leap_cd <= 0.0 and not (limbs_lost & 4) and is_on_floor() and _route.is_empty() \
 					and tp.y - global_position.y < LEAP_REACH:
 				_pounce = true
 				_set_state(Z.WINDUP)
@@ -393,6 +406,7 @@ func _chase(delta: float) -> void:
 	if _tick % 3 == 0:
 		_sep = _separation()
 		_avoid_n = _obstacle_normal(desired)
+	desired *= leg_speed()
 	desired += _sep * data.move_speed * 0.8
 	if _route.is_empty():   # el camino ya rodea los obstáculos
 		desired = _apply_avoid(desired)
@@ -491,7 +505,7 @@ func _hit_player(pl: Node3D, heavy: bool) -> void:
 	var dir: Vector3 = pl.global_position - global_position
 	dir.y = 0.0
 	dir = dir.normalized()
-	pl.call(&"take_damage", data.attack_damage * threat, pl.global_position + Vector3.UP * 4.0,
+	pl.call(&"take_damage", data.attack_damage * threat * arm_power(), pl.global_position + Vector3.UP * 4.0,
 		dir * data.attack_knockback + Vector3.UP * (6.0 if heavy else 1.0), heavy, global_position)
 
 func _spit() -> void:
@@ -549,6 +563,7 @@ func take_damage(amount: float, hit_position: Vector3, knockback: Vector3 = Vect
 	_shove(knockback, melee)
 	_flash(heavy)
 	var killed: bool = health <= 0.0
+	_hurt_limb(hit_position, amount, heavy or melee, killed)
 	GameFeelManager.report_hit(hit_position, amount, heavy and melee, false, source_position, killed and data.role == ZombieData.Role.BRUTE)
 	if _broken_t <= 0.0:
 		_break += (amount * 0.35) if break_damage < 0.0 else break_damage
@@ -598,10 +613,118 @@ func _on_break(hit_position: Vector3) -> void:
 				_sac.visible = false  # el saco de ácido revienta
 	if data.break_aoe_radius > 0.0:
 		_break_aoe()
+	if data.role != ZombieData.Role.RUNNER:
+		sever_arm(_near_arm(_hit_from))   # la ruptura arranca una pieza
 	if state != Z.AIRBORNE:
 		_set_state(Z.STAGGER)
 	_drop_loot(true)
 	broken.emit(self)
+
+# =====================================================================
+# E17 · Miembros
+# =====================================================================
+func _restore_limbs() -> void:
+	_limb_dmg = Vector3.ZERO
+	if limbs_lost & 3:
+		for sn: String in ["L", "R"]:
+			var p := _pivots.get(StringName("Shoulder_" + sn)) as Node3D
+			if p != null:
+				p.visible = true
+	for s: Node3D in _stumps.values():
+		s.visible = false
+	limbs_lost = 0
+
+func has_arms() -> bool:
+	return _pivots.has(&"Shoulder_L") and _pivots.has(&"Shoulder_R") and not data.boss
+
+## Brazo (0 izq., 1 der.) más cercano al origen del golpe. −1 = no queda ninguno que arrancar.
+func _near_arm(from: Vector3) -> int:
+	if not has_arms() or (_wall != null and plates > 0.0):   # el Escudero sostiene su muro
+		return -1
+	var i: int = 0 if to_local(from).x < 0.0 else 1
+	if limbs_lost & (1 << i):
+		i = 1 - i
+	return -1 if limbs_lost & (1 << i) else i
+
+## Reparte el golpe por zona: bajo → piernas, resto → el brazo de ese lado.
+func _hurt_limb(at: Vector3, amount: float, strong: bool, killed: bool) -> void:
+	if data.boss or not has_arms():
+		return
+	var h: float = (at.y - global_position.y) / maxf(data.height * _scale_var, 0.1)
+	if h < 0.36:
+		_limb_dmg.z += amount
+		if not killed and not (limbs_lost & 4) and _limb_dmg.z >= data.max_health * LEG_FRACTION:
+			cripple_leg()
+		return
+	var local: Vector3 = to_local(at)
+	var i: int = _near_arm(at if absf(local.x) > body_radius() * 0.3 else _hit_from)
+	if i < 0:
+		return
+	_limb_dmg[i] += amount * (1.0 if strong else 0.6)   # la bala desgasta; el golpe arranca
+	if _limb_dmg[i] >= data.max_health * ARM_FRACTION and (strong or killed):
+		sever_arm(i, killed)
+
+## Arranca un brazo: sale volando, queda el muñón y el enemigo pega menos.
+func sever_arm(i: int, silent: bool = false) -> void:
+	if i < 0 or limbs_lost & (1 << i) or not has_arms():
+		return
+	limbs_lost |= 1 << i
+	var sn: String = "L" if i == 0 else "R"
+	var arm := _pivots[StringName("Shoulder_" + sn)] as Node3D
+	var out: Vector3 = global_basis.x.normalized() * (-1.0 if i == 0 else 1.0)
+	if _hit_from != Vector3.ZERO:
+		var away: Vector3 = global_position - _hit_from
+		away.y = 0.0
+		out = (out + away.normalized() * 0.7).normalized()
+	if visible:
+		PlateDebris.launch_limb(arm, global_position.y if is_on_floor() else 0.0, velocity, out)
+		FX.metal_sparks(arm.global_position, out, 0.5)
+		FX.gore(arm.global_position, out, true)
+	arm.visible = false
+	_show_stump(sn, arm)
+	if not silent and not net_puppet:
+		GameFeelManager.report_part_break(arm.global_position, data.role != ZombieData.Role.RUNNER)
+
+func cripple_leg() -> void:
+	limbs_lost |= 4
+	var hip := _pivots.get(&"Knee_L") as Node3D
+	if hip != null:
+		FX.metal_sparks(hip.global_position, Vector3.UP, 0.7)
+		FX.gore(hip.global_position, Vector3.UP, false)
+	if not net_puppet:
+		GameFeelManager.report_part_break(global_position + Vector3.UP, data.role != ZombieData.Role.RUNNER)
+
+## Corte al rojo en el hombro.
+func _show_stump(sn: String, arm: Node3D) -> void:
+	if not _stumps.has(sn):
+		if _stump_mesh == null:
+			_stump_mesh = HullMesh.blob(Vector3.ONE, 17, 0.22)
+		var m := MeshInstance3D.new()
+		m.name = "Stump_" + sn
+		m.mesh = _stump_mesh
+		m.scale = Vector3.ONE * 0.30 * _ms
+		m.material_override = _glow_mat if _glow_mat != null else _material("stump", data.color_glow, 0.7, 1.4)
+		m.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		m.visibility_range_end = Settings.enemy_view_distance()
+		arm.get_parent().add_child(m)
+		m.position = arm.position
+		_stumps[sn] = m
+	(_stumps[sn] as Node3D).visible = true
+
+## Daño y velocidad que le quedan.
+func arm_power() -> float:
+	return 1.0 - ARM_LOSS * float((limbs_lost & 1) + ((limbs_lost >> 1) & 1))
+
+func leg_speed() -> float:
+	return LEG_SPEED if limbs_lost & 4 else 1.0
+
+## Red (cliente): el anfitrión dice qué perdió.
+func net_limbs(mask: int) -> void:
+	for i: int in 2:
+		if mask & (1 << i):
+			sever_arm(i, true)
+	if mask & 4 and not (limbs_lost & 4):
+		cripple_leg()
 
 ## Explosión de ruptura: daña y aturde a los demás zombis (nunca al jugador).
 func _break_aoe() -> void:
@@ -704,6 +827,8 @@ func _net_step(delta: float) -> void:
 	if not t.plates and plates > 0.0:
 		_break_plates()
 	_broken_t = 1.0 if t.broken else 0.0
+	if int(t.get("limbs", 0)) != limbs_lost:
+		net_limbs(int(t.get("limbs", 0)))
 	_break = float(t.brk) * data.break_gauge
 	_update_flash(delta)
 	_animate(delta)
@@ -1149,7 +1274,7 @@ func _animate_model(delta: float) -> void:
 		var sn: String = "L" if side < 0 else "R"
 		var ph: float = _phase if side < 0 else _phase + PI
 		# Cojea: la pierna izquierda da el paso corto y arrastra el pie.
-		var gait: float = ratio * (0.72 if side < 0 and (heavy or _wounded) else 1.0)
+		var gait: float = ratio * (0.35 if side < 0 and limbs_lost & 4 else (0.72 if side < 0 and (heavy or _wounded) else 1.0))
 		var hip: float = float(st.hip) + sin(ph) * float(st.stride) * gait
 		var knee: float = float(st.knee) - maxf(cos(ph), 0.0) * float(st.lift) * gait
 		var foot: float = float(st.foot) - maxf(-sin(ph), 0.0) * 0.45 * gait

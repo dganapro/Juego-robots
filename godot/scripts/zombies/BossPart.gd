@@ -78,4 +78,5 @@ func _break_off() -> void:
 	BurningWreck.launch(hide_nodes, global_position, away, radius, 13.0, boss.global_position.y)
 	for n: Node3D in hide_nodes:
 		n.visible = false
+	GameFeelManager.report_part_break(global_position, true)
 	broken_off.emit(self)

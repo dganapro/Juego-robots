@@ -71,6 +71,7 @@ var _trail_d: float = 0.0
 var _active: bool = false
 ## Disparo de un aliado (SquadController): su impacto va con GameFeelManager.ally_ctx.
 var from_ally: bool = false
+var _owner: MechaController   # quien disparó (carga de la habilidad)
 ## Red (N1): en el anfitrión NetGame escucha cada disparo para repetirlo (solo visual)
 ## en los clientes. Callable(shooter, origin, direction, speed, params).
 static var net_hook: Callable = Callable()
@@ -130,6 +131,7 @@ static func fire(shooter: CollisionObject3D, origin: Vector3, direction: Vector3
 	p.lifetime = params.get("lifetime", 2.0)
 	p.color = params.get("color", Color(1.0, 0.8, 0.4))
 	p.shooter_position = shooter.global_position
+	p._owner = shooter as MechaController
 	p.from_ally = shooter.is_in_group(&"allies")
 	p.gravity = params.get("gravity", 0.0)
 	p.poise_multiplier = params.get("poise", 1.0)
@@ -459,6 +461,10 @@ func _impact(pos: Vector3, normal: Vector3, collider: Object) -> void:
 	var surface: FX.Surface = FX.surface_of(collider)   # antes del daño: el golpe puede arrancar la placa
 	if collider != null and collider.has_method(&"take_damage"):
 		collider.call(&"take_damage", damage, pos, push, heavy, shooter_position, poise_multiplier)
+		if not from_ally and is_instance_valid(_owner) and (collider is Zombie or collider is BossPart):
+			var ms := _owner.get_node_or_null("MeleeSystem") as MeleeSystem
+			if ms != null:
+				ms.note_attack("salvo" if shape == "missile" or shape == "shuriken" else ("cannon" if heavy else "shot"))
 	if splash_radius > 0.0:
 		_apply_splash(pos, collider)
 	if shape == "missile" or (splash_radius > 0.0 and gravity == 0.0):

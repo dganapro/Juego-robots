@@ -1,6 +1,6 @@
 extends Node
 ## Capturas del combate (E14): xvfb-run godot --rendering-driver opengl3 --fixed-fps 60 --resolution 1280x720
-## res://tools/snap_combat.tscn -- <carpeta> [misiles] [disparos] [golpes] [quemarropa]
+## res://tools/snap_combat.tscn -- <carpeta> [misiles] [disparos] [golpes] [quemarropa] [doble] [piezas]
 ## 'golpes' saca los 5 ligeros de cada robot en su contacto; el resto, varias tomas de la misma acción.
 var main: Node
 var m: MechaController
@@ -38,6 +38,10 @@ func _ready() -> void:
 	main.add_child(cam)
 	if args.has("misiles"):
 		await _missiles()
+	if args.has("doble"):
+		await _dual()
+	if args.has("piezas"):
+		await _limbs()
 	for l: Node in main.find_children("*", "CanvasLayer", true, false):
 		(l as CanvasLayer).visible = false
 	if args.has("disparos"):
@@ -75,6 +79,53 @@ func _missiles() -> void:
 	for z: Zombie in zs:
 		if is_instance_valid(z):
 			z.queue_free()
+
+## Fuego doble visto de lado y con el visor (carga de la habilidad a medias).
+func _dual() -> void:
+	for id: String in ["gv3", "titan_v", "m9_valkyr"]:
+		m.apply_chassis(load("res://data/chassis/%s.tres" % id))
+		await _wait(20)
+		m.camera_rig.yaw = 0.0
+		w.heat = 0.0
+		Input.action_press(&"fire_primary")
+		Input.action_press(&"fire_secondary")
+		await _wait(62)
+		var at: Vector3 = m.global_position
+		await _shoot([at + Vector3(2.0, 9.0, -17.0), at + Vector3(0.0, 5.0, 0.0)], "doble_%s" % id)
+		(m.get_node("MeleeSystem") as MeleeSystem)._set_skill(2.4)
+		await _wait(3)
+		await _shoot(null, "doble_%s_visor" % id)
+		Input.action_release(&"fire_primary")
+		Input.action_release(&"fire_secondary")
+		await _wait(20)
+
+## Brazos arrancados: en el aire y el enemigo después.
+func _limbs() -> void:
+	m.apply_chassis(load("res://data/chassis/gv3.tres"))
+	await _wait(10)
+	var at: Vector3 = m.global_position
+	var zs: Array[Zombie] = []
+	var i: int = 0
+	for id: String in ["runner", "brute", "spitter", "guard"]:
+		var z := Zombie.create(load("res://data/zombies/%s.tres" % id))
+		main.add_child(z)
+		z.activate(at + Vector3((float(i) - 1.5) * 9.0, 0.0, -30.0))
+		z.rotation.y = PI
+		z.set_physics_process(false)
+		z.plates = 0.0
+		if z._wall != null:
+			z._wall.visible = false
+		zs.append(z)
+		i += 1
+	await _wait(10)
+	for z: Zombie in zs:
+		z._hit_from = m.global_position + Vector3(20.0, 0.0, 0.0)
+		z.sever_arm(1)
+	for f: int in [7, 14, 60]:
+		await _wait(f)
+		await _shoot([at + Vector3(0.0, 9.0, -8.0), at + Vector3(0.0, 3.5, -30.0)], "piezas_%02d" % f)
+	for z: Zombie in zs:
+		z.queue_free()
 
 func _guns() -> void:
 	for id: String in ["gv3", "sr5", "titan_v", "kage_pyro", "m9_valkyr"]:

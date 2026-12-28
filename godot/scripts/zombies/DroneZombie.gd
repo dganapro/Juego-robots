@@ -47,6 +47,8 @@ func _exit_tree() -> void:
 func _die(hit_position: Vector3) -> void:
 	_end_burst()
 	FX.explosion(get_aim_point(), 3.5)
+	for r: Node3D in _rotors.slice(0, 1 if CombatFX.rng.randf() < 0.5 else 2):
+		PlateDebris.launch_limb(r, 0.0, velocity, (r.global_position - global_position).normalized(), false)
 	super._die(hit_position)
 
 func _physics_process(delta: float) -> void:

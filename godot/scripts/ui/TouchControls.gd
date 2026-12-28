@@ -1379,6 +1379,8 @@ func _moba_process() -> void:
 	# SALVA mantenida sin arrastrar: marca enemigos; al soltar se reparten los misiles.
 	var sw: SkillWheelButton = _wheels.get(&"salvo")
 	var ws := mecha.get_node_or_null("WeaponSystem") as WeaponSystem if mecha != null else null
+	if ws != null:
+		ws.touch_layout = true   # un solo pulgar para ráfaga y cañón: el fuego doble entra solo
 	if sw != null and ws != null:
 		if sw.is_held_long(now):
 			ws.touch_mark = not ws.can_purge()

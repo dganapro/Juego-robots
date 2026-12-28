@@ -265,6 +265,8 @@ func _physics_process(delta: float) -> void:
 			_set_target(target, true)
 	_update_salvo_key(delta)
 	if not _can_fire():
+		_dual_t = 0.0
+		dual_firing = false
 		_trigger = [0.0, 0.0]
 		_wait = [0.0, 0.0]
 		return
@@ -275,6 +277,80 @@ func _physics_process(delta: float) -> void:
 	else:
 		_pull(0, InputSetup.FIRE_PRIMARY, _primary_cd, delta)
 		_pull(1, InputSetup.FIRE_SECONDARY, _secondary_cd, delta)
+	_update_dual(delta)
+
+# E17 · Fuego doble: con los dos gatillos, el otro brazo no espera al cañón: dispara ráfaga.
+## En celular (un pulgar para los dos botones) entra solo tras mantener ATAQUE, si no hay calor de sobra.
+const DUAL_DELAY: float = 0.15
+const DUAL_TOUCH_DELAY: float = 0.8
+const DUAL_TOUCH_HEAT: float = 60.0
+const DUAL_RATE: float = 0.6         # cadencia del otro brazo respecto a la ráfaga
+const DUAL_DAMAGE: float = 0.85
+const DUAL_SPREAD: float = 1.8       # disparar con los dos brazos abre la dispersión
+const DUAL_BARREL_REST: float = 0.35 # el cañón se recupera de su tiro pesado antes de la ráfaga
+var dual_firing: bool = false
+var touch_layout: bool = false
+var dual_shots: int = 0
+var _dual_t: float = 0.0
+var _off_cd: float = 0.0
+
+func _update_dual(delta: float) -> void:
+	_off_cd -= delta
+	var a: bool = _mecha.input.pressed(InputSetup.FIRE_PRIMARY)
+	var both: bool = a and _mecha.input.pressed(InputSetup.FIRE_SECONDARY)
+	var auto: bool = a and touch_layout and heat < DUAL_TOUCH_HEAT
+	if not (both or auto) or overheated or form() != Form.ROBOT or _mecha.loadout.blade_active():
+		_dual_t = 0.0
+		dual_firing = false
+		return
+	_dual_t += delta
+	dual_firing = _dual_t >= (DUAL_DELAY if both else DUAL_TOUCH_DELAY)
+	if not dual_firing or _off_cd > 0.0:
+		return
+	var n: StringName = _off_muzzle()
+	if n == &"":
+		return
+	if n == &"Muzzle_Secondary" and secondary_cooldown * secondary_cooldown_mult - _secondary_cd < DUAL_BARREL_REST:
+		return
+	var mz: Node3D = _muzzles[n]
+	var axis: Vector3 = barrel_axis(mz)
+	var want: Vector3 = _assisted_direction(mz.global_position, primary_speed)
+	_mecha.aim_hold_time = maxf(_mecha.aim_hold_time, 0.3)
+	if axis.angle_to(want) > ALIGNED * 2.0:
+		return   # ese brazo todavía sube
+	_fire_off_hand(n, mz, axis, want)
+
+## La otra arma: el brazo del cañón o, con miniguns gemelas, la que no acaba de disparar.
+func _off_muzzle() -> StringName:
+	var live: Array = _live_muzzles(BATTERIES[Form.ROBOT][0])
+	if live.size() > 1:
+		return live[1] if live[0] == _last_primary else live[0]
+	if _mecha.chassis != null and _mecha.chassis.heavy_artillery:
+		return &""
+	return &"Muzzle_Secondary" if not _live_muzzles([&"Muzzle_Secondary"]).is_empty() else &""
+
+func _fire_off_hand(n: StringName, mz: Node3D, axis: Vector3, want: Vector3) -> void:
+	_off_cd = 1.0 / (primary_rate_robot * primary_rate_mult * DUAL_RATE)
+	dual_shots += 1
+	var from_cannon: bool = n == &"Muzzle_Secondary"
+	var col: Color = secondary_color if from_cannon else primary_color
+	var shape: String = gun_shape(1 if from_cannon else 0)
+	if shape == "shell":
+		shape = ""   # la ráfaga del cañón usa munición ligera
+	var dir: Vector3 = _apply_spread(along_barrel(axis, want), primary_spread_deg * DUAL_SPREAD * (1.0 + heat / 100.0))
+	Projectile.fire(_mecha, mz.global_position, dir, primary_speed, {
+		"damage": primary_damage * primary_damage_mult * _gun_affinity() * DUAL_DAMAGE, "knockback": primary_knockback,
+		"mask": CollisionLayers.PLAYER_PROJECTILE_MASK, "color": col, "size": 0.28, "length": 5.0,
+		"lifetime": max_range / primary_speed, "shape": shape})
+	add_heat(primary_heat_per_shot)
+	FX.muzzle_flash(mz.global_position, dir, col, false)
+	if shape == "":
+		_primary_b = from_cannon or String(n).ends_with("B")
+		_eject_casing(mz.global_position, axis)
+	_mecha.play_sfx(&"SFX_FirePrimary", 0.06, -5.0, primary_pitch() * 0.9)
+	_mecha.camera_rig.impulse(Vector3(randf_range(-0.02, 0.02), 0.01, 0.06))
+	kick_recoil(n, "primary")
+	_mecha.notify_fire(false)
 
 ## Tecla de salva: toque = todos al blanco · mantener = marca enemigos y al soltar se reparten.
 ## También funciona en mitad de un combo de espada, sin cortarlo.
@@ -632,7 +708,7 @@ func _fire_primary(shot: Dictionary) -> void:
 	_primary_b = String(_last_primary).ends_with("B") or String(_last_primary).ends_with("_R")
 	var muzzle: Vector3 = (shot.node as Node3D).global_position
 	var dir: Vector3 = along_barrel(shot.axis, shot.want)
-	dir = _apply_spread(dir, primary_spread_deg * (1.0 + heat / 100.0))
+	dir = _apply_spread(dir, primary_spread_deg * (DUAL_SPREAD if dual_firing else 1.0) * (1.0 + heat / 100.0))
 	Projectile.fire(_mecha, muzzle, dir, primary_speed, {
 		"damage": primary_damage * primary_damage_mult * _gun_affinity(), "knockback": primary_knockback, "mask": CollisionLayers.PLAYER_PROJECTILE_MASK,
 		"color": primary_color, "size": 0.28, "length": 5.0, "lifetime": max_range / primary_speed, "shape": gun_shape(0)})

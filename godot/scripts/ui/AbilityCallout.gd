@@ -42,7 +42,7 @@ func bind(m: MechaController, melee: MeleeSystem, w: WeaponSystem) -> void:
 	if melee != null:
 		melee.attack_started.connect(func(label: String) -> void:
 			if label == "special" and melee.data != null:
-				show_ability(melee.data.special_name, MELEE_ID.get(melee.data.special, &"m_drill")))
+				show_ability(melee.data.special_name + (" · CARGA %d" % melee.spent_level if melee.spent_level > 0 else ""), MELEE_ID.get(melee.data.special, &"m_drill")))
 	var ab := m.get_node_or_null("VehicleAbility") as VehicleAbility
 	if ab != null:
 		ab.used.connect(func(k: ChassisData.VehicleSpecial) -> void: show_ability(ab.display_name(), VEHICLE_ID.get(k, &"v_rail")))

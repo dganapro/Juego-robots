@@ -20,6 +20,8 @@ signal charge_changed(ratio: float, level: int)
 signal attack_started(label: String)
 ## Kage-Pyro: la fusión ígnea de la hoja se encendió/apagó.
 signal fusion_changed(active: bool)
+## E17 · La carga de la habilidad cambió de nivel (0..3).
+signal skill_level_changed(level: int)
 ## Uso de habilidades de chasis para métricas: "fusion", "infierno", "quemadura" (valor = daño)…
 signal ability_event(kind: StringName, value: float)
 
@@ -29,6 +31,26 @@ signal ability_event(kind: StringName, value: float)
 @export var special_cooldown_mult: float = 1.0
 ## Pasiva de piezas "Vibro Edge"/"Rompedor": multiplica el daño de ruptura.
 @export var break_mult: float = 1.0
+# E17 · Carga de la habilidad: encadenar golpes DISTINTOS y arrancar partes la sube hasta 3 niveles.
+## Cada nivel suma daño y alcance al especial; usarlo la gasta. Sin pegar unos segundos, se pierde.
+const SKILL_MAX: float = 3.0
+const SKILL_REPEAT: float = 0.10     # repetir el mismo tipo de golpe
+const SKILL_VARIETY: float = 0.34    # cambiar de tipo dentro de la cadena
+const SKILL_PART: float = 0.40
+const SKILL_KEEP_S: float = 5.0
+const SKILL_DECAY: float = 0.4       # por segundo, pasado SKILL_KEEP_S
+const SKILL_DAMAGE: float = 0.25     # por nivel
+const SKILL_REACH: float = 0.08
+const SKILL_CD_HIT: float = 0.30     # segundos que cada golpe le quita a la recarga
+const SKILL_CD_PART: float = 1.0
+var skill_charge: float = 0.0
+## Nivel gastado por el último especial (rótulo y pruebas).
+var spent_level: int = 0
+var _skill_kind: String = ""
+var _skill_t: float = 0.0
+var _skill_mult: float = 1.0
+var _skill_reach: float = 1.0
+
 @export var overheat_time: float = 3.0
 @export var sheathe_delay: float = 0.8
 ## Espada y escudo en las manos (Loadout): la hoja queda siempre a la vista.
@@ -118,6 +140,7 @@ var _vent_t: float = 0.0
 func _ready() -> void:
 	_mecha = get_parent() as MechaController
 	_mecha.chassis_changed.connect(_on_chassis_changed)
+	GameFeelManager.part_broken.connect(_on_part_broken)
 	_trail_mesh = ImmediateMesh.new()
 	_trail = MeshInstance3D.new()
 	_trail.name = "BladeTrail"
@@ -139,7 +162,44 @@ func _ready() -> void:
 		if data == null:
 			_on_chassis_changed(_mecha.chassis), CONNECT_ONE_SHOT)
 
+func skill_level() -> int:
+	return int(skill_charge + 0.001)
+
+func _set_skill(v: float) -> void:
+	var before: int = skill_level()
+	skill_charge = clampf(v, 0.0, SKILL_MAX)
+	var now: int = skill_level()
+	if now == before:
+		return
+	skill_level_changed.emit(now)
+	if now > before and not _mecha.is_ai:
+		_mecha.play_sfx(&"SFX_Charge", 0.02, -6.0, 1.0 + 0.2 * float(now))
+		FX.charge_flash(_mecha.global_position + Vector3.UP * _mecha.chassis.height * 0.6, data.blade_color, now - 1)
+
+## Un ataque del jugador conectó. kind = tipo de golpe ("combo", "launcher", "shot", "cannon", "salvo"…).
+func note_attack(kind: String) -> void:
+	if kind == "special" or data == null:
+		return
+	var chained: bool = _skill_t > 0.0 and _skill_kind != ""
+	_set_skill(skill_charge + (SKILL_VARIETY if chained and kind != _skill_kind else (0.02 if kind == "shot" else SKILL_REPEAT)))
+	_skill_kind = kind
+	_skill_t = SKILL_KEEP_S
+	if special_cooldown > 0.0:
+		special_cooldown = maxf(special_cooldown - (SKILL_CD_HIT if kind != "shot" else 0.03), 0.0)
+		special_changed.emit(1.0 - special_cooldown / maxf(data.special_cooldown * special_cooldown_mult, 0.01))
+
+func _on_part_broken(_pos: Vector3, big: bool) -> void:
+	if _mecha.is_ai or not _mecha.is_in_group(&"player"):
+		return
+	_set_skill(skill_charge + SKILL_PART * (1.0 if big else 0.5))
+	_skill_t = SKILL_KEEP_S
+	special_cooldown = maxf(special_cooldown - SKILL_CD_PART * (1.0 if big else 0.4), 0.0)
+	_mecha.add_burst(3.0 if big else 1.0)
+
 func _on_chassis_changed(chassis: ChassisData) -> void:
+	_set_skill(0.0)
+	_skill_mult = 1.0
+	_skill_reach = 1.0
 	if fusion_active:
 		set_fusion(false)
 	inferno_end()
@@ -158,6 +218,12 @@ func _physics_process(delta: float) -> void:
 	_combo_timer = maxf(_combo_timer - delta, 0.0)
 	bite = move_toward(bite, 0.0, BITE_DECAY * delta)
 	_air_timer = maxf(_air_timer - delta, 0.0)
+	if _skill_t > 0.0:
+		_skill_t -= delta
+	elif skill_charge > 0.0:
+		_set_skill(skill_charge - SKILL_DECAY * delta)
+	if not _mecha.alive and skill_charge > 0.0:
+		_set_skill(0.0)
 	if _chain_t > 0.0:
 		_chain_t -= delta
 		if _chain_t <= 0.0:
@@ -235,7 +301,7 @@ func combo_step(index: int) -> MeleeStep:
 	return data.combo[clampi(index, 0, data.combo.size() - 1)]
 
 func reach(step: MeleeStep) -> float:
-	return step.reach * melee_reach_mult * (FUSION_REACH if fusion_active else 1.0)
+	return step.reach * melee_reach_mult * _skill_reach * (FUSION_REACH if fusion_active else 1.0)
 
 # =====================================================================
 # Kage-Pyro · Fusión ígnea
@@ -329,7 +395,7 @@ func attack_speed() -> float:
 func berserk_begin() -> void:
 	if berserk_time > 0.0:
 		return
-	berserk_time = BERSERK_TIME
+	berserk_time = BERSERK_TIME + float(spent_level)   # E17: un segundo más por nivel de carga
 	berserk_cooldown = 0.0
 	_mecha.move_speed_multiplier = 1.0
 	var w := _weapons()
@@ -417,6 +483,14 @@ func begin_swing(step: MeleeStep, index: int, special: bool, charge_level: int =
 	if index <= 0:
 		_looped = index == 0 and not special and _combo_timer > 0.0 and _last_index == data.combo.size() - 1
 	_charge_mult = data.charge_damage[clampi(charge_level, 0, data.charge_damage.size() - 1)] if charge_level > 0 else 1.0
+	_skill_mult = 1.0
+	_skill_reach = 1.0
+	if special:
+		spent_level = skill_level()
+		_skill_mult = 1.0 + SKILL_DAMAGE * float(spent_level)
+		_skill_reach = 1.0 + SKILL_REACH * float(spent_level)
+		_set_skill(0.0)
+		_skill_kind = ""
 	_hit_this_swing.clear()
 	_contact_this_swing = false
 	if _blade_root != null:
@@ -539,7 +613,7 @@ func _apply_hit(body: Node3D, step: MeleeStep, dir: Vector3) -> void:
 	var affinity: float = _mecha.chassis.melee_affinity if _mecha.chassis else 1.0
 	var fuse: float = (FUSION_DAMAGE if fusion_active else 1.0) * (BERSERK_DAMAGE if berserk_time > 0.0 else 1.0)
 	var berserk_push: float = BERSERK_PUSH if berserk_time > 0.0 else 1.0
-	var dmg: float = step.damage * melee_damage_mult * affinity * _charge_mult * fuse
+	var dmg: float = step.damage * melee_damage_mult * affinity * _charge_mult * fuse * _skill_mult
 	var hit_pos: Vector3 = body.global_position + Vector3.UP * minf(4.0, _mecha.chassis.height * 0.5 if _mecha.chassis else 4.0)
 	if body.has_method(&"get_aim_point"):
 		hit_pos = body.call(&"get_aim_point")
@@ -585,6 +659,7 @@ func _apply_hit(body: Node3D, step: MeleeStep, dir: Vector3) -> void:
 	_chain_t = 2.5
 	if not _contact_this_swing:
 		_contact_this_swing = true
+		note_attack(last_label)
 		_mecha.play_sfx(&"SFX_MetalCut" if surface == FX.Surface.METAL else &"SFX_SwordHit", 0.08, 0.0,
 			(1.0 + minf(_chain_hits, 30) * 0.006) / heft(0.22))
 		_brake_on(body, step)
@@ -698,7 +773,7 @@ func _static_burst(step: MeleeStep) -> void:
 
 func _slash_wave(step: MeleeStep, distance: float) -> void:
 	var forward: Vector3 = _flat_forward()
-	var dmg: float = step.damage * melee_damage_mult * _charge_mult * (_mecha.chassis.melee_affinity if _mecha.chassis else 1.0)
+	var dmg: float = step.damage * melee_damage_mult * _charge_mult * _skill_mult * (_mecha.chassis.melee_affinity if _mecha.chassis else 1.0)
 	SlashWave.launch(_mecha, _mecha.global_position + Vector3.UP * 4.0 + forward * 4.0, forward,
 		distance, dmg, step.knockback, data.blade_color, step.break_value() * break_mult)
 	_mecha.camera_rig.add_trauma(0.25)

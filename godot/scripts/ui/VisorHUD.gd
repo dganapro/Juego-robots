@@ -333,7 +333,10 @@ func _draw_sight(c: Vector2) -> void:
 	# Número de blindaje.
 	var num: String = str(int(ceil(hud.mecha.health)))
 	text(c + Vector2(-192, 92) * k, num, roundi(30 * k), Color.WHITE if not low else HUD.C_DANGER, HORIZONTAL_ALIGNMENT_RIGHT, 112.0 * k)
+	if hud.weapons != null and hud.weapons.dual_firing:
+		_mid(c + Vector2(0, 62) * k, "FUEGO DOBLE", roundi(14 * k), Color(1.0, 0.72, 0.25))
 	if small:
+		_draw_skill(c + Vector2(0, 128) * k, k)
 		return
 	text(c + Vector2(-192, 110) * k, "BLINDAJE", roundi(13 * k), Color(0.42, 0.85, 1.0), HORIZONTAL_ALIGNMENT_RIGHT, 112.0 * k)
 	text(c + Vector2(82, 92) * k, "%d%%" % int(en * 100.0), roundi(24 * k), Color.WHITE)
@@ -373,13 +376,34 @@ func _draw_ability(c: Vector2, k: float) -> void:
 	var hex := PackedVector2Array()
 	for i: int in 7:
 		hex.append(c + Vector2.from_angle(PI / 6.0 + TAU * i / 6.0) * 27.0 * k)
+	_draw_skill(c, k)
 	draw_colored_polygon(hex.slice(0, 6), Color(0.02, 0.06, 0.11, 0.6))
 	draw_polyline(hex, Color(col, 0.9 if ready else 0.45), 2.5 * k, true)
 	draw_arc(c, 19.0 * k, -PI * 0.5, -PI * 0.5 + TAU * clampf(a.ratio, 0.0, 1.0), 24, col, 3.0 * k)
 	var key: String = hud.action_key(InputSetup.SPECIAL)
 	var fs: int = roundi((17 if key.length() < 3 else 12) * k)
 	_mid(c + Vector2(0, fs * 0.36), key, fs, Color.WHITE if ready else col)
-	_mid(c + Vector2(0, 44) * k, String(a.name).to_upper(), roundi(14 * k), col)
+	_mid(c + Vector2(0, 50) * k, String(a.name).to_upper(), roundi(14 * k), col)
+
+## Carga de la habilidad: tres tramos alrededor del hexágono, se llenan al encadenar golpes distintos.
+func _draw_skill(c: Vector2, k: float) -> void:
+	if hud.melee == null or hud.mecha.mode == MechaController.Mode.JET:
+		return
+	var v: float = hud.melee.skill_charge
+	if v <= 0.01:
+		return
+	var full: bool = v >= MeleeSystem.SKILL_MAX - 0.01
+	var step: float = TAU / 3.0
+	for i: int in 3:
+		var f: float = clampf(v - float(i), 0.0, 1.0)
+		var a: float = -PI * 0.5 + step * i + 0.12
+		var span: float = step - 0.24
+		draw_arc(c, 36.0 * k, a, a + span, 12, Color(1.0, 0.72, 0.25, 0.18), 5.0 * k)
+		if f > 0.02:
+			var col: Color = Color(1.0, 0.72, 0.25) if f >= 1.0 else Color(1.0, 0.72, 0.25, 0.65)
+			if full:
+				col = col.lerp(Color.WHITE, 0.4 + 0.4 * sin(_t * 9.0))
+			draw_arc(c, 36.0 * k, a, a + span * f, 12, col, 5.0 * k)
 
 ## Salva de misiles: una flecha por misil, se rearman con la recarga.
 func _draw_salvo(c: Vector2, k: float) -> void:

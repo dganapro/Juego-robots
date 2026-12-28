@@ -13,6 +13,8 @@ signal hitstop_started(duration: float)
 signal hitstop_ended
 ## ¡BREAK! de un enemigo (para el HUD: rótulo grande y sonido).
 signal break_registered(world_position: Vector3, big: bool)
+## E17 · El jugador arrancó o inutilizó una parte de un enemigo.
+signal part_broken(world_position: Vector3, big: bool)
 
 ## Cadena de rupturas: romper otro enemigo antes de BREAK_CHAIN_WINDOW s la sube.
 ## Más cadena = más botín y más fragmentos de núcleo (bucle romper → botín → build).
@@ -152,6 +154,10 @@ func add_trauma(amount: float, origin: Vector3 = Vector3.ZERO, use_falloff: bool
 	trauma_requested.emit(amount, origin, use_falloff)
 
 ## Ruptura de un enemigo: pequeño hit-stop extra y aviso al HUD.
+func report_part_break(world_position: Vector3, big: bool) -> void:
+	if not ally_ctx:
+		part_broken.emit(world_position, big)
+
 func report_break(world_position: Vector3, big: bool) -> void:
 	if ally_ctx:
 		return

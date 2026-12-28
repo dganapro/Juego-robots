@@ -281,6 +281,8 @@ static func _basics(out: Array[Dictionary], c: ChassisData) -> void:
 	_add(out, b, "Saltar", "", [[InputSetup.JUMP_ASCEND, TAP]], "Salto. Mantenido, los propulsores te elevan mientras quede energía. Si caes sin energía, el robot se clava un momento.")
 	_add(out, b, "Ráfaga", "", [[InputSetup.FIRE_PRIMARY, HOLD]],
 		"Miniguns en ambos brazos." if c.dual_primary else "Disparo rápido. Sube la Temperatura.")
+	_add(out, b, "Fuego doble", "", [[InputSetup.FIRE_PRIMARY, HOLD], [InputSetup.FIRE_SECONDARY, HOLD]],
+		"Los dos brazos disparan a la vez, con más calor y dispersión. En celular entra solo al mantener ATAQUE.")
 	_add(out, b, "Artillería" if c.heavy_artillery else "Cañón", "", [[InputSetup.FIRE_SECONDARY, TAP]], "Disparo pesado con daño en área.")
 	if c.salvo_kind == ChassisData.SalvoKind.SHURIKENS:
 		_add(out, b, "Salva de shurikens", "", [[InputSetup.SALVO, TAP]], "Seis shurikens: en abanico, o directos al enemigo fijado.")
@@ -346,7 +348,7 @@ static func _specials(out: Array[Dictionary], c: ChassisData) -> void:
 		var tag: String = "ROBOT"
 		if c.guardian_mode and c.style != ChassisData.Style.M9:
 			tag = "ROBOT Y " + c.guardian_name
-		_add(out, k, m.special_name, tag, [[InputSetup.SPECIAL, TAP, ROBOT]], String(HangarScreen.SPECIAL_DESC.get(m.special, "")), st)
+		_add(out, k, m.special_name, tag, [[InputSetup.SPECIAL, TAP, ROBOT]], String(HangarScreen.SPECIAL_DESC.get(m.special, "")) + " Encadena golpes distintos y arranca piezas para cargarla: hasta +75 % de daño.", st)
 	if c.can_transform and c.vehicle_special != ChassisData.VehicleSpecial.NONE:
 		_add(out, k, c.vehicle_special_name, c.vehicle_name, [[InputSetup.SPECIAL, TAP, VEHICLE]], String(HangarScreen.VEHICLE_DESC.get(c.vehicle_special, "")),
 			"Daño %d · recarga %s s · %d EN" % [int(c.vehicle_special_damage), _num(c.vehicle_special_cooldown), int(c.vehicle_special_energy)])

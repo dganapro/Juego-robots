@@ -215,6 +215,7 @@ func _run() -> void:
 	await _run_only("resistencia")
 	await _run_only("combate")
 	await _run_only("impacto")
+	await _run_only("piezas")
 
 	await _test_arcade_suite()
 	_finish()
@@ -286,6 +287,12 @@ func _run_only(group: String) -> void:
 			await _test_e7_fold_stages()
 			await _test_e7_heli_fold()
 			await _test_e7_loops()
+		"piezas":
+			await _test_e17_dual_fire()
+			await _test_e17_arm_off()
+			await _test_e17_leg()
+			await _test_e17_skill_charge()
+			await _test_e17_net_limbs()
 		"combate":
 			await _test_e14_missile_flight()
 			await _test_e14_multi_lock()
@@ -9813,3 +9820,141 @@ func _test_e16_boss_camera() -> void:
 	await _frames(2)
 	_check("E16: con el Coloso delante la cámara abre el plano sin mover la mira, y vuelve al darle la espalda",
 		calm and wide and aim_kept and back, "sin jefe %s · abre %s (%.1f→%.1f m) · mira %s · vuelve %s" % [calm, wide, d0, cam._desired_len, aim_kept, back])
+
+# =====================================================================
+# E17 · Fuego doble, partes que saltan y habilidad que se carga
+# =====================================================================
+func _test_e17_dual_fire() -> void:
+	var bad: PackedStringArray = []
+	var info: Dictionary = {}
+	for id: String in ["gv3", "sr5", "m9_valkyr"]:
+		var w: WeaponSystem = await _e14_ready()
+		gv3.apply_chassis(_chassis(id))
+		await _frames(8)
+		gv3.camera_rig.yaw = 0.0
+		w.touch_layout = false
+		w.heat = 0.0
+		w._secondary_cd = 0.0
+		w.dual_shots = 0
+		Input.action_press(IN.FIRE_PRIMARY)
+		await _seconds(0.9)
+		var alone: int = w.dual_shots
+		w.heat = 0.0
+		Input.action_press(IN.FIRE_SECONDARY)
+		await _seconds(0.5)
+		var on: bool = w.dual_firing
+		await _seconds(0.7)
+		Input.action_release(IN.FIRE_PRIMARY)
+		Input.action_release(IN.FIRE_SECONDARY)
+		await _frames(3)
+		info[id] = [alone, w.dual_shots]
+		if alone != 0 or w.dual_shots < 3 or not on or w.dual_firing:
+			bad.append(id)
+	var w2: WeaponSystem = await _e14_ready()
+	w2.touch_layout = true
+	w2.dual_shots = 0
+	Input.action_press(IN.FIRE_PRIMARY)
+	await _seconds(1.4)
+	Input.action_release(IN.FIRE_PRIMARY)
+	w2.touch_layout = false
+	await _frames(3)
+	_check("E17: con los dos gatillos disparan ambos brazos; con uno, solo el suyo; en celular entra al mantener ATAQUE",
+		bad.is_empty() and w2.dual_shots > 0, "fallos %s · tiros del otro brazo [solo, doble] %s · celular %d" % [bad, info, w2.dual_shots])
+
+func _test_e17_arm_off() -> void:
+	await _e14_ready()
+	var z: Zombie = await _spawn_zombie("brute", Vector3(-80.0, 0.0, 75.0))
+	z.set_physics_process(false)
+	z.data = z.data.duplicate()
+	z.data.break_gauge = 1e6
+	z.plates = 0.0
+	var parts: Array[bool] = []
+	var cb := func(_p: Vector3, big: bool) -> void: parts.append(big)
+	GameFeelManager.part_broken.connect(cb)
+	var side: Vector3 = z.global_position + z.global_basis.x * 8.0
+	var at: Vector3 = z.get_aim_point() + z.global_basis.x * z.body_radius()
+	PlateDebris._live.clear()
+	z.take_damage(z.data.max_health * 0.45, at, Vector3.ZERO, true, side, 1.0, 0.0)
+	var right_gone: bool = z.limbs_lost == 2 and not z._pivots[&"Shoulder_R"].visible and z._pivots[&"Shoulder_L"].visible
+	var flew: bool = PlateDebris._live.size() == 1
+	var weak: bool = is_equal_approx(z.arm_power(), 1.0 - Zombie.ARM_LOSS)
+	z.deactivate()
+	z.activate(Vector3(-80.0, 0.0, 75.0))
+	var whole: bool = z.limbs_lost == 0 and z._pivots[&"Shoulder_R"].visible and is_equal_approx(z.arm_power(), 1.0)
+	GameFeelManager.part_broken.disconnect(cb)
+	# El Escudero no suelta su muro: primero hay que romperlo.
+	var g: Zombie = await _spawn_zombie("guard", Vector3(-60.0, 0.0, 75.0))
+	g.set_physics_process(false)
+	var guarded: bool = g._near_arm(side) == -1
+	g.plates = 0.0
+	guarded = guarded and g._near_arm(side) >= 0
+	z.queue_free()
+	g.queue_free()
+	await _frames(2)
+	_check("E17: el brazo del lado golpeado se arranca, sale volando, el enemigo pega menos y vuelve entero del pool",
+		right_gone and flew and weak and whole and parts == [true] and guarded,
+		"derecho %s · vuela %s · débil %s · entero %s · avisos %s · muro %s" % [right_gone, flew, weak, whole, parts, guarded])
+
+func _test_e17_leg() -> void:
+	await _e14_ready()
+	var ok_z: Zombie = await _spawn_zombie("runner", Vector3(-95.0, 0.0, 40.0))
+	var bad_z: Zombie = await _spawn_zombie("runner", Vector3(-65.0, 0.0, 40.0))
+	for z: Zombie in [ok_z, bad_z]:
+		z._leap_cd = 99.0
+	bad_z.take_damage(bad_z.data.max_health * 0.5, bad_z.global_position + Vector3.UP * 0.4, Vector3.ZERO, false, gv3.global_position, 0.0, 0.0)
+	var broken: bool = bad_z.limbs_lost & 4 != 0
+	await _seconds(0.6)
+	var v_ok: float = 0.0
+	var v_bad: float = 0.0
+	for i: int in 20:
+		await _frames(1)
+		v_ok = maxf(v_ok, Vector2(ok_z.velocity.x, ok_z.velocity.z).length())
+		v_bad = maxf(v_bad, Vector2(bad_z.velocity.x, bad_z.velocity.z).length())
+	await _e14_free([ok_z, bad_z])
+	_check("E17: un golpe bajo rompe la pierna y el enemigo cojea más lento", broken and v_bad < v_ok * 0.8 and v_bad > 0.5,
+		"pierna %s · sano %.1f m/s · cojo %.1f m/s" % [broken, v_ok, v_bad])
+
+func _test_e17_skill_charge() -> void:
+	await _e14_ready()
+	var ms := _melee()
+	ms._set_skill(0.0)
+	ms._skill_kind = ""
+	ms._skill_t = 0.0
+	for i: int in 6:
+		ms.note_attack("combo")
+	var mono: float = ms.skill_charge
+	ms._set_skill(0.0)
+	ms._skill_kind = ""
+	ms.special_cooldown = 5.0
+	for kind: String in ["combo", "shot", "combo", "salvo", "launcher", "cannon"]:
+		ms.note_attack(kind)
+	var mixed: float = ms.skill_charge
+	var faster: bool = ms.special_cooldown < 4.0
+	GameFeelManager.report_part_break(Vector3.ZERO, true)
+	var part: bool = is_equal_approx(ms.skill_charge, minf(mixed + MeleeSystem.SKILL_PART, 3.0))
+	ms._set_skill(2.2)
+	var step: MeleeStep = ms.data.special_step
+	var plain: float = step.reach * ms.melee_reach_mult
+	ms.special_cooldown = 0.0
+	gv3.energy = gv3.max_energy
+	ms.begin_swing(step, -1, true)
+	var spent: bool = ms.spent_level == 2 and ms.skill_charge == 0.0 and is_equal_approx(ms._skill_mult, 1.5) and ms.reach(step) > plain * 1.1
+	ms.end_swing(-1, false)
+	ms.begin_swing(ms.data.combo[0], 0, false)
+	var reset: bool = is_equal_approx(ms._skill_mult, 1.0)
+	ms.end_swing(0, false)
+	ms._set_skill(1.5)
+	ms._skill_t = 0.05
+	await _seconds(1.0)
+	var fades: bool = ms.skill_charge < 1.4
+	ms._set_skill(0.0)
+	ms.special_cooldown = 0.0
+	_check("E17: variar los golpes carga la habilidad más que repetir, arrancar piezas suma, usarla la gasta y sin pegar se pierde",
+		mixed > mono * 1.8 and faster and part and spent and reset and fades,
+		"repetir %.2f · variar %.2f · recarga %s · pieza %s · gasta %s · golpe normal %s · se pierde %s" % [mono, mixed, faster, part, spent, reset, fades])
+
+func _test_e17_net_limbs() -> void:
+	var s: Dictionary = NetCodec.decode(NetCodec.encode({"zombies": [{"id": 7, "state": 5, "plates": true, "broken": false, "limbs": 6}, {"id": 8, "state": 2, "broken": true}]}))
+	var zs: Array = s.get("zombies", [])
+	var ok: bool = zs.size() == 2 and zs[0].limbs == 6 and zs[0].state == 5 and zs[0].plates and not zs[0].broken and zs[1].limbs == 0 and zs[1].broken
+	_check("E17: los miembros perdidos viajan en red sin agrandar el paquete", ok, str(zs))
