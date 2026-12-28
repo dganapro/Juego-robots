@@ -4,7 +4,7 @@
 // Incrementing CACHE_VERSION will kick off the install event and force
 // previously cached resources to be updated from the network.
 /** @type {string} */
-const CACHE_VERSION = '1798379775|5112627|2026-12-27 11:26';
+const CACHE_VERSION = '1798382383|4855305|2026-12-27 23:52';
 /** @type {string} */
 const CACHE_PREFIX = 'Escuadrón Gaviot-sw-cache-';
 const CACHE_NAME = CACHE_PREFIX + CACHE_VERSION;

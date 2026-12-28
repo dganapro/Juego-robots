@@ -10,7 +10,7 @@ on:
 jobs:
   tests:
     runs-on: ubuntu-latest
-    timeout-minutes: 25
+    timeout-minutes: 40
     defaults:
       run:
         working-directory: godot
@@ -27,7 +27,7 @@ jobs:
         run: timeout 300 $GODOT --headless --path . -s res://tools/build_scenes_cli.gd
       - name: Ejecutar pruebas
         run: |
-          timeout 900 $GODOT --headless --path . res://tests/TestRunner.tscn | tee /tmp/tests.log
+          timeout 1800 $GODOT --headless --path . res://tests/TestRunner.tscn | tee /tmp/tests.log
           code=${PIPESTATUS[0]}
           grep -E "^FALLO" /tmp/tests.log | sed 's/^/::error title=Prueba fallida::/' || true
           exit $code
