@@ -132,7 +132,14 @@ func _fight() -> void:
 		input.hold(&"fire_primary", false)
 		return
 	var d: float = target.global_position.distance_to(mecha.global_position)
-	if role == Role.MELEE and d < (15.0 if target is BossPart else 9.0):
+	# E19: de cerca saca la espada; al alejarse vuelve a las armas (con margen para no alternar).
+	var close: float = 15.0 if target is BossPart else 9.0
+	var l: Loadout = mecha.loadout
+	if role == Role.MELEE and l != null and d < close:
+		l.set_loadout(Loadout.Set.BLADE)
+	elif l != null and d > close + 7.0:
+		l.set_loadout(Loadout.Set.GUNS)
+	if role == Role.MELEE and d < close:
 		input.hold(&"fire_primary", false)
 		if _melee_t <= 0.0:
 			_melee_t = 0.32

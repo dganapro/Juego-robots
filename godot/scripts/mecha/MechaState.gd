@@ -101,6 +101,10 @@ func try_melee_actions() -> bool:
 		mecha.consume_input(InputSetup.SPECIAL)
 		go(&"MeleeAttack", {"special": true})
 		return true
+	if not mecha.can_swing():
+		mecha.consume_input(InputSetup.HEAVY)   # E19: con las armas de fuego no se golpea
+		mecha.consume_input(InputSetup.MELEE)
+		return false
 	var airborne: bool = not mecha.is_on_floor() or mecha.mode == MechaController.Mode.GUARDIAN
 	if mecha.consume_input(InputSetup.HEAVY) and melee.can_heavy():
 		go(&"MeleeAttack", {"kind": &"plunge" if airborne else &"heavy"})

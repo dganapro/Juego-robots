@@ -152,10 +152,10 @@ static func _touch(action: StringName, mode: StringName, c: ChassisData, form: i
 		InputSetup.SALVO:
 			return [_token("SHURIKEN" if c != null and c.salvo_kind == ChassisData.SalvoKind.SHURIKENS else "SALVA", mode)]
 		InputSetup.MELEE:
-			return [_token("ESPADA", mode)]
+			return [_token("CORTE", mode)]
 		InputSetup.HEAVY:
 			if moba:
-				return [_token("ESPADA", HOLD if mode == TAP else mode)]
+				return [_token("CORTE", HOLD if mode == TAP else mode)]
 			return [_token("PESADO", mode)]
 		InputSetup.SPECIAL:
 			return [_token(special_short(c, form), mode)]
@@ -174,7 +174,7 @@ static func _touch(action: StringName, mode: StringName, c: ChassisData, form: i
 		InputSetup.VIEW:
 			return [_token("CABINA", mode)]
 		InputSetup.SWAP_ARMS:
-			return [_token("EQUIPO", mode)]
+			return [_token("ESPADA", mode)]
 		InputSetup.PAUSE:
 			return [_token("II", mode)]
 	return [_token(String(action).to_upper(), mode)]
@@ -219,7 +219,7 @@ static func boost_label(c: ChassisData, form: int) -> String:
 # Panel de la partida: lo que se puede pulsar AHORA, según forma y robot
 # =====================================================================
 ## Filas [secuencia, para qué sirve, id].
-static func live_rows(c: ChassisData, form: int) -> Array:
+static func live_rows(c: ChassisData, form: int, blade: bool = false) -> Array:
 	var fly: bool = flies(c, form)
 	var heli: bool = is_heli(c, form)
 	var out: Array = [[[[&"move", TAP]], "Volar" if fly else ("Conducir" if form == VEHICLE else "Moverse"), &"move"]]
@@ -233,13 +233,13 @@ static func live_rows(c: ChassisData, form: int) -> Array:
 		if form == VEHICLE:
 			out.append([[[InputSetup.DESCEND, HOLD]], "Freno de mano", &"brake"])
 	out.append([[[InputSetup.QUICK_BOOST, TAP]], "Embestida con velocidad" if form == VEHICLE else "Esquivar", &"dash"])
-	if form != VEHICLE and not heli:
+	if form != VEHICLE and not heli and blade:
 		out.append([[[InputSetup.MELEE, TAP]], "Golpe ligero (combo)", &"melee"])
 		out.append([[[InputSetup.HEAVY, TAP]], "Picado" if fly else "Golpe pesado", &"heavy"])
 	if not heli:
 		out.append([[[InputSetup.SPECIAL, TAP]], special_name(c, form), &"special"])
 	if form != VEHICLE and not heli:
-		out.append([[[InputSetup.SWAP_ARMS, TAP]], "Armas / espada y escudo", &"swap"])
+		out.append([[[InputSetup.SWAP_ARMS, TAP]], "Volver a las armas" if blade else "Sacar espada y escudo", &"swap"])
 	if c != null and c.can_transform:
 		out.append([[[InputSetup.TRANSFORM, TAP]], "Pasar a " + _lower(form_name(c, VEHICLE if form == ROBOT else ROBOT)), &"transform"])
 	if c != null and c.guardian_mode and form != THIRD:
@@ -290,7 +290,7 @@ static func _basics(out: Array[Dictionary], c: ChassisData) -> void:
 		_add(out, b, "Salva de misiles", "", [[InputSetup.SALVO, TAP]],
 			"%d misiles que caen sobre el enemigo fijado o la zona que miras." % int(c.stats.get("salvo_count", 8)))
 	_add(out, b, "Fijación múltiple", "", [[InputSetup.SALVO, HOLD]], "Mantén la salva para marcar enemigos. Al soltar, cada misil va al suyo.")
-	_add(out, b, "Cambiar de equipo", "", [[InputSetup.SWAP_ARMS, TAP]], "Alterna entre un arma en cada brazo y espada con escudo.")
+	_add(out, b, "Cambiar de equipo", "", [[InputSetup.SWAP_ARMS, TAP]], "Alterna entre un arma en cada brazo, que solo disparan, y espada con escudo, que es con lo que se golpea.")
 	_add(out, b, "Cortar", "ESPADA Y ESCUDO", [[InputSetup.FIRE_PRIMARY, TAP]], "Golpe ligero. Mantenido, golpe pesado que se carga.")
 	_add(out, b, "Cubrirse", "ESPADA Y ESCUDO", [[InputSetup.FIRE_SECONDARY, HOLD]],
 		"Para lo que viene de frente. Súbelo justo antes del impacto para devolver el disparo. Al bajarlo suelta lo absorbido.")
@@ -311,7 +311,7 @@ static func _combos(out: Array[Dictionary], c: ChassisData) -> void:
 	for s: MeleeStep in m.combo:
 		light.append([InputSetup.MELEE, TAP])
 		names.append(s.name)
-	_add(out, k, "Combo ligero", "", light, " > ".join(names), _dmg(m.combo))
+	_add(out, k, "Combo ligero", "ESPADA Y ESCUDO", light, " > ".join(names), _dmg(m.combo))
 	# El pesado cambia según los ligeros que llevas (MeleeSystem.resolve).
 	if m.heavy_step != null:
 		_add(out, k, m.heavy_step.name, "", [[InputSetup.HEAVY, TAP]], "Golpe pesado sin combo previo. Sale al soltar.", _dmg([m.heavy_step]))
@@ -324,8 +324,6 @@ static func _combos(out: Array[Dictionary], c: ChassisData) -> void:
 	if m.finisher_step != null:
 		_add(out, k, m.finisher_step.name, "", [[InputSetup.MELEE, TAP], [InputSetup.MELEE, TAP], [InputSetup.MELEE, TAP], [InputSetup.HEAVY, TAP]],
 			"Cierra el combo con daño en área y mucha ruptura.", _dmg([m.finisher_step]))
-	_add(out, k, "Disparo a quemarropa", "TRAS CONECTAR UN GOLPE", [[InputSetup.MELEE, TAP], [InputSetup.FIRE_PRIMARY, TAP], [InputSetup.MELEE, TAP]],
-		"Ráfaga al mismo enemigo, o cañón. El siguiente ligero sigue el combo donde iba. La salva también se lanza sin cortarlo.")
 	if not m.aerial_combo.is_empty():
 		var air: Array = [[InputSetup.JUMP_ASCEND, TAP]]
 		for s: MeleeStep in m.aerial_combo:
@@ -335,8 +333,8 @@ static func _combos(out: Array[Dictionary], c: ChassisData) -> void:
 		_add(out, k, m.plunge_step.name, "EN EL AIRE", [[InputSetup.JUMP_ASCEND, TAP], [InputSetup.HEAVY, TAP]],
 			"Cae en vertical y explota al tocar el suelo.", _dmg([m.plunge_step]))
 		_add(out, k, "Cadena aérea", "EN EL AIRE, CON ENEMIGOS CERCA",
-			[[InputSetup.QUICK_BOOST, TAP], [InputSetup.FIRE_SECONDARY, TAP], [InputSetup.QUICK_BOOST, TAP], [InputSetup.SALVO, TAP], [InputSetup.HEAVY, TAP]],
-			"Alterna acciones sin tocar el suelo: cada una devuelve energía y adelanta tu habilidad. Cierra con la caída: hasta ×%s." % _num(AirChain.FINISH_MAX))
+			[[InputSetup.QUICK_BOOST, TAP], [InputSetup.FIRE_SECONDARY, TAP], [InputSetup.QUICK_BOOST, TAP], [InputSetup.SALVO, TAP], [InputSetup.SWAP_ARMS, TAP], [InputSetup.HEAVY, TAP]],
+			"Alterna acciones sin tocar el suelo: cada una devuelve energía y adelanta tu habilidad. Saca la espada y cierra con la caída: hasta ×%s." % _num(AirChain.FINISH_MAX))
 
 static func _specials(out: Array[Dictionary], c: ChassisData) -> void:
 	var k: Cat = Cat.SPECIAL

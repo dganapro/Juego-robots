@@ -7,8 +7,7 @@ extends MechaState
 ##              Si se MANTIENE el botón, entra en carga: nivel 1 (0,45 s) y 2 (1,0 s).
 ##   plunge   → pesado en el aire: picado vertical con explosión al aterrizar
 ##   special  → habilidad de firma del chasis
-##   shot     → disparo a quemarropa dentro del combo: tras conectar un golpe, el arma de fuego
-##              remata al mismo blanco y el siguiente ligero continúa la cadena donde iba
+## E19: solo con espada y escudo (MechaController.can_swing). La habilidad vale con cualquier equipo.
 ## Fases: [carga] → preparación → activo (golpea) → recuperación.
 ##  · Embestida hacia el blanco al empezar, frenada a distancia de corte.
 ##  · Ligero durante el golpe encadena; pesado durante el golpe = lanzador/remate.
@@ -41,11 +40,6 @@ var _t0: float = 0.0
 # Picado
 var _plunge_landed: bool = false
 var _erupted: bool = false
-# Disparo a quemarropa
-var _shooting: bool = false
-var _shot_heavy: bool = false
-var _shots_left: int = 0
-var _shot_t: float = 0.0
 
 const QUICK_RELEASE: float = 0.18
 ## Fracción de la recuperación del último ligero tras la que el combo se reinicia.
@@ -53,12 +47,6 @@ const RELOOP_RECOVERY: float = 0.5
 const MAX_CHARGE_HOLD: float = 1.35
 ## E13: retraso de la cancelación con dash en el robot más pesado (0 en el más ligero).
 const HEAVY_CANCEL_DELAY: float = 0.14
-## Disparo a quemarropa: balas por ráfaga, separación (s) y espera máxima a que suba el arma.
-const SHOT_COUNT: int = 3
-const SHOT_GAP: float = 0.05
-const SHOT_AIM: float = 0.24
-const SHOT_END: float = 0.12
-const SHOT_END_HEAVY: float = 0.24
 
 func enter(data: Dictionary) -> void:
 	_melee = mecha.get_node("MeleeSystem") as MeleeSystem
@@ -76,11 +64,6 @@ func enter(data: Dictionary) -> void:
 	_charge_level = 0
 	_charge_t = 0.0
 	_t0 = 0.0
-	_shooting = _kind == &"shot"
-	_charging = false
-	if _shooting:
-		_begin_shot(bool(data.get("heavy", false)))
-		return
 	_charging = _kind == &"heavy" and mecha.is_on_floor() and _melee.data.charged_step != null \
 		and not data.get("no_charge", false) and pressed(InputSetup.HEAVY)
 	if _charging:
@@ -131,9 +114,6 @@ func _start_swing(resolved: Array) -> void:
 	mecha.set_melee_pose(true, 0.0, _step.sweep)
 
 func physics_update(delta: float) -> void:
-	if _shooting:
-		_update_shot(delta)
-		return
 	if _charging:
 		_update_charge(delta)
 		return
@@ -189,7 +169,7 @@ func physics_update(delta: float) -> void:
 	mecha.set_melee_pose(true, maxf(MeleePoses.remap(t, _step) - _melee.bite, 0.0), _step.sweep, spin)
 
 	# --- Encadenar (la intención se guarda y se ejecuta al terminar "activo") ---
-	if not _special and (_label != "plunge" or _plunge_landed):
+	if not _special and mecha.can_swing() and (_label != "plunge" or _plunge_landed):
 		if mecha.consume_input(InputSetup.MELEE):
 			if _queued_next:
 				_queued_extra = mini(_queued_extra + 1, MAX_QUEUED)
@@ -257,68 +237,13 @@ func physics_update(delta: float) -> void:
 			return
 		if t >= _step.startup + _step.active and (pressed(InputSetup.FIRE_PRIMARY) or pressed(InputSetup.FIRE_SECONDARY)):
 			_completed = true
-			var heavy_shot: bool = pressed(InputSetup.FIRE_SECONDARY) and not pressed(InputSetup.FIRE_PRIMARY)
-			var ws := _weapons()
-			if _melee.had_contact() and not _special and _label != "plunge" and ws != null and ws.can_combo_shot(heavy_shot):
-				go(&"MeleeAttack", {"kind": &"shot", "step": _index, "heavy": heavy_shot, "queued": int(_queued_next) + _queued_extra})
-				return
-			go(neutral_state())  # sin contacto: cancela en disparo normal
+			go(neutral_state())  # cancela en disparo normal
 			return
 
 	if t >= _total:
 		_completed = true
 		go(neutral_state())
 
-func _weapons() -> WeaponSystem:
-	return mecha.get_node_or_null("WeaponSystem") as WeaponSystem
-
-## Disparo a quemarropa: baja la espada, encara el arma al blanco y suelta la ráfaga (o el cañón).
-func _begin_shot(heavy: bool) -> void:
-	_label = "shot"
-	_shot_heavy = heavy
-	_shots_left = 1 if heavy else SHOT_COUNT
-	_shot_t = 0.0
-	mecha.set_melee_pose(false)
-	_pick_lunge()
-	_melee.last_label = _label
-	_melee.attack_started.emit(_label)
-
-func _update_shot(delta: float) -> void:
-	mecha.apply_horizontal_friction(55.0, delta)
-	mecha.apply_gravity(delta, 1.0 if mecha.is_on_floor() else 0.15)
-	if mecha.consume_input(InputSetup.MELEE):
-		_queued_next = true
-	if mecha.consume_input(InputSetup.HEAVY):
-		_queued_heavy = true
-	if mecha.peek_input(InputSetup.QUICK_BOOST) and mecha.can_dash_cancel():
-		mecha.consume_input(InputSetup.QUICK_BOOST)
-		go(&"QuickBoost", {"cancel": true})
-		return
-	var ws := _weapons()
-	var fwd: Vector3 = -mecha.global_basis.z
-	var point: Vector3 = mecha.global_position + Vector3.UP * mecha.chassis.height * 0.5 + fwd * 14.0
-	if is_instance_valid(_lunge_target) and _lunge_target.has_method(&"get_aim_point"):
-		point = _lunge_target.call(&"get_aim_point")
-	_shot_t -= delta
-	if _shots_left > 0:
-		ws.force_aim(point, 0.3)
-		if _shot_t <= 0.0 and ws.combo_shot(point, _shot_heavy, time_in_state >= SHOT_AIM):
-			_shots_left -= 1
-			_shot_t = SHOT_GAP if _shots_left > 0 else (SHOT_END_HEAVY if _shot_heavy else SHOT_END)
-		return
-	if _queued_heavy:
-		go(&"MeleeAttack", {"kind": &"heavy" if mecha.is_on_floor() else &"plunge", "no_charge": not pressed(InputSetup.HEAVY)})
-		return
-	if _queued_next:
-		if mecha.is_on_floor() or _melee.data.aerial_combo.is_empty():
-			go(&"MeleeAttack", {"kind": &"combo", "step": (_index + 1) % _melee.data.combo.size(), "queued": _queued_extra})
-		else:
-			go(&"MeleeAttack", {"kind": &"aerial", "step": (_index + 1) % _melee.data.aerial_combo.size()})
-		return
-	if _shot_t <= 0.0:
-		go(neutral_state())
-
-## Fase de carga: el mecha planta los pies; soltar ejecuta el golpe.
 func _update_charge(delta: float) -> void:
 	_charge_t = time_in_state
 	mecha.apply_horizontal_friction(60.0, delta)
@@ -365,10 +290,6 @@ func _plunge_physics(t: float, delta: float) -> bool:
 
 func exit() -> void:
 	mecha.set_melee_pose(false)
-	if _shooting:
-		_shooting = false
-		_melee.end_swing(_index, true)   # el combo sigue vivo tras disparar
-		return
 	if _charging:
 		_melee.charge_changed.emit(0.0, -1)
 		_melee.end_swing(-1, false)

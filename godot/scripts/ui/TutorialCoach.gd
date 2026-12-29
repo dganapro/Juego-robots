@@ -16,7 +16,7 @@ const DONE_S: float = 2.2
 const STEPS: Array[Dictionary] = [
 	{"id": &"move", "action": &"move", "text": "Muévete por la ciudad"},
 	{"id": &"fire", "action": &"fire_primary", "text": "Dispara a los zombis"},
-	{"id": &"slash", "action": &"melee", "text": "Golpea con la espada"},
+	{"id": &"slash", "action": &"swap_arms", "text": "Saca la espada y golpea"},
 	{"id": &"form", "action": &"transform", "text": "Transfórmate"},
 ]
 

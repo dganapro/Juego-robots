@@ -24,7 +24,7 @@ func _init() -> void:
 
 func refresh(mecha: MechaController, dev: MoveList.Device) -> void:
 	var c: ChassisData = mecha.chassis
-	var key: String = "%d|%d|%d|%s" % [dev, PadGlyphs.style(), int(mecha.mode), c.id if c != null else &""]
+	var key: String = "%d|%d|%d|%s|%s" % [dev, PadGlyphs.style(), int(mecha.mode), c.id if c != null else &"", mecha.can_swing()]
 	var full: bool = mecha.can_full_burst()
 	if key == _key and full == _burst_ready:
 		return
@@ -34,7 +34,7 @@ func refresh(mecha: MechaController, dev: MoveList.Device) -> void:
 	_title = MoveList.form_name(c, int(mecha.mode))
 	rows.clear()
 	_col = 0.0
-	for r: Array in MoveList.live_rows(c, int(mecha.mode)):
+	for r: Array in MoveList.live_rows(c, int(mecha.mode), mecha.can_swing()):
 		var t: Array[Dictionary] = MoveList.tokens(r[0], dev, c, int(mecha.mode))
 		rows.append([t, r[1], r[2]])
 		_col = maxf(_col, KeyRow.measure(t, dev, KEY_H))

@@ -281,7 +281,41 @@ func _build(data: ChassisData) -> Node3D:
 	_exhausts(visual)
 	if merge_enabled:
 		_merge(visual)
+	_sober_trim(visual)
 	return visual
+
+## E19 · Las franjas, remates y toberas brillantes pasan a un material propio, apagado en reposo
+## (Thrusters lo calienta al empujar). Siguen encendidos ojos, visor, sensores y faros. Firelord
+## conserva su fuego.
+const TRIM_KEEP: Array[String] = ["Visor", "Sensor", "ForeheadGem", "Headlight", "TurretSensor", "BridgeWindows", "BerserkVent", "TailLight"]
+
+func _sober_trim(visual: Node3D) -> void:
+	if _data.style == ChassisData.Style.KAGE:
+		return
+	var trim := StandardMaterial3D.new()
+	trim.albedo_color = _data.color_glow.darkened(0.72).lerp(Color(0.13, 0.14, 0.16), 0.6)
+	trim.metallic = 0.4
+	trim.roughness = 0.45
+	trim.emission_enabled = true
+	trim.emission = _data.color_glow
+	trim.emission_energy_multiplier = Thrusters.TRIM_IDLE
+	trim.set_meta(&"trim", true)
+	visual.set_meta(&"trim", trim)
+	var neck: Node = visual.find_child("Neck", true, false)
+	for n: Node in visual.find_children("*", "MeshInstance3D", true, false):
+		var mi := n as MeshInstance3D
+		if mi.mesh == null or (neck != null and neck.is_ancestor_of(mi)) or TRIM_KEEP.any(func(k: String) -> bool: return String(mi.name).begins_with(k)):
+			continue
+		if _is_glow(mi.material_override):
+			mi.material_override = trim
+			continue
+		for i: int in mi.mesh.get_surface_count():
+			if _is_glow(mi.get_active_material(i)):
+				mi.set_surface_override_material(i, trim)
+
+static func _is_glow(mat: Material) -> bool:
+	var s := mat as StandardMaterial3D
+	return s != null and s.emission_enabled and s.emission_energy_multiplier > 1.0
 
 # =====================================================================
 # E9 · Las bocas son las del diseño

@@ -1030,3 +1030,11 @@ Referencia del usuario: un video en cabina con arma enorme al lado, fogonazos y 
 - **Cambio de vista**: arco por encima del hombro, robot oculto al cruzar el casco (`_veiled`), encendido del visor con sonido y, al salir, la cámara se abre de más un momento (`reveal_spring`).
 - Pruebas: filtro `vistas` (3). Capturas: `tools/snap_vistas.tscn -- <carpeta> [chasis,…]` con `--fixed-fps 60`.
 - Límite: en línea, el invitado no ve estos efectos de sus propios disparos. Pendiente: FPS reales en celular y PC, y opinión del usuario (mareo, cantidad de fogonazo).
+
+## E19 · Sobriedad y armas separadas (2026-12-29)
+- **Con dos armas solo se dispara** (`MechaController.can_swing`): ni CORTE, ni toque de ATAQUE, ni F golpean. La habilidad de cada robot vale con cualquier equipo. El botón táctil que cambia de equipo se llama ESPADA / ARMAS y CORTE solo aparece con la espada.
+- Se quitaron el disparo a quemarropa y la salva en mitad del golpe (E14). La cadena aérea se cierra sacando la espada.
+- **Propulsores** (`visible_thrust`, `Thrusters.WIDTH/LENGTH`): sin llama al caminar ni al deslizar; solo dash, BOOST, Full Burst, salto y vuelo. Piernas solo a plena potencia. Sin chorros de frenado en el pecho (E16). Estela solo en dash o BOOST.
+- **Franjas y toberas** (`ChassisBuilder._sober_trim`, meta `trim` del visual): material propio, apagado en reposo y caliente al empujar. Siguen encendidos ojos, visor, sensores y faros. Firelord conserva su fuego.
+- Los aliados y el piloto de LevelBench sacan la espada de cerca y vuelven a las armas de lejos.
+- Pruebas: filtro `sobrio` (3). El runner saca la espada solo al pulsar un golpe (`_arm_for`); la regla se prueba a mano.

@@ -74,7 +74,7 @@ static func bake(v: Node3D, data: ChassisData, fname: String) -> ArrayMesh:
 static func _loose_name(mat: Material, _data: ChassisData) -> String:
 	if mat is StandardMaterial3D:
 		var m := mat as StandardMaterial3D
-		if m.emission_enabled and m.emission_energy_multiplier > 1.0:
+		if m.has_meta(&"trim") or (m.emission_enabled and m.emission_energy_multiplier > 1.0):
 			return "glow"
 		if m.metallic > 0.5:
 			return "glass"

@@ -103,7 +103,7 @@ body.touch .tkeys{display:grid}
   <div id="art" aria-hidden="true"><img class="on" src="loading/desliza.webp?v=3892ab5e6c" alt="" fetchpriority="high" style="object-position:50% 50%"></div>
   <div class="ui">
     <div class="top">
-      <h1>Escuadrón Gaviota<span>Horda · build 2026-12-28 23:56</span></h1>
+      <h1>Escuadrón Gaviota<span>Horda · build 2026-12-29 02:22</span></h1>
       <button class="alt" id="openControls" type="button">Controles</button>
     </div>
     <div class="foot">
@@ -138,7 +138,7 @@ body.touch .tkeys{display:grid}
       <li><kbd>V</kbd>Full Burst (barra llena)</li>
       <li><kbd>G</kbd>Dos armas ↔ espada y escudo</li>
       <li><kbd>B</kbd>Vista de cabina</li>
-      <li><kbd>F</kbd>Espada (combo) · mantener: golpe pesado</li>
+      <li><kbd>F</kbd>Con la espada: combo · mantener: golpe pesado</li>
       <li><kbd>R</kbd>Especial del mecha</li>
       <li><kbd>E</kbd>Fijar blanco</li>
       <li><kbd>H · 1-4</kbd>Hangar · elegir carta</li>
@@ -146,8 +146,8 @@ body.touch .tkeys{display:grid}
     </ul>
     <ul class="tkeys touch-only">
       <li><b>Pulgar izquierdo:</b> joystick (aparece donde toques). <b>FORMA:</b> toque = transformar, mantener = elegir.</li>
-      <li><b>ATAQUE:</b> mantener = ráfaga · toque cerca de un enemigo = espada.</li>
-      <li><b>ESPADA:</b> toque = combo · mantener = golpe pesado.</li>
+      <li><b>ATAQUE:</b> mantener = ráfaga. Con la espada, golpea.</li>
+      <li><b>ESPADA:</b> cambia de las armas a espada y escudo. <b>CORTE:</b> toque = combo · mantener = golpe pesado.</li>
       <li><b>BOOST:</b> mantener = correr · dos toques = dash. <b>En vuelo:</b> SUBIR y BAJAR. Arrastra CAÑÓN o SALVA para apuntar; a la X para cancelar.</li>
     </ul>
     <p class="note desk-only">Si el mouse no gira la cámara, haz clic sobre el juego o usa las flechas.</p>
@@ -363,7 +363,7 @@ window.GavGuard = (() => {
       const ext = gl.getExtension('WEBGL_debug_renderer_info');
       gpu = gl.getParameter(ext ? ext.UNMASKED_RENDERER_WEBGL : gl.RENDERER);
     } catch (e) { gpu = 'sin WebGL'; }
-    return ['Escuadrón Gaviota · build 2026-12-28 23:56', navigator.userAgent, 'GPU: ' + gpu,
+    return ['Escuadrón Gaviota · build 2026-12-29 02:22', navigator.userAgent, 'GPU: ' + gpu,
       `Pantalla: ${innerWidth}×${innerHeight} @${devicePixelRatio} · memoria: ${navigator.deviceMemory || '?'} GB`,
       'Cierres seguidos: ' + st.crashes, ...st.lines].join('\n');
   };
@@ -452,7 +452,7 @@ document.getElementById('canvas').addEventListener('webglcontextlost', (e) => {
   // se publica en partes y aquí se reensambla antes de entregarlo a Godot.
   const PARTS = [{"file": "index.wasm", "size": 39514754}];
   // El juego (index.pck.js) se descarga a la vez que el motor y cuenta en la misma barra.
-  const PCK = { file: 'index.pck.js', size: 24711807 };
+  const PCK = { file: 'index.pck.js', size: 24706111 };
   const FILES = PARTS.concat(PCK);
   const TOTAL = FILES.reduce((a, p) => a + p.size, 0);
   const fill = document.getElementById('fill');
@@ -588,7 +588,7 @@ document.getElementById('canvas').addEventListener('webglcontextlost', (e) => {
     state.textContent = 'Error';
   };
 
-  const config = {"args": [], "canvasResizePolicy": 2, "emscriptenPoolSize": 8, "ensureCrossOriginIsolationHeaders": false, "executable": "index", "experimentalVK": false, "fileSizes": {"index.pck": 18533836, "index.wasm": 39514754}, "focusCanvas": true, "gdextensionLibs": [], "godotPoolSize": 4, "serviceWorker": "index.service.worker.js"};
+  const config = {"args": [], "canvasResizePolicy": 2, "emscriptenPoolSize": 8, "ensureCrossOriginIsolationHeaders": false, "executable": "index", "experimentalVK": false, "fileSizes": {"index.pck": 18529564, "index.wasm": 39514754}, "focusCanvas": true, "gdextensionLibs": [], "godotPoolSize": 4, "serviceWorker": "index.service.worker.js"};
   config.onPrintError = (...a) => { console.error(...a); window.GavGuard.engineError(a.join(' ')); };
   const engine = new Engine(config);
   document.getElementById('crashReload').addEventListener('click', () => location.reload());
@@ -621,14 +621,13 @@ document.getElementById('canvas').addEventListener('webglcontextlost', (e) => {
     const TIPS = isTouch ? [
       'RESISTENCIA: tres vidas, oleadas sin fin y TOP mundial. Bajas seguidas y oleadas sin daño dan más puntos.',
       'BOOST: mantén para correr, dos toques para un dash. En vuelo usa SUBIR y BAJAR.',
-      'ATAQUE: mantén para ráfaga. Cerca del enemigo, un toque es espada. Mantén ESPADA para el golpe pesado.',
+      'ATAQUE: mantén para ráfaga. Con la espada en la mano, golpea. Mantén CORTE para el golpe pesado.',
       'Arrastra CAÑÓN o SALVA para apuntar. Llévalo a la X para cancelar.',
       'Mantén SALVA sin arrastrar para marcar enemigos. Al soltar, cada misil va al suyo.',
-      'Tras conectar un golpe de espada, dispara: el combo sigue donde iba.',
       'Encadena golpes distintos y arranca brazos: tu habilidad se carga hasta 3 niveles.',
       'TRANSFORMAR: un toque cambia de forma. Mantén para elegirla.',
       'Toca a un enemigo para fijarlo como blanco.',
-      'ESCUDO cambia a espada y escudo. Mantén el botón para cubrirte de frente.',
+      'ESPADA saca la espada y el escudo. Mantén ESCUDO para cubrirte de frente.',
       'En caza vuelas hacia donde miras. Mantén IMPULSO para el turbo.',
       'CABINA te pone dentro del robot. El balanceo se ajusta en Pausa.',
       'Un dash justo después del CAÑÓN acorta su recarga. Guarda energía para no caer pesado.',
@@ -646,11 +645,10 @@ document.getElementById('canvas').addEventListener('webglcontextlost', (e) => {
       'Un dash (C) justo después del cañón acorta su recarga. Guarda energía para no caer pesado.',
       'B te pone en la cabina del piloto. El balanceo se ajusta en Pausa.',
       'El Escudero solo cae por la espalda o con golpes pesados.',
-      'F encadena golpes de espada; mantenla para el golpe pesado. R lanza el especial de tu mecha.',
+      'Con la espada en la mano, F encadena golpes; mantenla para el golpe pesado. R lanza el especial de tu mecha.',
       'Mantén los dos clics: ambos brazos disparan a la vez. Vigila la Temperatura.',
       'Encadena golpes distintos y arranca brazos: tu habilidad se carga hasta 3 niveles.',
       'Mantén X para marcar enemigos con los misiles. Al soltar, cada uno va al suyo.',
-      'Tras conectar un golpe de espada, dispara a quemarropa y vuelve a cortar: el combo sigue.',
       'E fija un blanco para que no se te escape entre la horda.',
       'Pulsa H para abrir el hangar y cambiar de mecha.',
       'Cada 5 oleadas llega el Coloso. Rompe su maza, su garra, su saco y su casco para quitarle ataques.',

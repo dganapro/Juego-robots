@@ -684,6 +684,7 @@ func thrust_level() -> float:
 	return _thrust
 
 ## Empuje ya suavizado, aceleración suavizada (mundo) y pivotes: los usa Thrusters.
+var _seen_thrust: float = 0.0
 func thrust_now() -> float:
 	return _thrust
 
@@ -750,6 +751,10 @@ func restore_energy(amount: float) -> void:
 
 func can_quick_boost() -> bool:
 	return energy >= boost_cost() and landing_lag <= 0.0
+
+## E19: la espada solo golpea con el equipo de espada y escudo; con dos armas, solo se dispara.
+func can_swing() -> bool:
+	return loadout != null and loadout.blade_active()
 
 ## E13: ¿alcanza para un dash que además corta la acción en curso?
 func can_dash_cancel() -> bool:
@@ -1873,7 +1878,7 @@ func _air_fx(delta: float) -> void:
 	var boosting: bool = state_machine.current_name() == &"QuickBoost"
 	if not on_floor and mode != Mode.JET and not _transforming and _air_trail_hold <= 0.0:
 		var s: float = velocity.length() / maxf(walk_speed * 1.6, 1.0)
-		if (boosting or s > 0.9) and _thrust > 0.3:
+		if boosting and _thrust > 0.3:   # E19: la estela es del dash, no de cada salto
 			var hot: Color = chassis.color_flame if chassis != null else Color(1.0, 0.6, 0.3)
 			var n: int = mini(_flames_robot.size(), 2)
 			for i: int in n:
@@ -1906,7 +1911,7 @@ func _skate_fx(delta: float) -> void:
 	if not on or speed < 4.0:
 		return
 	var ally: bool = is_in_group(&"allies")
-	if not ally:
+	if not ally and is_afterburning():   # E19: deslizar normal solo levanta polvo
 		var hot: Color = chassis.color_flame if chassis != null else Color(1.0, 0.6, 0.3)
 		for i: int in 2:
 			var f := _foot_fx.get(i == 0) as Node3D
@@ -1930,16 +1935,24 @@ func _skate_fx(delta: float) -> void:
 	if along < -14.0 or (acc - dir * along).length() > 20.0:
 		FX.ground_sparks(at, dir, 0.4 + 0.4 * s)
 
+## E19: empuje que se VE. En tierra el robot camina y se desliza sin llama: solo dash, BOOST,
+## Full Burst, salto y vuelo encienden los propulsores (el sonido y la física usan _thrust).
+func visible_thrust() -> float:
+	if mode != Mode.ROBOT or not is_on_floor() or is_afterburning() or state_machine.current_name() == &"FullBurst":
+		return _thrust
+	return 0.0
+
 func _update_flames(delta: float) -> void:
+	_seen_thrust = lerpf(_seen_thrust, visible_thrust(), 1.0 - exp(-16.0 * delta))
 	_jets.update(delta)
 	var want: Vector3 = _jets.exhaust_dir()
 	var prone: bool = _fold != null and not _fold.unified and (_fold_running or _gerwalk(mode)) and _fold.rig.rotation.x < -0.5
 	for f: Node3D in _flames_robot:
-		_jets.drive(f, 0.0 if prone and _flames_back.has(f) else _thrust, want)
-	# Piernas: al deslizar, en el aire con empuje y en el guardián del GV-3.
-	var legs: bool = not prone and (is_skating() or (mode != Mode.JET and not is_heli_form() and not is_on_floor() and _thrust > 0.3))
+		_jets.drive(f, 0.0 if prone and _flames_back.has(f) else _seen_thrust, want)
+	# Piernas: solo a plena potencia (dash o BOOST) y en el guardián del GV-3.
+	var legs: bool = not prone and mode != Mode.JET and not is_heli_form() and (is_afterburning() or (mode == Mode.GUARDIAN and not is_on_floor()))
 	for j: Node3D in _foot_jets:
-		_jets.drive(j, _thrust * 0.85 if legs and _thrust > 0.2 else 0.0, want, 0.35)
+		_jets.drive(j, _seen_thrust * 0.8 if legs and _seen_thrust > 0.2 else 0.0, want, 0.35)
 	var jet_level: float = (maxf(_thrust, 0.25) if vehicle_flies() else _thrust) if mode == Mode.JET else 0.0
 	for f: Node3D in _flames_jet:
 		# Vehículo y caza: escape fijo, siempre por el eje de la tobera.

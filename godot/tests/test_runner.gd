@@ -52,6 +52,8 @@ func _run() -> void:
 	await _test_e13_shot_cancel()
 	await _test_e13_melee_cancel()
 	await _test_e13_landing()
+	await _test_e19_guns_cannot_swing()
+	await _test_e19_ally_swaps()
 	await _test_chassis_switch()
 	await _test_specials()
 	await _test_upgrades()
@@ -299,8 +301,6 @@ func _run_only(group: String) -> void:
 			await _test_e14_multi_lock()
 			await _test_e14_ammo()
 			await _test_e14_combo_poses()
-			await _test_e14_point_blank()
-			await _test_e14_salvo_in_combo()
 			await _test_e14_low_bounce()
 		"impacto":
 			await _test_e16_smoke_and_dome()
@@ -309,6 +309,10 @@ func _run_only(group: String) -> void:
 			await _test_e16_air_chain()
 			await _test_e16_chain_rules()
 			await _test_e16_boss_camera()
+		"sobrio":
+			await _test_e16_jets()
+			await _test_e19_guns_cannot_swing()
+			await _test_e19_ally_swaps()
 		"vistas":
 			await _test_e18_shot_both_views()
 			await _test_e18_view_change()
@@ -504,12 +508,20 @@ func _frames(n: int) -> void:
 func _seconds(s: float) -> void:
 	await _frames(int(ceil(s * 60.0)))
 
+## E19: la espada solo golpea con su equipo. Las pruebas de golpes lo sacan solas; la regla en sí se
+## comprueba en _test_e19_guns_cannot_swing, que pulsa las acciones a mano.
+func _arm_for(action: StringName) -> void:
+	if action == IN.MELEE or action == IN.HEAVY:
+		gv3.loadout.set_loadout(Loadout.Set.BLADE)
+
 func _press(action: StringName, s: float) -> void:
+	_arm_for(action)
 	Input.action_press(action)
 	await _seconds(s)
 	Input.action_release(action)
 
 func _tap(action: StringName) -> void:
+	_arm_for(action)
 	Input.action_press(action)
 	await _frames(2)
 	Input.action_release(action)
@@ -1142,6 +1154,8 @@ func _test_touch_controls() -> void:
 	await _seconds(0.5)
 	# Botón ESPADA con un tercer dedo
 	tc._layout()
+	gv3.loadout.set_loadout(Loadout.Set.BLADE)   # E19: el golpe es del equipo de espada
+	await _frames(2)
 	var melee_pos: Vector2 = Vector2.ZERO
 	for b: Dictionary in tc._buttons:
 		if b.id == &"melee":
@@ -1221,6 +1235,7 @@ func _test_charged_heavy() -> void:
 	var cb := func(_r: float, l: int) -> void: max_level[0] = maxi(max_level[0], l)
 	_melee().charge_changed.connect(cb)
 	var hp0: float = e.health
+	_arm_for(IN.HEAVY)
 	Input.action_press(IN.HEAVY)
 	await _seconds(1.15)
 	var state_while: StringName = gv3.state_machine.current_name()
@@ -1818,6 +1833,7 @@ func _test_match_stats() -> void:
 	await _seconds(0.4)
 	await _tap(IN.HEAVY)
 	await _seconds(0.9)
+	gv3.loadout.set_loadout(Loadout.Set.GUNS)
 	Input.action_press(IN.FIRE_PRIMARY)
 	await _seconds(0.4)
 	Input.action_release(IN.FIRE_PRIMARY)
@@ -1907,6 +1923,7 @@ func _test_hit_feel() -> void:
 	await _reset_gv3(Vector3(-80.0, 0.0, 95.0))
 	GameFeelManager.reset_hitstop_budget()
 	melee.last_hitstop = 0.0
+	_arm_for(IN.HEAVY)
 	Input.action_press(IN.HEAVY)
 	await _seconds(0.08)
 	Input.action_release(IN.HEAVY)   # pesado rápido (sin carga)
@@ -2596,6 +2613,8 @@ func _test_touch_gestures() -> void:
 		await _tap(IN.LOCK_ON)
 	await _seconds(0.3)
 	# Mantener ESPADA = pesado (carga) mientras se mantiene.
+	gv3.loadout.set_loadout(Loadout.Set.BLADE)   # E19: los golpes son del equipo de espada
+	await _frames(2)
 	var mp: Vector2 = _btn_pos(tc, &"melee")
 	_touch(2, mp, true)
 	await _seconds(0.5)
@@ -2640,6 +2659,8 @@ func _test_touch_pad_and_haptics() -> void:
 	_melee().hit_landed.emit(gv3, 10.0, false)
 	var hap_ok: bool = int(Haptics.counts.get(&"break", 0)) == 1 and int(Haptics.counts.get(&"damage", 0)) == 1 \
 		and int(Haptics.counts.get(&"purge", 0)) == 1 and int(Haptics.counts.get(&"hit", 0)) == 1
+	gv3.loadout.set_loadout(Loadout.Set.BLADE)   # E19: los golpes son del equipo de espada
+	await _frames(2)
 	# Contextuales: en vehículo no hay ESPADA/PESADO.
 	tc._layout()
 	var melee_b: Dictionary = {}
@@ -4006,7 +4027,8 @@ func _test_moba_wheel_gestures() -> void:
 	_touch(2, dn, false)
 	await _frames(2)
 	ascending = ascending and not Input.is_action_pressed(&"descend") and tc._look_index < 0
-	# Guardián: SUBIR, BAJAR y ESPADA a la vista y sin solapes en todas las pantallas.
+	gv3.loadout.set_loadout(Loadout.Set.BLADE)   # E19: CORTE solo sale con la espada
+	# Guardián: SUBIR, BAJAR y CORTE a la vista y sin solapes en todas las pantallas.
 	gv3.complete_transform(MechaController.Mode.GUARDIAN)
 	await _frames(2)
 	for scr: Vector2 in [Vector2(2340, 1080), Vector2(2400, 1080), Vector2(1920, 1440), Vector2(1920, 1080)] as Array[Vector2]:
@@ -4030,6 +4052,7 @@ func _test_moba_auto_melee_priority() -> void:
 	var tc := _moba_on()
 	var e := _activate("Enemy_Static", Vector3(-80.0, 0.0, 91.0))
 	e.health = e.max_health
+	gv3.loadout.set_loadout(Loadout.Set.BLADE)   # E19: con la espada en la mano
 	await _frames(4)
 	var fp: Vector2 = _btn_pos(tc, &"fire")
 	var near_ready: bool = tc.auto_melee_ready()
@@ -4038,7 +4061,7 @@ func _test_moba_auto_melee_priority() -> void:
 	var st: StringName = gv3.state_machine.current_name()
 	var tap_ok: bool = near_ready and st == &"MeleeAttack" and int(tc.gesture_counts.get(&"auto_melee", 0)) == 1
 	await _seconds(1.2)
-	# Mantener el ATAQUE cerca: ráfaga (ni espada ni golpe pesado).
+	# Con las armas, mantener el ATAQUE cerca: ráfaga (ni espada ni golpe pesado).
 	await _reset_gv3()
 	e.global_position = Vector3(-80.0, 0.0, 91.0)
 	_touch(0, fp, true)
@@ -4049,8 +4072,10 @@ func _test_moba_auto_melee_priority() -> void:
 	await _frames(2)
 	var released: bool = not Input.is_action_pressed(&"fire_primary")
 	await _seconds(0.5)
-	# Mantener ESPADA: golpe pesado, aunque los gestos estén apagados (es su única vía).
+	# Mantener CORTE: golpe pesado, aunque los gestos estén apagados (es su única vía).
 	await _reset_gv3()
+	gv3.loadout.set_loadout(Loadout.Set.BLADE)
+	await _frames(2)
 	e.global_position = Vector3(-80.0, 0.0, 91.0)
 	var gestures0: bool = Settings.touch_layout.gestures
 	Settings.touch_layout.gestures = false
@@ -4064,6 +4089,7 @@ func _test_moba_auto_melee_priority() -> void:
 	released = released and not Input.is_action_pressed(&"heavy") and not Input.is_action_pressed(&"melee")
 	await _seconds(1.5)
 	# Lejos: el toque dispara (sin espada automática).
+	gv3.loadout.set_loadout(Loadout.Set.GUNS)
 	e.global_position = Vector3(-80.0, 0.0, 70.0)
 	await _frames(2)
 	var far_ok: bool = not tc.auto_melee_ready()
@@ -4076,7 +4102,9 @@ func _test_moba_auto_melee_priority() -> void:
 	far_ok = far_ok and Input.is_action_pressed(&"fire_primary") and not Input.is_action_pressed(&"heavy")
 	_touch(0, fp, false)
 	await _frames(2)
-	# ESPADA dedicada visible en robot y oculta en vehículo.
+	# CORTE visible en robot con la espada y oculto en vehículo.
+	gv3.loadout.set_loadout(Loadout.Set.BLADE)
+	await _frames(2)
 	tc._layout()
 	var mb: Dictionary = {}
 	for b: Dictionary in tc._buttons:
@@ -4089,7 +4117,7 @@ func _test_moba_auto_melee_priority() -> void:
 	e.process_mode = Node.PROCESS_MODE_DISABLED
 	e.global_position += Vector3(0.0, -500.0, 0.0)
 	_moba_off()
-	_check("MOBA ataque dual: cerca toque = espada; mantener siempre dispara; mantener ESPADA = golpe pesado; ESPADA contextual",
+	_check("MOBA ataque dual: cerca toque = espada; mantener siempre dispara; mantener CORTE = golpe pesado; CORTE contextual",
 		tap_ok and hold_ok and released and far_ok and blade_robot and not blade_jet,
 		"toque cerca → %s · mantener %s/%s · lejos %s · espada robot %s / vehículo %s" % [st, hold_ok, released, far_ok, blade_robot, blade_jet])
 
@@ -4291,6 +4319,8 @@ func _key_attacks(code: Key, hold: float) -> Array[String]:
 	var got: Array[String] = []
 	var rec := func(label: String) -> void: got.append(label)
 	_melee().attack_started.connect(rec)
+	if code == KEY_F:
+		_arm_for(IN.MELEE)
 	_key_event(code, true)
 	await _seconds(hold)
 	_key_event(code, false)
@@ -7539,7 +7569,7 @@ func _test_cmd_moves_screen() -> void:
 	await get_tree().process_frame
 	var closed: bool = not pm.is_open() and not get_tree().paused
 	_check("COMBOS: F1 la abre en el robot actual y la cierra; categorías, robot y control cambian la lista y nada se corta",
-		opened and n_combo == 9 and n_special >= 4 and next and inside and closed,
+		opened and n_combo == 8 and n_special >= 4 and next and inside and closed,
 		"abre %s · combos %d · especiales %d · otro robot %s · dentro %s · cierra %s" % [opened, n_combo, n_special, next, inside, closed])
 
 func _test_cmd_touch_guide() -> void:
@@ -9662,57 +9692,6 @@ func _test_e14_combo_poses() -> void:
 	_check("E14: los 7 robots encadenan 5 ligeros con al menos 4 posturas, y a más masa más lento el combo",
 		bad.is_empty() and heavy_slow, "fallos %s · duración (s) %s" % [bad, last_time])
 
-func _test_e14_point_blank() -> void:
-	var w: WeaponSystem = await _e14_ready()
-	var z: Zombie = await _spawn_zombie("brute", Vector3(-80.0, 0.0, 86.0))
-	z.set_physics_process(false)
-	z.health = 1e6
-	gv3.camera_rig.yaw = 0.0
-	await _frames(4)
-	var log: Array[String] = []
-	var melee := _melee()
-	var steps: Array[int] = []
-	var cb := func(label: String) -> void:
-		log.append(label)
-		steps.append((gv3.state_machine.current as Node).get("_index") if gv3.state_machine.current_name() == &"MeleeAttack" else -1)
-	melee.attack_started.connect(cb)
-	var shots: Array[bool] = []
-	var cs := func(h: bool) -> void: shots.append(h)
-	w.fired.connect(cs)
-	await _tap(IN.MELEE)
-	await _frames(4)
-	Input.action_press(IN.FIRE_PRIMARY)
-	for i: int in 60:
-		await _frames(1)
-		if log.has("shot"):
-			break
-	var hp: float = z.health
-	Input.action_release(IN.FIRE_PRIMARY)
-	await _tap(IN.MELEE)
-	await _seconds(0.7)
-	melee.attack_started.disconnect(cb)
-	w.fired.disconnect(cs)
-	var hurt: bool = z.health < hp
-	z.queue_free()
-	await _frames(2)
-	var next_ok: bool = log.size() >= 3 and log[0] == "combo" and log[1] == "shot" and log[2] == "combo"
-	_check("E14: tras conectar un golpe, disparar suelta una ráfaga a quemarropa y el siguiente ligero sigue el combo",
-		next_ok and steps[2] == 1 and shots.size() == 3 and hurt, "golpes %s · pasos %s · balas %d · daño %s" % [log, steps, shots.size(), hurt])
-
-func _test_e14_salvo_in_combo() -> void:
-	var w: WeaponSystem = await _e14_ready()
-	var fired: Array[int] = []
-	var cb := func(n: int) -> void: fired.append(n)
-	w.salvo_fired.connect(cb)
-	await _tap(IN.MELEE)
-	await _frames(4)
-	await _tap(IN.SALVO)
-	await _frames(2)
-	var still: bool = gv3.state_machine.current_name() == &"MeleeAttack"
-	w.salvo_fired.disconnect(cb)
-	await _seconds(2.5)
-	_check("E14: la salva se lanza en mitad de un golpe sin cortarlo", fired.size() == 1 and still, "salvas %s · sigue golpeando %s" % [fired, still])
-
 func _test_e14_low_bounce() -> void:
 	await _e14_ready()
 	var z: Zombie = await _spawn_zombie("runner", Vector3(-80.0, 0.0, 60.0))
@@ -9798,30 +9777,126 @@ func _test_e16_jets() -> void:
 		await _seconds(0.4)
 		var j: Thrusters = gv3._jets
 		var cold0: float = j.cold
+		# E19: caminar y deslizar no enciende nada; las franjas del casco siguen apagadas.
 		Input.action_press(&"move_forward")
+		await _seconds(1.3)
+		var lit: int = 0
+		for f: Node3D in gv3._flames_robot + gv3._foot_jets:
+			lit += int(f.visible)
+		var trim := gv3.visual.get_meta(&"trim", null) as StandardMaterial3D
+		var sober: bool = gv3.is_skating() and lit == 0 and (trim == null or trim.emission_energy_multiplier < 0.3)
 		Input.action_press(&"sprint")
 		await _seconds(0.7)
-		var warm: bool = cold0 > 0.9 and j.cold < 0.05 and j.glow > 0.2
-		var idle: bool = j.retro <= 0.0
+		var burn_lit: int = 0
+		for f: Node3D in gv3._flames_robot:
+			burn_lit += int(f.visible)
+		var warm: bool = cold0 > 0.9 and j.cold < 0.05 and j.glow > 0.1 and burn_lit > 0 and (trim == null or trim.emission_energy_multiplier > 0.8)
 		Input.action_release(&"move_forward")
-		Input.action_press(&"move_back")
-		gv3.aim_hold_time = 3.0
-		var seen: float = 0.0
-		var front: bool = false
-		for i: int in 40:
-			gv3.aim_hold_time = 3.0
-			await _frames(1)
-			if j.retro > seen:
-				seen = j.retro
-				front = j._retros.size() == 2 and j._retros[0].visible \
-					and (j._retros[0].get_parent() as Node3D).global_basis.z.normalized().dot(-gv3.global_basis.z) > 0.35
-		Input.action_release(&"move_back")
 		Input.action_release(&"sprint")
-		if not (warm and idle and seen > 0.5 and front):
-			out.append("%s: frío %.2f→%.2f brillo %.2f reposo %s freno %.2f frente %s" % [id, cold0, j.cold, j.glow, idle, seen, front])
+		var chest: int = gv3.visual.find_children("RetroFX*", "", true, false).size()
+		if not (sober and warm and chest == 0):
+			out.append("%s: desliza %s llamas %d · con BOOST frío %.2f→%.2f brillo %.2f llamas %d · pecho %d" % [id, gv3.is_skating(), lit, cold0, j.cold, j.glow, burn_lit, chest])
 	gv3.apply_chassis(_chassis("gv3"))
-	_check("E16: en los 7 robots la llama enciende roja y se estira, ilumina la espalda, y al frenar salen chorros del pecho al frente",
+	_check("E19: en los 7 robots deslizar no enciende propulsores ni franjas; BOOST enciende la mochila y no hay chorros en el pecho",
 		out.is_empty(), "todos" if out.is_empty() else " · ".join(out))
+
+## Con dos armas nada golpea (acciones sueltas, tecla F, toque de ATAQUE); con la espada, sí. La habilidad vale siempre.
+func _test_e19_guns_cannot_swing() -> void:
+	var out: Array[String] = []
+	var rec := func(l: String) -> void: out.append(l)
+	_melee().attack_started.connect(rec)
+	await _reset_gv3()
+	for a: StringName in [IN.MELEE, IN.HEAVY]:
+		Input.action_press(a)
+		await _seconds(0.3)
+		Input.action_release(a)
+		await _seconds(0.3)
+	_key_event(KEY_F, true)
+	await _seconds(0.05)
+	_key_event(KEY_F, false)
+	await _seconds(0.4)
+	Input.action_press(IN.JUMP_ASCEND)
+	await _seconds(0.4)
+	Input.action_release(IN.JUMP_ASCEND)
+	Input.action_press(IN.HEAVY)
+	await _seconds(0.2)
+	Input.action_release(IN.HEAVY)
+	await _seconds(1.5)
+	var guns: int = out.size()
+	# Táctil: sin CORTE y sin espada automática con armas; ambos con la espada.
+	await _reset_gv3()
+	var tc := _moba_on()
+	var e := _activate("Enemy_Static", Vector3(-80.0, 0.0, 91.0))
+	await _frames(4)
+	var seen := func() -> Array:
+		tc._layout()
+		var melee: bool = false
+		var swap: String = ""
+		for b: Dictionary in tc._buttons:
+			if b.id == &"melee":
+				melee = tc._button_visible(b)
+			elif b.id == &"swap":
+				swap = String(b.label)
+		return [melee, swap, tc.auto_melee_ready()]
+	var t_guns: Array = seen.call()
+	await _tap(IN.SWAP_ARMS)
+	await _frames(2)
+	var t_blade: Array = seen.call()
+	_park(e)
+	_moba_off()
+	Input.action_press(IN.MELEE)
+	await _frames(2)
+	Input.action_release(IN.MELEE)
+	await _frames(3)
+	var swings: bool = out.size() == guns + 1
+	# Salva en mitad del golpe: no sale.
+	var w := gv3.get_node("WeaponSystem") as WeaponSystem
+	w._salvo_cd = 0.0
+	w.heat = 0.0
+	Input.action_press(IN.SALVO)
+	await _frames(2)
+	Input.action_release(IN.SALVO)
+	await _frames(2)
+	var no_salvo: bool = w._salvo_cd <= 0.0 and w._salvo_left == 0
+	await _reset_gv3()
+	await _seconds(0.5)
+	_melee().special_cooldown = 0.0
+	out.clear()
+	await _tap(IN.SPECIAL)
+	await _frames(3)
+	var special: bool = out == ["special"]
+	_melee().attack_started.disconnect(rec)
+	await _seconds(1.5)
+	_check("E19: con dos armas no se golpea (ni tecla, ni F, ni toque); con la espada sí, sin salva a mitad del golpe; la habilidad vale siempre",
+		guns == 0 and t_guns == [false, "ESPADA", false] and t_blade == [true, "ARMAS", true] and swings and no_salvo and special,
+		"golpes con armas %d · táctil armas %s / espada %s · golpea %s · sin salva %s · habilidad %s" % [guns, t_guns, t_blade, swings, no_salvo, special])
+
+## Un aliado de cerca saca la espada y al alejarse vuelve a las armas.
+func _test_e19_ally_swaps() -> void:
+	await _reset_gv3()
+	var squad := SquadController.new()
+	squad.leader = gv3
+	main.add_child(squad)
+	await squad.set_count(1)
+	await _frames(10)
+	var a: MechaController = squad.allies[0]
+	var z: Zombie = await _spawn_zombie("brute", a.global_position + Vector3(0.0, 0.0, -6.0))
+	z.set_physics_process(false)
+	z.health = 1e6
+	var near: bool = false
+	for i: int in 180:
+		await _frames(1)
+		near = near or a.loadout.blade_active()
+	z.global_position = a.global_position + Vector3(0.0, 0.0, -45.0)
+	var far: bool = false
+	for i: int in 40:
+		await _frames(1)
+		far = far or not a.loadout.blade_active()
+	z.queue_free()
+	await squad.set_count(0)
+	squad.queue_free()
+	await _frames(3)
+	_check("E19: el aliado de cuerpo a cuerpo saca la espada de cerca y vuelve a las armas de lejos", near and far, "cerca %s · lejos %s" % [near, far])
 
 func _e16_air() -> AirChain:
 	gv3.global_position = Vector3(-80.0, 30.0, 95.0)

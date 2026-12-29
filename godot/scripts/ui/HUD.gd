@@ -109,7 +109,7 @@ const HINT_TIME: float = 7.0
 const C_BREAK := Color(1.0, 0.58, 0.18)
 const COMBO_RESET: float = 2.5
 const LABEL_NAMES: Dictionary = {"combo": "", "launcher": "LANZADOR", "finisher": "REMATE", "aerial": "AÉREO",
-	"plunge": "PICADO", "charged": "CARGADO", "heavy": "PESADO", "special": "ESPECIAL", "shot": "A QUEMARROPA"}
+	"plunge": "PICADO", "charged": "CARGADO", "heavy": "PESADO", "special": "ESPECIAL"}
 var _time: float = 0.0
 var _banner_t: float = 0.0
 

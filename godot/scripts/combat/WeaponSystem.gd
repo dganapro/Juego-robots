@@ -356,11 +356,10 @@ func _fire_off_hand(n: StringName, mz: Node3D, axis: Vector3, want: Vector3) -> 
 	_mecha.notify_fire(false)
 
 ## Tecla de salva: toque = todos al blanco · mantener = marca enemigos y al soltar se reparten.
-## También funciona en mitad de un combo de espada, sin cortarlo.
+## E19: en mitad de un golpe de espada no sale.
 func _update_salvo_key(delta: float) -> void:
 	var blocked: bool = salvo_blocked.is_valid() and salvo_blocked.call()
-	var ready: bool = _can_fire() or _mecha.state_machine.current_name() == &"MeleeAttack"
-	if blocked or not ready:
+	if blocked or not _can_fire():
 		clear_marks()
 		return
 	var tapped: bool = _mecha.input.just_pressed(InputSetup.SALVO)
@@ -803,64 +802,6 @@ const GUNS: Dictionary = {
 func gun_shape(i: int) -> String:
 	var id: StringName = _mecha.chassis.id if _mecha.chassis != null else &""
 	return (GUNS.get(id, ["", "beam"]) as Array)[i]
-
-## E14 · Disparo a quemarropa dentro del combo (lo pide MeleeAttack).
-const COMBO_SHOT_MULT: float = 1.5
-func can_combo_shot(heavy: bool) -> bool:
-	if overheated or _mecha.loadout.blade_active() or form() != Form.ROBOT:
-		return false
-	return _secondary_cd <= 0.0 if heavy else true
-
-## false = el arma todavía no apunta. 'force' dispara igual, por donde mire el cañón.
-func combo_shot(point: Vector3, heavy: bool, force: bool) -> bool:
-	var best: Node3D = null
-	var best_a: float = INF
-	var best_n: StringName = &""
-	for n: StringName in _live_muzzles(BATTERIES[Form.ROBOT][1 if heavy else 0]):
-		var mz: Node3D = _muzzles[n]
-		var a: float = barrel_axis(mz).angle_to(point - mz.global_position)
-		if a < best_a:
-			best_a = a
-			best = mz
-			best_n = n
-	if best == null:
-		return true
-	if best_a > 0.35 and not force:
-		return false
-	var muzzle: Vector3 = best.global_position
-	var chest: Vector3 = _mecha.global_position + Vector3.UP * _mecha.chassis.height * 0.6
-	# A quemarropa la boca puede quedar dentro o detrás del enemigo: el rayo nace en el hombro.
-	var from: Vector3 = muzzle
-	if chest.distance_to(point) < chest.distance_to(muzzle) + 4.0:
-		from = chest
-	var dir: Vector3 = (point - from).normalized() if from == chest else along_barrel(barrel_axis(best), (point - from).normalized())
-	if heavy:
-		_secondary_cd = secondary_cooldown * secondary_cooldown_mult
-		Projectile.fire(_mecha, from, dir, secondary_speed, {
-			"damage": secondary_damage * secondary_damage_mult * _gun_affinity(), "heavy": true, "knockback": secondary_knockback,
-			"splash_radius": secondary_splash, "poise": 1.4, "mask": CollisionLayers.PLAYER_PROJECTILE_MASK, "color": secondary_color,
-			"size": 0.7, "length": 3.5, "lifetime": 1.0, "shape": gun_shape(1)})
-		add_heat(secondary_heat)
-		_mecha.velocity -= Vector3(dir.x, 0.0, dir.z).normalized() * secondary_recoil
-		_mecha.camera_rig.add_trauma(0.25)
-		_mecha.camera_rig.impulse(Vector3(0.0, 0.12, 0.6))
-		secondary_changed.emit(0.0)
-	else:
-		Projectile.fire(_mecha, from, _apply_spread(dir, 1.6), primary_speed, {
-			"damage": primary_damage * primary_damage_mult * _gun_affinity() * COMBO_SHOT_MULT, "knockback": 5.0,
-			"mask": CollisionLayers.PLAYER_PROJECTILE_MASK, "color": primary_color, "size": 0.32, "length": 5.0,
-			"lifetime": 0.5, "shape": gun_shape(0)})
-		add_heat(primary_heat_per_shot)
-		_mecha.camera_rig.impulse(Vector3(0.0, 0.0, 0.16))
-	FX.muzzle_flash(muzzle, dir, secondary_color if heavy else primary_color, heavy)
-	muzzle_fired.emit(best, dir, heavy, secondary_color if heavy else primary_color, gun_shape(1 if heavy else 0) in ["", "shell"])
-	if not heavy and gun_shape(0) == "":
-		_eject_casing(muzzle, barrel_axis(best))
-	kick_recoil(best_n, "secondary" if heavy else "primary")
-	_mecha.play_sfx(&"SFX_FireHeavy" if heavy else &"SFX_FirePrimary", 0.06, -1.0, (heavy_pitch() if heavy else primary_pitch()) * 0.92)
-	_mecha.notify_fire(heavy)
-	fired.emit(heavy)
-	return true
 
 ## Lanzamisiles de mochila (pieza): salva teledirigida junto al cañón.
 func _fire_missiles() -> void:

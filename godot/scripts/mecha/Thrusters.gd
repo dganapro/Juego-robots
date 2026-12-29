@@ -10,20 +10,21 @@ const VECTOR_MAX: float = 0.45
 ## E16 · Encendido: segundos que tarda la llama en pasar de roja y corta a su color y largo.
 const WARM_S: float = 0.24
 const COOL_S: float = 0.30
-## Propulsores de frenado (pecho): se crean al usarlos por primera vez.
-const RETRO_DECEL: float = 26.0
-const NOT_CHEST: Array[String] = ["Plate", "Backpack", "FoldNose", "DeployWing", "Scarf", "RetroFX"]
+## E19 · Sobriedad: tamaño de la llama respecto al de E16 y brillo de franjas y toberas del casco
+## (apagadas en reposo, calientes al empujar).
+const WIDTH: float = 0.72
+const LENGTH: float = 0.68
+const TRIM_IDLE: float = 0.12
+const TRIM_HOT: float = 1.5
 static var _mesh: ArrayMesh
 
 var m: MechaController
 var burn: float = 0.0
 ## 1 = tobera fría (roja, corta) … 0 = régimen.
 var cold: float = 1.0
-## Fuerza de los propulsores de frenado y del resplandor del chorro sobre el casco (0..1).
-var retro: float = 0.0
+## Resplandor del chorro sobre el casco (0..1).
 var glow: float = 0.0
 var _kick: float = 0.0
-var _retros: Array[Node3D] = []
 var _was_burning: bool = false
 var _glow_sent: float = -1.0
 var _legs: Array[Node3D] = []
@@ -55,7 +56,7 @@ func update(delta: float) -> void:
 	burn = lerpf(burn, 1.0 if m.is_afterburning() else 0.0, 1.0 - exp(-9.0 * delta))
 	if burn < 0.004:
 		burn = 0.0
-	var fire: float = m.thrust_now()
+	var fire: float = m._seen_thrust
 	cold = move_toward(cold, 0.0 if fire > 0.18 else 1.0, delta / (WARM_S if fire > 0.18 else COOL_S))
 	# Estallido: el golpe de luz del encendido de postcombustión baña la espalda del robot.
 	var burning: bool = m.is_afterburning()
@@ -66,74 +67,17 @@ func update(delta: float) -> void:
 	if _mat != null:
 		_mat.set_shader_parameter(&"burn", burn)
 		_mat.set_shader_parameter(&"cold", cold)
-	_update_retro(delta)
 	_update_glow(fire)
+	_update_trim(fire)
 
-## Frenar o ir hacia atrás enciende dos chorros en el pecho, hacia el frente.
-func _update_retro(delta: float) -> void:
-	var goal: float = 0.0
-	if m.mode == MechaController.Mode.ROBOT and m.alive and not m.net_puppet and not m.is_transforming():
-		var fwd: Vector3 = -m.global_basis.z
-		var back: float = -m.velocity.dot(fwd)
-		var h := Vector3(m.velocity.x, 0.0, m.velocity.z)
-		if (m.is_skating() or not m.is_on_floor()) and back > m.walk_speed * 0.35:
-			goal = clampf(back / m.walk_speed, 0.4, 1.0)
-		elif m.accel_smooth().dot(fwd) < -RETRO_DECEL / sqrt(m.mass) / sqrt(m.mass) and h.dot(fwd) > m.walk_speed * 0.5:
-			goal = 0.85
-		elif burn > 0.4 and back > 6.0:
-			goal = 1.0
-	retro = move_toward(retro, goal, delta / (0.07 if goal > retro else 0.16))
-	if retro <= 0.0:
-		for f: Node3D in _retros:
-			f.visible = false
-		return
-	if _retros.is_empty():
-		_make_retros()
-	for f: Node3D in _retros:
-		drive(f, retro, (f.get_parent() as Node3D).global_basis.z.normalized())
-
-## Salen de la placa del pecho: la caja del torso dice dónde está su cara delantera.
-func _make_retros() -> void:
-	var torso: Node3D = m.pivot(&"Spine")
-	if torso == null or _mat == null:
-		return
-	var box := AABB()
-	var stack: Array[Node] = torso.get_children()
-	while not stack.is_empty():
-		var c: Node = stack.pop_back()
-		if m.is_pivot(c) or NOT_CHEST.any(func(n: String) -> bool: return String(c.name).begins_with(n)) or (c is Node3D and not (c as Node3D).visible):
-			continue   # cabeza, brazos y mochila no cuentan: solo el pecho
-		stack.append_array(c.get_children())
-		var mi := c as MeshInstance3D
-		if mi != null and mi.mesh != null:
-			var b: AABB = (torso.global_transform.affine_inverse() * mi.global_transform) * mi.mesh.get_aabb()
-			box = b if box.size == Vector3.ZERO else box.merge(b)
-	if box.size == Vector3.ZERO:
-		return
-	var h: float = m.chassis.height if m.chassis != null else 8.0
-	for side: float in [-1.0, 1.0]:
-		var mk := Marker3D.new()
-		mk.name = "RetroFX_L" if side < 0.0 else "RetroFX_R"
-		torso.add_child(mk)
-		mk.position = Vector3(side * minf(box.size.x * 0.26, h * 0.13), box.position.y + box.size.y * 0.62, box.position.z * 0.80)
-		# +Z del marcador = hacia donde sale el gas: al frente, abierto en V y algo hacia arriba.
-		mk.basis = Basis.looking_at(-Vector3(side * 0.60, 0.80, -1.0).normalized(), Vector3.UP)
-		var f := Node3D.new()
-		f.name = "RetroJet"
-		mk.add_child(f)
-		var core := MeshInstance3D.new()
-		core.name = "Core"
-		core.mesh = plume_mesh()
-		core.material_override = _mat
-		core.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		core.scale = Vector3(h * 0.030, h * 0.46, h * 0.030)
-		f.add_child(core)
-		f.visible = false
-		_retros.append(f)
+func _update_trim(fire: float) -> void:
+	var trim := m.visual.get_meta(&"trim", null) as StandardMaterial3D
+	if trim != null:
+		trim.emission_energy_multiplier = lerpf(TRIM_IDLE, TRIM_HOT, clampf(fire * 0.35 + burn * 0.65, 0.0, 1.0))
 
 ## Luz del chorro sobre el casco, calculada en el shader: sin luces dinámicas.
 func _update_glow(fire: float) -> void:
-	glow = clampf(fire * 0.22 * (1.0 - cold) + burn * 0.35 + _kick * 0.9, 0.0, 1.4)
+	glow = clampf(fire * 0.12 * (1.0 - cold) + burn * 0.25 + _kick * 0.45, 0.0, 0.8)
 	if glow < 0.02 and _glow_sent <= 0.0:
 		return
 	if glow < 0.02:
@@ -158,8 +102,8 @@ func drive(f: Node3D, level: float, want: Vector3, keep: float = 0.0) -> void:
 		return
 	var local: Vector3 = (marker.global_basis.inverse() * dir).normalized()
 	var flicker: float = randf_range(0.88, 1.12)
-	var w: float = 0.55 + 0.45 * power + 0.12 * burn
-	f.basis = Basis(Quaternion(Vector3.UP, local)).scaled_local(Vector3(w, power * flicker * (1.0 + 1.15 * burn) * (1.0 - 0.5 * cold), w))
+	var w: float = (0.55 + 0.45 * power + 0.12 * burn) * WIDTH
+	f.basis = Basis(Quaternion(Vector3.UP, local)).scaled_local(Vector3(w, LENGTH * power * flicker * (1.0 + 1.15 * burn) * (1.0 - 0.5 * cold), w))
 
 ## Malla única del chorro: radio 1 en la boca y largo 1 por +Y. Tamaño real en la escala de Core.
 static func plume_mesh() -> ArrayMesh:

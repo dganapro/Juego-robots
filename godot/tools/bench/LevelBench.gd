@@ -115,6 +115,9 @@ func _physics_process(delta: float) -> void:
 	_bot_t = 0.35
 	for a: StringName in MOVES + ACTS:
 		Input.action_release(a)
+	# E19: como una persona, saca la espada de cerca y vuelve a las armas de lejos.
+	var near: bool = not EnemyRegistry.near(get_tree(), _gv3.global_position, 11.0).is_empty()
+	_gv3.loadout.set_loadout(Loadout.Set.BLADE if near and _rng.randf() < 0.6 else Loadout.Set.GUNS)
 	Input.action_press(IN.FIRE_PRIMARY)
 	if _missions:
 		_drive()

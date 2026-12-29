@@ -225,10 +225,10 @@ func layout_for(s: Vector2) -> void:
 	var P: Dictionary = _layout_cfg().resolve(s)
 	var defs: Array[Dictionary] = [
 		{"id": &"fire", "action": &"fire_primary", "label": "DISPARO", "hold": true, "look": true},
-		{"id": &"melee", "action": &"melee", "label": "ESPADA",
-			"when": func() -> bool: return mecha == null or (mecha.mode != MechaController.Mode.JET and not mecha.is_heli_form())},
+		{"id": &"melee", "action": &"melee", "label": "CORTE",
+			"when": func() -> bool: return (edit_mode or _blade_mode()) and (mecha == null or (mecha.mode != MechaController.Mode.JET and not mecha.is_heli_form()))},
 		{"id": &"heavy", "action": &"heavy", "label": "PESADO", "hold": true,
-			"when": func() -> bool: return mecha == null or (mecha.mode != MechaController.Mode.JET and not mecha.is_heli_form())},
+			"when": func() -> bool: return (edit_mode or _blade_mode()) and (mecha == null or (mecha.mode != MechaController.Mode.JET and not mecha.is_heli_form()))},
 		{"id": &"burst", "action": &"burst", "label": "BURST",
 			"when": func() -> bool: return mecha != null and mecha.burst >= mecha.burst_max},
 		{"id": &"pause", "action": &"pause", "label": "II"},
@@ -273,7 +273,7 @@ func _blade_mode() -> bool:
 
 ## El botón dice a qué equipo pasa.
 func _swap_label() -> String:
-	return "ARMAS" if _blade_mode() else "ESCUDO"
+	return "ARMAS" if _blade_mode() else "ESPADA"
 
 func _can_swap() -> bool:
 	return mecha != null and mecha.loadout != null and mecha.loadout.form_ok()
@@ -1163,14 +1163,19 @@ func _draw_icon(ci: Control, id: StringName, c: Vector2, s: float, col: Color) -
 		&"jump", &"vertical":   # flecha arriba (SALTO / SUBIR)
 			ci.draw_line(c + Vector2(0, s), c + Vector2(0, -s * 0.8), col, w, true)
 			ci.draw_polyline(PackedVector2Array([c + Vector2(-s * 0.6, -s * 0.2), c + Vector2(0, -s * 0.85), c + Vector2(s * 0.6, -s * 0.2)]), col, w, true)
-		&"shield", &"swap":   # escudo alargado; EQUIPO lleva además la hoja cruzada
+		&"swap" when _blade_mode():   # vuelve a las armas: rifle de perfil
+			ci.draw_line(c + Vector2(-s, -s * 0.2), c + Vector2(s, -s * 0.2), col, w * 1.5, true)
+			ci.draw_line(c + Vector2(-s * 0.35, -s * 0.2), c + Vector2(-s * 0.6, s * 0.6), col, w * 1.3, true)
+			ci.draw_line(c + Vector2(s * 0.15, -s * 0.2), c + Vector2(s * 0.15, s * 0.35), col, w, true)
+		&"swap":   # pasa a espada y escudo: hoja con guarda
+			ci.draw_line(c + Vector2(-s * 0.55, s * 0.55), c + Vector2(s, -s), col, w * 1.4, true)
+			ci.draw_line(c + Vector2(-s * 0.8, s * 0.1), c + Vector2(-s * 0.1, s * 0.8), col, w * 1.2, true)
+			ci.draw_line(c + Vector2(-s * 0.55, s * 0.55), c + Vector2(-s, s), col, w * 1.2, true)
+		&"shield":   # escudo alargado
 			var k: PackedVector2Array = [c + Vector2(0, -s), c + Vector2(s * 0.7, -s * 0.65), c + Vector2(s * 0.6, s * 0.3), c + Vector2(0, s),
 				c + Vector2(-s * 0.6, s * 0.3), c + Vector2(-s * 0.7, -s * 0.65), c + Vector2(0, -s)]
 			ci.draw_polyline(k, col, w, true)
-			if id == &"swap":
-				ci.draw_line(c + Vector2(-s, s * 0.9), c + Vector2(s, -s * 0.9), col, w * 1.2, true)
-			else:
-				ci.draw_colored_polygon(k.slice(0, 6), Color(col, col.a * 0.35))
+			ci.draw_colored_polygon(k.slice(0, 6), Color(col, col.a * 0.35))
 		&"view":   # visor de cabina
 			ci.draw_polyline(PackedVector2Array([c + Vector2(-s, -s * 0.6), c + Vector2(s, -s * 0.6), c + Vector2(s * 0.8, s * 0.45), c + Vector2(-s * 0.8, s * 0.45), c + Vector2(-s, -s * 0.6)]), col, w, true)
 			ci.draw_line(c + Vector2(-s, s * 0.85), c + Vector2(s, s * 0.85), col, w, true)
@@ -1232,8 +1237,9 @@ func _moba_defs() -> Array[Dictionary]:
 	var melee_slot: StringName = &"melee_air" if fly and not _layout_cfg().custom.has(&"melee") else &"melee"
 	var defs: Array[Dictionary] = [
 		{"id": &"fire", "action": &"fire_primary", "label": "ATAQUE", "hold": true, "look": true},
-		{"id": &"melee", "slot": melee_slot, "action": &"melee", "label": "ESPADA",
-			"when": func() -> bool: return not no_blade.call()},
+		# E19: el golpe solo existe con espada y escudo; con dos armas, ESPADA es el botón que cambia.
+		{"id": &"melee", "slot": melee_slot, "action": &"melee", "label": "CORTE",
+			"when": func() -> bool: return not no_blade.call() and (edit_mode or _blade_mode())},
 		{"id": &"shield", "slot": &"cannon", "action": &"fire_secondary", "label": "ESCUDO", "hold": true, "look": true} if _blade_mode()
 			else {"id": &"cannon", "action": &"fire_secondary", "label": ctx.cannon, "wheel": true},
 		{"id": &"swap", "action": &"swap_arms", "label": _swap_label(), "when": _can_swap},
@@ -1295,7 +1301,7 @@ func _now_ms() -> int:
 func auto_melee_ready() -> bool:
 	if mecha == null or mecha.mode == MechaController.Mode.JET or mecha.is_heli_form():
 		return false
-	if mecha.get_node_or_null("MeleeSystem") == null:
+	if mecha.get_node_or_null("MeleeSystem") == null or not mecha.can_swing():
 		return false
 	for e: Node3D in EnemyRegistry.near(get_tree(), mecha.global_position, AUTO_MELEE_RANGE):
 		if not is_instance_valid(e) or (e.has_method(&"is_targetable") and not e.call(&"is_targetable")):
