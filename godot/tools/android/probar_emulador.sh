@@ -3,7 +3,7 @@
 set -u
 PKG=com.ganadev.escuadrongaviota
 foto() {   # captura; además va en chico (base64) al registro, para verla sin bajar el artefacto
-	adb exec-out screencap -p > "$1.png"
+	adb exec-out screencap -p > "$1.png"; ls -la "$1.png"
 	if command -v convert > /dev/null; then echo "CAPTURA $1 $(convert "$1.png" -resize 800x -quality 60 jpg:- | base64 -w0)"; fi
 }
 vivo() { adb shell pidof $PKG > /dev/null || { echo "EL JUEGO SE CERRÓ ($1)"; adb logcat -d | grep -E "AndroidRuntime|DEBUG|godot" | tail -80; exit 1; }; }
@@ -22,4 +22,6 @@ adb shell input keyevent KEYCODE_BACK; sleep 5; vivo "botón atrás"
 sleep 40; vivo "final"; foto final
 adb logcat -d -s godot > godot.log; grep -vE "^-----" godot.log | head -40
 if grep -q "SCRIPT ERROR" godot.log; then echo "ERRORES DE SCRIPT"; grep -A4 "SCRIPT ERROR" godot.log | head -40; exit 1; fi
+N=$(grep -c "linking failed\|failed to compile" godot.log)
+if [ "$N" -gt 0 ]; then echo "SHADERS SIN COMPILAR: $N"; exit 1; fi
 echo "Android OK"
