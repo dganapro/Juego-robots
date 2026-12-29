@@ -122,6 +122,17 @@ var remote_control: bool = false
 ## Vista de cabina (null en cámaras de jugadores remotos y aliados).
 var cockpit: CockpitView
 var _fp: float = 0.0
+## E18 · Patada de disparo y pisada (rad): gira solo la imagen; la mira sale de pitch_node.
+var _gun: Vector3 = Vector3.ZERO
+var _gun_v: Vector3 = Vector3.ZERO
+## 1 al salir de la cabina … 0: la cámara se abre de más y muestra el robot completo.
+var _reveal: float = 0.0
+@export_group("E18 · Disparo y pisada")
+@export var gun_kick_deg: float = 0.16
+@export var cannon_kick_deg: float = 1.3
+@export var step_roll_deg: float = 0.22
+## Metros extra al salir de la cabina.
+@export var reveal_spring: float = 5.0
 ## 0..1: el Coloso está cerca y delante.
 var boss_k: float = 0.0
 var _boss_scan: float = 0.0
@@ -249,10 +260,17 @@ func _process(delta: float) -> void:
 		max_lag_step = maxf(max_lag_step, absf(lag_len - _prev_lag_len))
 	_prev_lag_len = lag_len
 	max_lag_seen = maxf(max_lag_seen, lag_len)
-	_fp = move_toward(_fp, 1.0 if cockpit != null and cockpit.active() else 0.0, real_dt * 3.2)
+	var want_in: bool = cockpit != null and cockpit.active()
+	if _fp >= 1.0 and not want_in:
+		_reveal = 1.0
+	_reveal = move_toward(_reveal, 0.0, real_dt * 0.9) if not want_in else 0.0
+	_fp = move_toward(_fp, 1.0 if want_in else 0.0, real_dt * (3.0 if want_in else 2.6))
 	var fps: float = smoothstep(0.0, 1.0, _fp)
+	# E18: entra y sale en arco por encima del hombro, no a través del pecho.
+	var arc: float = sin(PI * fps)
 	if _fp > 0.0:
 		new_pos = new_pos.lerp(cockpit.eye_position(_body.get_global_transform_interpolated().origin), fps)
+		new_pos.y += arc * 0.22 * (_mecha.chassis.height if _mecha.chassis != null else 8.0)
 	global_position = new_pos
 	rotation = Vector3(0.0, yaw, 0.0)
 	pitch_node.rotation = Vector3(pitch, 0.0, 0.0)
@@ -268,13 +286,13 @@ func _process(delta: float) -> void:
 		remaining -= h
 	_imp_pos = _imp_pos.limit_length(2.5)
 	_update_boss_framing(real_dt)
-	pitch_node.position = _imp_pos + Vector3.UP * boss_rise * boss_k * (1.0 - fps)
+	pitch_node.position = _imp_pos * lerpf(1.0, minf(Settings.cockpit_bob / 0.7, 1.0), fps) + Vector3.UP * boss_rise * boss_k * (1.0 - fps)
 
 	# Distancia y FOV según velocidad
 	var speed: float = _body.velocity.length()
 	var s: float = clampf(speed / speed_for_max_effect, 0.0, 1.0)
 	var dyn_k: float = 1.0 - exp(-dynamic_sharpness * real_dt)
-	_desired_len = lerpf(_desired_len, (base_spring_length + speed_spring_bonus * s + burn_spring_bonus * _burn() + boss_spring_bonus * boss_k) * distance_factor(), dyn_k)
+	_desired_len = lerpf(_desired_len, (base_spring_length + speed_spring_bonus * s + burn_spring_bonus * _burn() + boss_spring_bonus * boss_k + reveal_spring * smoothstep(0.0, 0.8, _reveal)) * distance_factor(), dyn_k)
 	_resolve_collision(real_dt)
 	if _fp > 0.0:   # el ojo va en la cabeza: ni brazo ni hombro
 		spring.spring_length = lerpf(spring.spring_length, 0.0, fps)
@@ -287,11 +305,12 @@ func _process(delta: float) -> void:
 	if _streaks != null:
 		_streaks.update(_body.velocity, _mecha.afterburn() if camera.current else 0.0, real_dt)
 	_dynamic_fov = lerpf(_dynamic_fov, base_fov + speed_fov_bonus * s + skate + boss_fov_bonus * boss_k, dyn_k)
-	camera.fov = clampf(_dynamic_fov + _fov_kick, 40.0, max_total_fov)
+	camera.fov = clampf(_dynamic_fov + _fov_kick - 10.0 * arc, 40.0, max_total_fov)
 
 	# Shake por trauma (cuadrático: los golpes pequeños casi no sacuden)
 	trauma = maxf(trauma - trauma_decay * real_dt, 0.0)
-	var shake: float = trauma * trauma
+	var calm: float = lerpf(1.0, minf(Settings.cockpit_bob / 0.7, 1.0), fps)   # en cabina, balanceo 0 = vista quieta
+	var shake: float = trauma * trauma * calm
 	_noise_t += real_dt * shake_frequency
 	var max_a: float = deg_to_rad(max_shake_angle_deg)
 	camera.rotation = Vector3(
@@ -300,6 +319,8 @@ func _process(delta: float) -> void:
 		max_a * shake * 0.6 * _noise.get_noise_2d(_noise_t, 200.0))
 	camera.h_offset = max_shake_offset * shake * _noise.get_noise_2d(_noise_t, 300.0)
 	camera.v_offset = max_shake_offset * shake * _noise.get_noise_2d(_noise_t, 400.0)
+	_update_gun_kick(real_dt)
+	camera.rotation += _gun
 	# Alabeo: la cámara se ladea hacia el desplazamiento lateral, con inercia propia.
 	var side_v: float = _body.velocity.dot(global_basis.x) / speed_for_max_effect
 	var bank_goal: float = -clampf(side_v * 1.8, -1.0, 1.0) * deg_to_rad(lerpf(bank_ground_deg, bank_air_deg, _air_k)) * (1.0 - obstruction * obstructed_shake_cut)
@@ -413,6 +434,35 @@ func add_trauma(amount: float) -> void:
 	amount *= 1.0 - obstruction * obstructed_shake_cut
 	# Rendimientos decrecientes: en hordas grandes muchos impactos no saturan la sacudida.
 	trauma = clampf(trauma + amount * (1.0 - trauma * 0.5), 0.0, 1.0)
+
+## E18 · Muelle corto de disparo y pisada: patea en un cuadro y vuelve en ~0,2 s.
+func _update_gun_kick(real_dt: float) -> void:
+	var left: float = real_dt
+	while left > 0.0:
+		var h: float = minf(left, 1.0 / 240.0)
+		_gun_v += (-_gun * 520.0 - _gun_v * 34.0) * h
+		_gun += _gun_v * h
+		left -= h
+	var top: float = deg_to_rad(cannon_kick_deg * 1.4)
+	_gun = _gun.clampf(-top, top)
+
+## Dentro de la cabina manda el ajuste de balanceo (0 = quieta).
+func kick_scale() -> float:
+	return lerpf(1.0, Settings.cockpit_bob, _fp) * (1.0 - obstruction * obstructed_shake_cut)
+
+## side: +1 arma derecha, −1 izquierda. La vista sube y se ladea hacia el arma.
+func gun_kick(side: float, heavy: bool) -> void:
+	var a: float = deg_to_rad(cannon_kick_deg if heavy else gun_kick_deg) * kick_scale()
+	# v0 = pico × ω × e del muelle casi crítico.
+	_gun_v += Vector3(a, -side * a * 0.35, -side * a * 0.55) * 23.0 * 2.2
+	if heavy:
+		add_trauma(0.12 * kick_scale())
+
+func footstep(left: bool, mass: float) -> void:
+	impulse(Vector3(0.0, -0.25 * mass * lerpf(1.0, 0.8, _fp), 0.0))
+	_gun_v.z += deg_to_rad(step_roll_deg) * (1.0 if left else -1.0) * mass * kick_scale() * 23.0 * 2.2
+	if cockpit != null:
+		cockpit.on_step(left, mass)
 
 ## Golpe de FOV instantáneo (quick boost, disparo pesado).
 func fov_kick(degrees: float) -> void:

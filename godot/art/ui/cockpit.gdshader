@@ -11,6 +11,15 @@ uniform float roll = 0.0;
 uniform float climb = 0.0;
 uniform float spd = 0.0;
 uniform float rev = 0.2;
+// E18: fogonazo del arma propia. flash_at = dónde está la boca, en tangentes de la vista.
+uniform float flash = 0.0;
+uniform vec2 flash_at = vec2(1.0, -0.4);
+uniform vec3 flash_col : source_color = vec3(1.0, 0.75, 0.42);
+varying vec2 scr;
+void vertex() {
+	vec3 v = (MODELVIEW_MATRIX * vec4(VERTEX, 1.0)).xyz;
+	scr = v.xy;   // la cabina está a ~1 m: basta su posición para graduar la luz
+}
 // Reloj redondo con aguja, 270 grados.
 vec3 dial(vec2 p, float v, vec3 g, float red) {
 	float r = length(p);
@@ -67,15 +76,25 @@ void fragment() {
 			c = dial(p, (t < 6.5 ? spd : rev) * power, g, t < 6.5 ? 0.82 : 0.75);
 		}
 		c = mix(c, vec3(0.20, 0.23, 0.30) * (1.2 + p.y * 0.6), step(0.90, r));
+	} else if (t > 7.5 && t < 8.5) {
+		float st = step(0.5, fract(UV.x * 2.2 + UV.y * 1.6));
+		c = mix(vec3(0.030, 0.030, 0.036), vec3(0.62, 0.40, 0.05), st) * UV2.y;
 	} else if (t > 8.5 && t < 9.5) {
 		c = vec3(0.030, 0.033, 0.042) * UV2.y;                 // goma y cuero
 		c *= 1.0 + 0.25 * step(0.5, fract(UV.x * 14.0));
+	} else if (t > 10.5) {
+		c = vec3(0.74, 0.46, 0.15) * UV2.y;                    // latón
 	} else if (t > 9.5) {
 		c = paint * UV2.y * 0.55;                              // chapa pintada del robot
 		c *= 1.0 - 0.30 * step(abs(fract(UV.y * 3.0) - 0.5), 0.014);
 		c += g * 0.02;
 	} else {
 		c = mix(vec3(0.10, 0.02, 0.02), vec3(1.6, 0.12, 0.08), alert * step(0.5, fract(TIME * 1.4)));
+	}
+	if (flash > 0.0) {
+		vec2 d = scr - flash_at;
+		float lit = t > 0.5 && t < 7.5 ? 0.25 : 0.35 + 0.55 * min(UV2.y, 1.4);
+		c += flash_col * flash * lit * (0.10 + 0.75 / (1.0 + 5.0 * dot(d, d)));
 	}
 	ALBEDO = c;
 }

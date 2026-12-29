@@ -308,8 +308,7 @@ static func damage_smoke(pos: Vector3) -> void:
 	p.gravity = Vector3(0.0, 2.5, 0.0)
 
 ## Boca del arma: lengua de fuego, humo que queda y, en el pesado, onda de presión en el suelo.
-## La ráfaga suelta humo 1 de cada 3 tiros: a 11 tiros/s taparía la mira y gastaría emisores.
-static var _shot_n: int = 0
+## La ráfaga suelta humo 1 de cada 2 tiros (CombatFX.gun_smoke): a 11 tiros/s taparía la mira.
 static func muzzle_flash(pos: Vector3, dir: Vector3, color: Color, heavy: bool) -> void:
 	# Pólvora: casi blanca en la boca, con el tono propio del arma en el borde.
 	var fire: Color = color.lerp(Color(1.0, 0.72, 0.34), 0.55)
@@ -319,18 +318,10 @@ static func muzzle_flash(pos: Vector3, dir: Vector3, color: Color, heavy: bool) 
 	p.initial_velocity_min = 10.0
 	p.initial_velocity_max = 46.0 if heavy else 26.0
 	p.gravity = Vector3.ZERO
-	WarDebris.instance().flame(pos, dir, 6.5 if heavy else 2.6, fire, 0.12 if heavy else 0.05)
-	hit_flash(pos + dir * (1.2 if heavy else 0.5), 6.0 if heavy else 2.2, fire, 0.1 if heavy else 0.05, false)
-	_shot_n += 1
-	if heavy or _shot_n % 3 == 0:
-		var g := _particles(pos + dir * 0.8, 14 if heavy else 3, 1.3 if heavy else 0.6, Color(0.13, 0.12, 0.12, 0.34), 2.4 if heavy else 0.9, 0.0)
-		g.direction = dir
-		g.spread = 26.0
-		g.initial_velocity_min = 3.0
-		g.initial_velocity_max = 20.0 if heavy else 9.0
-		g.damping_min = 14.0
-		g.damping_max = 20.0
-		g.gravity = Vector3(0.0, 2.2, 0.0)
+	# E18: lengua y destello más grandes, para que se vean también por los costados del robot.
+	WarDebris.instance().flame(pos, dir, 9.5 if heavy else 3.8, fire, 0.13 if heavy else 0.06)
+	hit_flash(pos + dir * (1.6 if heavy else 0.7), (6.0 if CombatFX.inside else 10.0) if heavy else 3.2, fire, 0.13 if heavy else 0.06, false)
+	CombatFX.gun_smoke(pos, dir, heavy)
 	if heavy:
 		_flash_light(pos, fire, 7.0, 14.0, 0.09)
 

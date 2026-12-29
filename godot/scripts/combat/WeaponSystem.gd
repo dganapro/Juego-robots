@@ -19,6 +19,8 @@ signal heat_changed(heat: float, overheated: bool)
 signal secondary_changed(ready_ratio: float)
 signal target_changed(target: Node3D, hard_lock: bool)
 signal fired(heavy: bool)
+## E18 · Cada fogonazo propio, también el del segundo brazo: boca, dirección, color y si bota casquillo.
+signal muzzle_fired(muzzle: Node3D, dir: Vector3, heavy: bool, color: Color, shell: bool)
 ## Salva aérea lanzada (n.º de misiles).
 signal salvo_fired(count: int)
 ## Purga térmica: calor liberado (0–100) y enemigos alcanzados.
@@ -344,6 +346,7 @@ func _fire_off_hand(n: StringName, mz: Node3D, axis: Vector3, want: Vector3) -> 
 		"lifetime": max_range / primary_speed, "shape": shape})
 	add_heat(primary_heat_per_shot)
 	FX.muzzle_flash(mz.global_position, dir, col, false)
+	muzzle_fired.emit(mz, dir, false, col, shape == "")
 	if shape == "":
 		_primary_b = from_cannon or String(n).ends_with("B")
 		_eject_casing(mz.global_position, axis)
@@ -714,6 +717,7 @@ func _fire_primary(shot: Dictionary) -> void:
 		"color": primary_color, "size": 0.28, "length": 5.0, "lifetime": max_range / primary_speed, "shape": gun_shape(0)})
 	add_heat(primary_heat_per_shot)
 	FX.muzzle_flash(muzzle, dir, primary_color, false)
+	muzzle_fired.emit(shot.node, dir, false, primary_color, gun_shape(0) == "")
 	if gun_shape(0) == "":
 		_eject_casing(muzzle, shot.axis)
 	_mecha.play_sfx(&"SFX_FirePrimary", 0.06, -4.0, primary_pitch())
@@ -737,6 +741,7 @@ func _fire_secondary(shot: Dictionary) -> void:
 		"mask": CollisionLayers.PLAYER_PROJECTILE_MASK, "color": secondary_color, "size": 0.7, "length": 3.5,
 		"lifetime": max_range / secondary_speed, "shape": gun_shape(1)})
 	FX.muzzle_flash(muzzle, dir, secondary_color, true)
+	muzzle_fired.emit(shot.node, dir, true, secondary_color, gun_shape(1) == "shell")
 	add_heat(secondary_heat)
 	kick_recoil(shot.slot, "artillery" if _mecha.chassis != null and _mecha.chassis.heavy_artillery else "secondary")
 	_fire_missiles()
@@ -848,6 +853,7 @@ func combo_shot(point: Vector3, heavy: bool, force: bool) -> bool:
 		add_heat(primary_heat_per_shot)
 		_mecha.camera_rig.impulse(Vector3(0.0, 0.0, 0.16))
 	FX.muzzle_flash(muzzle, dir, secondary_color if heavy else primary_color, heavy)
+	muzzle_fired.emit(best, dir, heavy, secondary_color if heavy else primary_color, gun_shape(1 if heavy else 0) in ["", "shell"])
 	if not heavy and gun_shape(0) == "":
 		_eject_casing(muzzle, barrel_axis(best))
 	kick_recoil(best_n, "secondary" if heavy else "primary")

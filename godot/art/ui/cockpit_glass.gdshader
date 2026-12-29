@@ -6,6 +6,8 @@ uniform float noise = 0.0;
 uniform float boot = 0.0;
 uniform float alert = 0.0;
 uniform float gforce = 0.0;   // caza: la vista se cierra desde los bordes
+uniform float flare = 0.0;    // E18: cañón propio, velo cálido desde el lado del arma
+uniform vec2 flare_at = vec2(0.6, 0.2);
 uniform float rotor = 0.0;    // helicóptero: sombra de las palas sobre la burbuja
 vec2 r2(vec2 p) { return fract(sin(vec2(dot(p, vec2(127.1, 311.7)), dot(p, vec2(269.5, 183.3)))) * 43758.5453); }
 float edge(vec2 p) {
@@ -43,6 +45,10 @@ void fragment() {
 	if (alert > 0.0) {
 		float v = smoothstep(0.42, 1.0, length(p)) * (0.35 + 0.25 * sin(TIME * 7.0));
 		c = mix(c, vec4(1.0, 0.08, 0.05, v), step(c.a, v));
+	}
+	if (flare > 0.0) {
+		float v = exp(-3.2 * length(p - flare_at)) * 0.55 * flare;
+		c = mix(c, vec4(1.0, 0.86, 0.62, v), step(c.a, v));
 	}
 	if (gforce > 0.02) {
 		float v = smoothstep(1.02 - 0.50 * gforce, 1.18 - 0.34 * gforce, length(p)) * 0.80 * gforce;

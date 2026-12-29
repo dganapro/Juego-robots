@@ -216,6 +216,7 @@ func _run() -> void:
 	await _run_only("combate")
 	await _run_only("impacto")
 	await _run_only("piezas")
+	await _run_only("vistas")
 
 	await _test_arcade_suite()
 	_finish()
@@ -308,6 +309,10 @@ func _run_only(group: String) -> void:
 			await _test_e16_air_chain()
 			await _test_e16_chain_rules()
 			await _test_e16_boss_camera()
+		"vistas":
+			await _test_e18_shot_both_views()
+			await _test_e18_view_change()
+			await _test_e18_no_sickness()
 		"caminar":
 			await _test_walk()
 			await _test_quick_boost()
@@ -8127,6 +8132,117 @@ func _test_e11_figures() -> void:
 	_check("Cifras: el hangar da km/h, PV y daño/s reales de los 7 robots y el rótulo suma el daño de la habilidad",
 		bad.is_empty() and rows.size() == 6 and is_equal_approx(gun, real) and live and AbilityCallout.thousands(1234567.0) == "1 234 567",
 		"vacías %s · ráfaga %.0f/%.0f · rótulo %s (%.0f, %d)" % [bad, gun, real, ca.title, ca.damage, ca.hits])
+
+func _e18_fire(heavy: bool, seconds: float) -> Dictionary:
+	var rig: CameraRig = gv3.camera_rig
+	var ws := gv3.get_node("WeaponSystem") as WeaponSystem
+	ws.heat = 0.0
+	ws._secondary_cd = 0.0
+	var got: Dictionary = {"shots": 0, "kick": 0.0, "sway": 0.0, "flash": 0.0, "aim": 0.0}
+	var cb := func(_n: Node3D, _d: Vector3, _h: bool, _c: Color, _s: bool) -> void: got.shots += 1
+	ws.muzzle_fired.connect(cb)
+	var act: StringName = IN.FIRE_SECONDARY if heavy else IN.FIRE_PRIMARY
+	Input.action_press(act)
+	var until: int = Time.get_ticks_msec() + int(seconds * 1000.0)
+	while Time.get_ticks_msec() < until:
+		await get_tree().process_frame
+		got.kick = maxf(got.kick, rig._gun.length())
+		got.sway = maxf(got.sway, rig.cockpit._sway.length())
+		got.flash = maxf(got.flash, rig.cockpit.flash)
+		got.aim = maxf(got.aim, rig.get_aim_direction().angle_to(-rig.pitch_node.global_basis.z))
+	Input.action_release(act)
+	ws.muzzle_fired.disconnect(cb)
+	return got
+
+func _e18_view(inside: bool) -> void:
+	Settings.first_person = inside
+	await _seconds(0.9)
+
+## Cada tiro sacude cámara y cuerpo en las dos vistas, sin mover la mira; en cabina, además,
+## se ilumina el tablero y cruzan casquillos.
+func _test_e18_shot_both_views() -> void:
+	await _reset_gv3(Vector3(0.0, 0.0, 60.0))
+	var rig: CameraRig = gv3.camera_rig
+	var ck: CockpitView = rig.cockpit
+	await _e18_view(false)
+	var shells: int = ck.shells_made
+	var out_l: Dictionary = await _e18_fire(false, 0.9)
+	var out_h: Dictionary = await _e18_fire(true, 0.7)
+	var none_out: bool = ck.shells_made == shells and out_l.flash == 0.0 and out_h.flash == 0.0
+	await _e18_view(true)
+	var in_l: Dictionary = await _e18_fire(false, 0.9)
+	var cast: int = ck.shells_made - shells
+	var in_h: Dictionary = await _e18_fire(true, 0.7)
+	await _seconds(0.7)
+	var rest: bool = rig._gun.length() < 0.001 and ck.flash < 0.05 and absf(gv3._pose._twist) < 0.03
+	Settings.first_person = false
+	await _seconds(0.8)
+	var kicks: bool = out_l.kick > 0.0005 and in_l.kick > 0.0003 and out_h.kick > out_l.kick * 2.0 and in_h.kick > in_l.kick * 2.0 and out_h.kick < deg_to_rad(2.5)
+	_check("Vistas: cada tiro patea la cámara en cabina y en tercera persona sin mover la mira; en cabina ilumina el tablero y cruzan casquillos",
+		out_l.shots >= 4 and in_l.shots >= 4 and out_h.shots >= 1 and in_h.shots >= 1 and kicks and none_out and cast >= 4 and in_l.flash > 0.2 and in_h.flash > 0.5
+			and in_h.sway > 0.01 and maxf(out_h.aim, in_h.aim) < 0.01 and rest,
+		"tiros %d/%d %d/%d · patada %.4f/%.4f · %.4f/%.4f rad · casquillos %d · luz %.2f/%.2f · vaivén %.3f · mira %.4f · reposo %s" % [out_l.shots, in_l.shots, out_h.shots, in_h.shots,
+			out_l.kick, out_h.kick, in_l.kick, in_h.kick, cast, in_l.flash, in_h.flash, in_h.sway, in_h.aim, rest])
+
+## Al cruzar el casco el robot no se dibuja; dentro, el pecho tampoco pero las armas sí; al salir
+## todo vuelve a su sitio (capas y hombros) y la cámara se abre de más un momento.
+func _test_e18_view_change() -> void:
+	await _reset_gv3(Vector3(0.0, 0.0, 60.0))
+	var rig: CameraRig = gv3.camera_rig
+	var ck: CockpitView = rig.cockpit
+	await _e18_view(false)
+	var bad: Array = []
+	for id: String in ["gv3", "sr5", "titan_v", "titan01", "ignis01", "kage_pyro", "m9_valkyr"]:
+		gv3.apply_chassis(_chassis(id))
+		await _seconds(0.3)
+		var rest: Vector3 = gv3.get_pivot(&"Shoulder_R").position
+		var veiled: bool = false
+		Settings.first_person = true
+		for i: int in 200:
+			await get_tree().process_frame
+			veiled = veiled or (ck._veiled and not rig.camera.get_cull_mask_value(19))
+			if ck.visible:
+				break
+		await _seconds(0.5)
+		var ws := gv3.get_node("WeaponSystem") as WeaponSystem
+		var arms: int = 0
+		for n: Node in gv3.get_pivot(&"Shoulder_R").find_children("*", "MeshInstance3D", true, false):
+			if (n as MeshInstance3D).layers != CockpitView.OWN_LAYER:
+				arms += 1
+		var raised: bool = gv3.get_pivot(&"Shoulder_R").position.y > rest.y + 0.05
+		Settings.first_person = false
+		var wide: float = 0.0
+		for i: int in 400:
+			await get_tree().process_frame
+			wide = maxf(wide, rig._desired_len)
+			if rig._fp <= 0.0 and rig._reveal <= 0.0:
+				break
+		await _seconds(0.3)
+		var back: bool = gv3.get_pivot(&"Shoulder_R").position.distance_to(rest) < 0.01 and ck._hidden.is_empty() and not ck.visible \
+			and rig.camera.get_cull_mask_value(19) and not CombatFX.inside
+		if not (veiled and arms > 0 and raised and back and wide > rig._desired_len + 0.5 and ws != null):
+			bad.append("%s velo %s brazos %d alto %s vuelve %s abre %.1f/%.1f" % [id, veiled, arms, raised, back, wide, rig._desired_len])
+	gv3.apply_chassis(_chassis("gv3"))
+	await _seconds(0.3)
+	_check("Vistas: al entrar y salir de la cabina el casco no se ve por dentro, las armas quedan a la vista y todo se restaura en los 7 robots",
+		bad.is_empty(), "con problemas: %s" % [bad])
+
+## Balanceo en 0: ni el tablero ni la vista se mueven con disparos o pisadas.
+func _test_e18_no_sickness() -> void:
+	await _reset_gv3(Vector3(0.0, 0.0, 60.0))
+	var bob: float = Settings.cockpit_bob
+	await _e18_view(true)
+	Settings.cockpit_bob = 0.0
+	await _seconds(0.6)
+	var ck: CockpitView = gv3.camera_rig.cockpit
+	gv3.camera_rig.footstep(true, 1.5)
+	var h: Dictionary = await _e18_fire(true, 0.7)
+	var still: bool = h.kick < 0.0002 and h.sway < 0.002 and h.flash > 0.5
+	Settings.cockpit_bob = bob
+	Settings.first_person = false
+	await _seconds(0.8)
+	_check("Vistas: con el balanceo en 0 los disparos y pisadas no mueven la cabina ni la vista",
+		still and not ck.visible, "patada %.4f · vaivén %.4f · luz %.2f" % [h.kick, h.sway, h.flash])
 
 func _test_cockpit_view() -> void:
 	await _reset_gv3(Vector3(0.0, 0.0, 60.0))

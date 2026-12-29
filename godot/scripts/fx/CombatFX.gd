@@ -103,6 +103,31 @@ static func ignition(pos: Vector3, dir: Vector3) -> void:
 		fx.puff(Puff.TRAIL, pos, -dir * _r(8.0, 16.0) + s, 0.3, _r(0.9, 1.4), _r(0.4, 0.7))
 	FX.hit_flash(pos - dir * 0.8, 2.6, Color(1.0, 0.62, 0.25), 0.1)
 
+## E18 · Humo de la boca: el cañón abre un anillo hacia los lados y una nube al frente; la ráfaga
+## deja una hebra que sube. Va en la misma lista de nubes: no suma llamadas de dibujo.
+static var _gun_n: int = 0
+## true mientras el jugador mira desde la cabina: la boca queda a pocos metros del ojo, así que el
+## humo es más chico y se va antes para no tapar la mira (lo fija CockpitView).
+static var inside: bool = false
+static func gun_smoke(pos: Vector3, dir: Vector3, heavy: bool) -> void:
+	var fx := instance()
+	var k: float = 0.42 if inside else 1.0      # tamaño
+	var l: float = 0.50 if inside else 1.0      # duración
+	if not heavy:
+		_gun_n += 1
+		if _gun_n % 2 == 0:
+			fx.puff(Puff.TRAIL, pos + dir * 0.6, dir * _r(4.0, 9.0) + Vector3(_r(-1.6, 1.6), _r(1.2, 3.0), _r(-1.6, 1.6)), 0.24 * k, _r(0.8, 1.3) * k, _r(0.5, 0.9) * l)
+		return
+	var side: Vector3 = dir.cross(Vector3.UP)
+	side = side.normalized() if side.length() > 0.1 else Vector3.RIGHT
+	var up: Vector3 = side.cross(dir)
+	var n: int = _amount(9.0)
+	for i: int in n:
+		var a: float = TAU * (float(i) + _r(-0.3, 0.3)) / float(n)
+		fx.puff(Puff.TRAIL, pos + dir * 0.5, (side * cos(a) + up * sin(a)) * _r(12.0, 20.0) * (0.45 if inside else 1.0) + dir * _r(1.0, 5.0), 0.45 * k, _r(1.4, 2.2) * k, _r(0.9, 1.4) * l)
+	for i: int in _amount(2.0 if inside else 5.0):
+		fx.puff(Puff.TRAIL, pos + dir * _r(1.0, 3.0), dir * _r(14.0, 30.0) + Vector3(_r(-2.0, 2.0), _r(0.5, 4.0), _r(-2.0, 2.0)), 0.6 * k, _r(1.6, 2.4) * k, _r(0.9, 1.5) * l)
+
 ## Bola de fuego que se vuelve humo. Solo dibujo (la usa también FX.explosion).
 static func fireball(pos: Vector3, radius: float) -> void:
 	var fx := instance()

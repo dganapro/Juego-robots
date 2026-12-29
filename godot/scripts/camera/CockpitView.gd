@@ -44,6 +44,15 @@ var _last_yaw: float = 0.0
 var _last_face: float = 0.0
 var _recoil: float = 0.0
 var _t: float = 0.0
+## E18 · Fogonazo sobre el tablero, casquillos frente al vidrio y robot oculto al cruzarlo.
+var flash: float = 0.0
+var _flare: float = 0.0
+var _flash_at: Vector2 = Vector2.ZERO
+var _veiled: bool = false
+var _shells: Array[Dictionary] = []
+var _shell_i: int = 0
+## Casquillos lanzados frente al vidrio (pruebas).
+var shells_made: int = 0
 
 func setup(p_rig: CameraRig, m: MechaController) -> void:
 	rig = p_rig
@@ -76,6 +85,9 @@ func setup(p_rig: CameraRig, m: MechaController) -> void:
 	if w != null:
 		w.fired.connect(func(heavy: bool) -> void: _recoil = 1.0 if heavy else maxf(_recoil, 0.22))
 	m.loadout.blocked.connect(func(_p: bool) -> void: _noise = maxf(_noise, 0.35))
+
+func _exit_tree() -> void:
+	CombatFX.inside = false
 
 func active() -> bool:
 	return Settings.first_person and mecha.alive and not rig.remote_control
@@ -127,6 +139,65 @@ func toggle() -> void:
 	Settings.save_settings()
 	mecha.play_sfx(&"SFX_Servo", 0.02, -2.0, 1.4)
 
+## E18 · Tiro propio (MechaController): el tablero se ilumina del lado del arma y salta.
+func on_shot(at: Vector3, heavy: bool, color: Color, shell: bool) -> void:
+	if not visible:
+		return
+	var l: Vector3 = rig.camera.global_transform.affine_inverse() * at
+	var side: float = 1.0 if l.x >= 0.0 else -1.0
+	_flash_at = Vector2(l.x, l.y) / maxf(-l.z, 0.6)
+	_flash_at = _flash_at.clamp(Vector2(-1.5, -0.9), Vector2(1.5, 0.9))
+	flash = 1.0 if heavy else maxf(flash, 0.55)
+	if heavy:
+		_flare = 1.0
+	_mat.set_shader_parameter(&"flash_at", _flash_at)
+	_mat.set_shader_parameter(&"flash_col", color.lerp(Color(1.0, 0.72, 0.36), 0.6))
+	var bob: float = Settings.cockpit_bob
+	_sway_v += (Vector3(-side * 0.34, -0.72, 0.0) if heavy else Vector3(randf_range(-0.06, 0.06), -0.09, 0.0)) * bob
+	if shell:
+		_eject(side, heavy)
+
+## Pisada: el tablero cae con el peso y se ladea hacia el pie que apoya.
+func on_step(left: bool, mass: float) -> void:
+	if visible:
+		_sway_v += Vector3(0.13 if left else -0.13, -0.40, 0.0) * sqrt(mass) * Settings.cockpit_bob
+
+## Casquillo que cruza frente al vidrio. Son pocos y del mismo material que la cabina.
+func _eject(side: float, heavy: bool) -> void:
+	var cap: int = 4 if Settings.is_phone() else 9
+	if _shells.size() < cap:
+		var mi := MeshInstance3D.new()
+		mi.mesh = CockpitMesh.shell()
+		mi.material_override = _mat
+		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		mi.extra_cull_margin = 10.0
+		add_child(mi)
+		_shells.append({"n": mi, "t": 9.0})
+	_shell_i = (_shell_i + 1) % _shells.size()
+	var s: Dictionary = _shells[_shell_i]
+	s.t = 0.0
+	s.p = Vector3(side * randf_range(0.95, 1.25), randf_range(-0.55, -0.35), randf_range(-2.3, -1.7))
+	s.v = Vector3(-side * randf_range(0.4, 2.6), randf_range(2.2, 3.6), randf_range(0.0, 0.5)) * (0.8 if heavy else 1.0)
+	s.r = randf() * TAU
+	s.w = randf_range(9.0, 20.0) * side
+	s.f = randf() * TAU
+	s.k = 0.30 if heavy else 0.13
+	shells_made += 1
+
+func _update_shells(dt: float) -> void:
+	for s: Dictionary in _shells:
+		var n := s.n as Node3D
+		n.visible = float(s.t) < 0.9
+		if not n.visible:
+			continue
+		s.t += dt
+		s.v.y -= 9.5 * dt
+		s.p += s.v * dt
+		s.r += s.w * dt
+		s.f += dt * 13.0
+		# Se acorta al girar de frente: parece un cilindro que da vueltas.
+		n.transform = Transform3D(Basis(Vector3.BACK, s.r).scaled_local(Vector3(0.45 + 0.55 * absf(cos(s.f)), 1.0, 1.0) * float(s.k)), s.p)
+
 func _on_damaged(amount: float, _src: Vector3) -> void:
 	_noise = clampf(_noise + amount / maxf(mecha.max_health, 1.0) * 7.0, 0.3, 1.0)
 	_sway_v += Vector3(randf_range(-1.0, 1.0), randf_range(-1.0, 0.4), 0.0) * 0.7
@@ -146,6 +217,8 @@ func eye_position(origin: Vector3) -> Vector3:
 		Kind.TANK:
 			return origin + Vector3.UP * clampf(h * 0.52, 3.8, 5.4) + fwd * 1.6
 	var eye: Vector3 = origin + Vector3.UP * h * 0.80 + fwd * h * 0.15
+	if mecha.chassis != null and mecha.chassis.heavy_artillery:
+		eye -= Vector3(cos(rig.yaw), 0.0, -sin(rig.yaw)) * h * 0.09   # el obús del hombro derecho no tapa la mira
 	var neck: Node3D = mecha.get_pivot(&"Neck")
 	if neck != null and not mecha.is_gerwalk():
 		var dy: float = neck.global_position.y - (mecha.global_position.y + h * 0.80)
@@ -154,10 +227,16 @@ func eye_position(origin: Vector3) -> Vector3:
 
 func _process(delta: float) -> void:
 	var on: bool = active() and rig.fp_blend() > 0.75
-	if on != _was_on:
+	# E18: al cruzar el casco el robot no se dibuja en esta cámara; así no se ve por dentro.
+	var veil: bool = not on and rig.fp_blend() > 0.42
+	if on != _was_on or veil != _veiled:
+		if on and not _was_on:
+			_boot = 1.0
+			mecha.play_sfx(&"SFX_Charge", 0.0, -11.0, 1.9)   # el visor se enciende
 		_was_on = on
+		_veiled = veil
+		CombatFX.inside = on
 		visible = on
-		_boot = 1.0 if on else 0.0
 		_refresh_own()
 	if not on:
 		_glass.visible = false
@@ -171,6 +250,10 @@ func _process(delta: float) -> void:
 		_boot = 1.0   # la pantalla se reenciende al cambiar de forma
 	_boot = maxf(_boot - dt * 2.4, 0.0)
 	_noise = maxf(_noise - dt * 1.9, 0.0)
+	_mat.set_shader_parameter(&"flash", flash)
+	flash = 0.0 if flash < 0.02 else flash * exp(-17.0 * dt)
+	_flare = 0.0 if _flare < 0.03 else _flare * exp(-15.0 * dt)
+	_update_shells(dt)
 	_frame_to_view()
 	_update_sway(dt)
 	_update_feel(dt)
@@ -182,9 +265,11 @@ func _process(delta: float) -> void:
 	_mat.set_shader_parameter(&"energy", clampf(mecha.energy / maxf(mecha.max_energy, 1.0), 0.0, 1.0))
 	var crack: float = smoothstep(0.75, 0.10, hp)
 	var rotor: float = 1.0 if kind == Kind.HELI else 0.0
-	_glass.visible = gforce > 0.03 or rotor > 0.0 or crack > 0.01 or _noise > 0.01 or _boot > 0.0 or alert > 0.0
+	_glass.visible = _flare > 0.0 or gforce > 0.03 or rotor > 0.0 or crack > 0.01 or _noise > 0.01 or _boot > 0.0 or alert > 0.0
 	if _glass.visible:
 		_gmat.set_shader_parameter(&"crack", crack)
+		_gmat.set_shader_parameter(&"flare", _flare)
+		_gmat.set_shader_parameter(&"flare_at", Vector2(_flash_at.x, -_flash_at.y) / (2.0 * tan(deg_to_rad(rig.camera.fov) * 0.5)))
 		_gmat.set_shader_parameter(&"noise", _noise)
 		_gmat.set_shader_parameter(&"boot", _boot)
 		_gmat.set_shader_parameter(&"gforce", gforce)
@@ -292,7 +377,7 @@ func _update_sway(dt: float) -> void:
 	var l: Vector3 = (rig.camera.global_basis.inverse() * acc).limit_length(90.0)
 	var goal := Vector3(-l.x * 0.00035, -l.y * 0.0004, 0.0) * Settings.cockpit_bob
 	_sway_v += ((goal - _sway) * 120.0 - _sway_v * 13.0) * dt
-	_sway = (_sway + _sway_v * dt).limit_length(0.05)
+	_sway = (_sway + _sway_v * dt).limit_length(0.075)
 	_mesh.position = _sway
 	_mesh.rotation.z = -_sway.x * 0.8
 
@@ -302,10 +387,12 @@ func _refresh_own() -> void:
 		if is_instance_valid(n):
 			n.layers = 1
 	_hidden.clear()
-	rig.camera.set_cull_mask_value(19, not _was_on)
-	if not _was_on or mecha.visual == null:
+	rig.camera.set_cull_mask_value(19, not (_was_on or _veiled))
+	if not (_was_on or _veiled) or mecha.visual == null:
 		return
 	var roots: Array[Node] = []
+	if _veiled:
+		roots.append(mecha.visual)
 	var neck: Node3D = mecha.get_pivot(&"Neck")
 	if neck != null:
 		roots.append(neck)
@@ -316,6 +403,24 @@ func _refresh_own() -> void:
 		roots.append(mecha.robot_form)
 	for r: Node in roots:
 		for n: Node in r.find_children("*", "VisualInstance3D", true, false):
-			(n as VisualInstance3D).layers = OWN_LAYER
-			_hidden.append(n as VisualInstance3D)
+			_hide(n as VisualInstance3D)
+	# E18: el pecho propio tampoco se dibuja (en los colosos tapaba el tablero). Brazos y torretas, sí.
+	var chest: Node3D = mecha.get_pivot(&"Spine")
+	if _was_on and chest != null and mecha.mode == MechaController.Mode.ROBOT:
+		for n: Node in chest.find_children("*", "VisualInstance3D", true, false):
+			if not _is_gun_side(n, chest):
+				_hide(n as VisualInstance3D)
+
+func _hide(n: VisualInstance3D) -> void:
+	if n.layers != OWN_LAYER:
+		n.layers = OWN_LAYER
+		_hidden.append(n)
+
+static func _is_gun_side(n: Node, top: Node) -> bool:
+	while n != null and n != top:
+		var s := String(n.name)
+		if s.begins_with("Shoulder") or s.begins_with("Artillery"):
+			return true
+		n = n.get_parent()
+	return false
 

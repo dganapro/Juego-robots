@@ -51,6 +51,10 @@ uniform float jet_glow = 0.0;
 uniform vec3 jet_from = vec3(0.0);
 uniform vec3 jet_color : source_color = vec3(1.0, 0.62, 0.26);
 
+// E18: fogonazo de las armas propias sobre el casco (MechaController._update_flash).
+uniform float gun_glow = 0.0;
+uniform vec3 gun_from = vec3(0.0);
+
 varying float v_dmg;
 varying float v_modeled;  // 1 = pieza de Blender: detalle real, sin rejilla de paneles
 varying float v_ao;
@@ -167,6 +171,14 @@ void fragment() {
 		vec3 wn = normalize((INV_VIEW_MATRIX * vec4(NORMAL, 0.0)).xyz);
 		float jw = clamp(dot(wn, jl / sqrt(jd + 0.01)) * 0.7 + 0.3, 0.0, 1.0) / (1.0 + jd * 0.16);
 		emit += (col + 0.06) * jet_color * smoothstep(0.10, 0.45, jw) * jet_glow * 2.4;
+	}
+	if (gun_glow > 0.0) {
+		vec3 gl = gun_from - wpos;
+		float gd = dot(gl, gl);
+		vec3 gn = normalize((INV_VIEW_MATRIX * vec4(NORMAL, 0.0)).xyz);
+		// Envuelve el canto: desde atrás se ve el borde encendido del robot.
+		float gw = clamp(dot(gn, gl / sqrt(gd + 0.01)) * 0.6 + 0.4, 0.0, 1.0) / (1.0 + gd * 0.022);
+		emit += (col + 0.10) * vec3(1.0, 0.70, 0.34) * smoothstep(0.12, 0.40, gw) * gun_glow * 2.6;
 	}
 	EMISSION = emit;
 	RIM = v_par2.x;

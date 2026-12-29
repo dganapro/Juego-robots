@@ -4,7 +4,8 @@ extends RefCounted
 ##  · frame(kind): armazón en coordenadas de PANTALLA (x, y en −1..1 a z = −1; lo escala CockpitView).
 ##  · parts(kind): mandos e instrumentos en unidades cuadradas (1 = media altura de pantalla).
 ## UV2.x = superficie: 0 armazón · 1 filo encendido · 2 pantalla · 3 botones · 4 alarma ·
-## 5 horizonte · 6 velocímetro · 7 cuentavueltas · 9 goma · 10 pintura del robot. UV2.y = luz.
+## 5 horizonte · 6 velocímetro · 7 cuentavueltas · 8 franjas de aviso · 9 goma · 10 pintura del robot ·
+## 11 latón (casquillos). UV2.y = luz.
 
 const K := CockpitView.Kind
 static var _frames: Dictionary = {}
@@ -52,18 +53,29 @@ static func parts(kind: int) -> Array:
 # =====================================================================
 static func _robot(b: B) -> void:
 	for sd: float in [-1.0, 1.0]:
-		# Montantes: cara exterior oscura, cara interior clara y filo de luz.
-		b.quad([1.25 * sd, -1.1, 0.80, 0.93 * sd, -0.72, 0.95, 0.86 * sd, 1.1, 0.95, 1.25 * sd, 1.1, 0.80], 0, 0.34)
-		b.quad([0.93 * sd, -0.72, 0.95, 0.905 * sd, -0.70, 1.10, 0.835 * sd, 1.1, 1.10, 0.86 * sd, 1.1, 0.95], 0, 0.62)
-		b.quad([0.905 * sd, -0.55, 1.09, 0.900 * sd, -0.55, 1.09, 0.848 * sd, 0.78, 1.09, 0.853 * sd, 0.78, 1.09], 1, 1.0)
-		# Riostra del techo.
-		b.quad([0.86 * sd, 0.80, 1.0, 0.30 * sd, 0.985, 1.0, 0.30 * sd, 1.1, 1.0, 0.86 * sd, 0.90, 1.0], 0, 0.46)
+		# E18 · Montante blindado: viga gruesa inclinada, con ventanilla lateral por fuera.
+		b.quad([1.03 * sd, -0.74, 0.90, 0.88 * sd, -0.72, 0.95, 0.70 * sd, 1.15, 0.95, 0.85 * sd, 1.15, 0.90], 0, 0.40)
+		b.quad([0.88 * sd, -0.72, 0.95, 0.845 * sd, -0.70, 1.12, 0.665 * sd, 1.15, 1.12, 0.70 * sd, 1.15, 0.95], 0, 0.82)
+		b.quad([1.03 * sd, -0.74, 0.90, 1.055 * sd, -0.74, 1.05, 0.875 * sd, 1.15, 1.05, 0.85 * sd, 1.15, 0.90], 0, 0.22)
+		b.quad([0.838 * sd, -0.55, 1.11, 0.832 * sd, -0.55, 1.11, 0.705 * sd, 0.76, 1.11, 0.711 * sd, 0.76, 1.11], 1, 1.0)
+		# Refuerzos atornillados y franjas de aviso al pie.
+		for y: float in [-0.12, 0.42]:
+			var x: float = 0.955 - (y + 0.73) * 0.0963
+			b.quad([(x + 0.085) * sd, y - 0.055, 0.89, (x - 0.080) * sd, y - 0.040, 0.93, (x - 0.088) * sd, y + 0.040, 0.93, (x + 0.077) * sd, y + 0.025, 0.89], 0, 0.62)
+			for bx: float in [-0.055, 0.050]:
+				b.quad([(x + bx - 0.008) * sd, y - 0.020, 0.88, (x + bx + 0.008) * sd, y - 0.020, 0.88, (x + bx + 0.008) * sd, y + 0.008, 0.88, (x + bx - 0.008) * sd, y + 0.008, 0.88], 0, 1.5)
+		b.quad([1.028 * sd, -0.70, 0.885, 0.882 * sd, -0.68, 0.94, 0.872 * sd, -0.57, 0.94, 1.018 * sd, -0.59, 0.885], 8, 1.0)
+		# Marco exterior de la ventanilla.
+		b.quad([1.25 * sd, -0.74, 0.85, 1.13 * sd, -0.72, 0.88, 1.02 * sd, 1.15, 0.88, 1.25 * sd, 1.15, 0.85], 0, 0.26)
+		# Dintel: viga del techo con canto claro.
+		b.quad([1.25 * sd, 0.90, 0.92, 0.0, 0.925, 0.95, 0.0, 1.2, 0.85, 1.25 * sd, 1.2, 0.82], 0, 0.36)
+		b.quad([1.25 * sd, 0.865, 1.06, 0.0, 0.89, 1.08, 0.0, 0.925, 0.95, 1.25 * sd, 0.90, 0.92], 0, 0.20)
 		# Tablero: ala, borde superior y pantalla inclinada.
 		b.quad([1.25 * sd, -0.70, 0.92, 0.30 * sd, -0.665, 0.98, 0.36 * sd, -1.15, 0.72, 1.25 * sd, -1.15, 0.72], 0, 0.40)
 		b.quad([1.25 * sd, -0.665, 1.05, 0.27 * sd, -0.625, 1.10, 0.30 * sd, -0.665, 0.98, 1.25 * sd, -0.70, 0.92], 0, 0.74)
 		b.quad([0.90 * sd, -0.677, 1.03, 0.31 * sd, -0.652, 1.05, 0.31 * sd, -0.657, 1.04, 0.90 * sd, -0.682, 1.02], 1, 1.0)
 		b.quad([0.34 * sd, -0.70, 0.93, 0.50 * sd, -0.706, 0.92, 0.51 * sd, -0.80, 0.86, 0.36 * sd, -0.80, 0.86], 3, 1.0)
-		_alarm(b, 0.925 * sd, 0.885 * sd, 0.42)
+		_alarm(b, 0.905 * sd, 0.865 * sd, 0.12)
 	_console(b, -0.625, 0.80, 0.50)
 	b.quad([-0.30, 0.90, 0.95, 0.30, 0.90, 0.95, 0.34, 1.15, 0.85, -0.34, 1.15, 0.85], 0, 0.42)
 
@@ -88,8 +100,8 @@ static func _jet(b: B) -> void:
 		for i: int in 3:
 			var p: Array = arc[i]
 			var q: Array = arc[i + 1]
-			b.quad([p[0] * sd, p[1], 1.0, (p[0] - 0.035) * sd, p[1], 1.0, (q[0] - 0.035) * sd, q[1], 1.0, q[0] * sd, q[1], 1.0], 0, 0.62)
-			b.quad([(p[0] - 0.035) * sd, p[1], 1.0, (p[0] - 0.047) * sd, p[1], 1.02, (q[0] - 0.047) * sd, q[1], 1.02, (q[0] - 0.035) * sd, q[1], 1.0], 0, 1.05)
+			b.quad([p[0] * sd, p[1], 1.0, (p[0] - 0.060) * sd, p[1], 1.0, (q[0] - 0.060) * sd, q[1], 1.0, q[0] * sd, q[1], 1.0], 0, 0.62)
+			b.quad([(p[0] - 0.060) * sd, p[1], 1.0, (p[0] - 0.076) * sd, p[1], 1.02, (q[0] - 0.076) * sd, q[1], 1.02, (q[0] - 0.060) * sd, q[1], 1.0], 0, 1.05)
 		# Riel lateral de la burbuja.
 		b.quad([1.25 * sd, -0.66, 0.9, 1.0 * sd, -0.74, 0.95, 1.0 * sd, -0.80, 0.94, 1.25 * sd, -0.80, 0.88], 0, 0.60)
 		_alarm(b, 0.70 * sd, 0.66 * sd, -0.80)
@@ -141,7 +153,7 @@ static func _jeep(b: B) -> void:
 	b.quad([-0.62, -0.625, 1.07, -0.60, -0.635, 1.07, -0.10, -0.600, 1.07, -0.10, -0.593, 1.07], 9, 1.0)
 	b.quad([0.05, -0.625, 1.07, 0.07, -0.635, 1.07, 0.57, -0.600, 1.07, 0.57, -0.593, 1.07], 9, 1.0)
 	for sd: float in [-1.0, 1.0]:
-		b.quad([0.99 * sd, -0.66, 1.0, 0.945 * sd, -0.66, 1.02, 0.895 * sd, 0.90, 1.02, 0.94 * sd, 0.90, 1.0], 0, 0.80)
+		b.quad([1.03 * sd, -0.66, 1.0, 0.945 * sd, -0.66, 1.02, 0.895 * sd, 0.90, 1.02, 0.98 * sd, 0.90, 1.0], 0, 0.80)
 		b.quad([0.945 * sd, -0.66, 1.02, 0.930 * sd, -0.66, 1.04, 0.880 * sd, 0.90, 1.04, 0.895 * sd, 0.90, 1.02], 0, 1.35)
 		_alarm(b, 0.62 * sd, 0.58 * sd, -0.80)
 
@@ -180,6 +192,18 @@ static func _gauge(tag: int, r: float, at: Vector2) -> Dictionary:
 	var b := B.new()
 	b.flat([-r, -r, r, -r, r, r, -r, r], 0.0, tag, 1.0)
 	return {"mesh": b.done(), "at": at, "z": 0.70, "id": &"gauge"}
+
+## Casquillo: vaina de latón con culote y boca oscura (alto ≈ 1).
+static var _shell: ArrayMesh
+static func shell() -> ArrayMesh:
+	if _shell == null:
+		var b := B.new()
+		b.rod(Vector2(-0.46, 0.0), Vector2(0.30, 0.0), 0.150, 0.140, 0.0, 11, 1.0)
+		b.rod(Vector2(0.30, 0.0), Vector2(0.50, 0.0), 0.105, 0.100, 0.0, 11, 0.85)
+		b.rod(Vector2(-0.52, 0.0), Vector2(-0.45, 0.0), 0.172, 0.172, 0.002, 11, 0.75)
+		b.rod(Vector2(0.485, 0.0), Vector2(0.505, 0.0), 0.095, 0.095, 0.002, 9, 0.6)
+		_shell = b.done()
+	return _shell
 
 static func _stick() -> ArrayMesh:
 	var b := B.new()

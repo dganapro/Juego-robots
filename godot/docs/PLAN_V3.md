@@ -1019,3 +1019,14 @@ Referencia del usuario: un video con SPARE (vuelo, humo, escala) y un juego de m
 - **Carga de la habilidad** (`MeleeSystem.skill_charge`, 0 a 3): variar golpes +0,34, repetir +0,10, arrancar pieza +0,40 (Enjambre, la mitad). Cada nivel: +25 % de daño y +8 % de alcance al especial del robot (Berserker: +1 s). Cada golpe acorta la recarga 0,3 s. Sin pegar 5 s, se pierde. No afecta a las habilidades de vehículo. En línea el anillo solo lo ve el anfitrión.
 - Pruebas: filtro `piezas` (5). Capturas: `tools/snap_combat.tscn -- <carpeta> [doble] [piezas]`.
 - LevelBench `--missions=1`, semillas 3 y 6: 267 y 264 s, 0 caídas (E15: 189 y 240 s).
+
+## E18 · Las dos vistas, cabina y tercera persona, al mismo nivel (2026-12-28)
+Referencia del usuario: un video en cabina con arma enorme al lado, fogonazos y casquillos. Se mantiene el estilo cómic y el atardecer. B / cruceta derecha / CABINA siguen alternando y el juego recuerda la última vista. Los escenarios apocalípticos quedan para otra etapa.
+- **Señal única** (`WeaponSystem.muzzle_fired`): cada fogonazo propio, también el del segundo brazo. `MechaController._on_muzzle_fired` la reparte a cuerpo, casco, cámara y cabina. Solo aspecto: daño, cadencia y puntería no cambian.
+- **Cabina** (`CockpitMesh._robot`): montantes blindados inclinados con ventanilla lateral, dintel, refuerzos y franjas de aviso (superficie 8). El pecho propio no se dibuja (en los colosos tapaba el tablero). `MechaPose._update_cockpit_arms` sube y acerca los hombros solo mirando desde dentro (`COCKPIT_ARM`); el disparo sigue saliendo de la boca visible. En el M-9 el ojo se corre a la izquierda para que el obús no tape la mira.
+- **Disparo en cabina** (`CockpitView.on_shot`): luz sobre el tablero del lado del arma (`flash` en `cockpit.gdshader`), velo cálido solo con el cañón, y casquillos frente al vidrio (9; 4 en celular). `CombatFX.inside` achica y acorta el humo para no tapar la mira.
+- **Tercera persona**: `MechaPose.recoil` (el hombro que dispara se va atrás, el pecho cede), `gun_glow` en `mecha_hull` (fogonazo sobre el casco, sin luces) y un resplandor dibujado por delante del robot, que antes tapaba su propia boca.
+- **Cámara** (`CameraRig.gun_kick`, `footstep`): muelle que gira solo la imagen; la mira sale de `pitch_node` y no se desvía. Con "Balanceo de la cabina" en 0, dentro de la cabina no se mueve nada, tampoco por explosiones.
+- **Cambio de vista**: arco por encima del hombro, robot oculto al cruzar el casco (`_veiled`), encendido del visor con sonido y, al salir, la cámara se abre de más un momento (`reveal_spring`).
+- Pruebas: filtro `vistas` (3). Capturas: `tools/snap_vistas.tscn -- <carpeta> [chasis,…]` con `--fixed-fps 60`.
+- Límite: en línea, el invitado no ve estos efectos de sus propios disparos. Pendiente: FPS reales en celular y PC, y opinión del usuario (mareo, cantidad de fogonazo).

@@ -307,6 +307,8 @@ var _rotor_spin: float = 0.0
 ## Kage-Pyro: alas-bufanda del planeador (ondulan en vuelo).
 var _scarf_wings: Array[Node3D] = []
 var _arm_kick: float = 0.0
+var _flash_k: float = 0.0
+var _flash_from: Vector3 = Vector3.ZERO
 var _stagger_pose: float = 0.0
 var _anim_time: float = 0.0
 var _anim_accel: Vector3 = Vector3.ZERO
@@ -393,6 +395,7 @@ func _ready() -> void:
 	var ws := get_node_or_null("WeaponSystem") as WeaponSystem
 	if ws != null and not ws.heat_changed.is_connected(_on_weapon_heat):
 		ws.heat_changed.connect(_on_weapon_heat)
+		ws.muzzle_fired.connect(_on_muzzle_fired)
 	if chassis != null:
 		# Con modelos .glb el Visual se arma en ejecución (la escena guarda solo el
 		# fallback procedural): así los materiales compartidos y el culling se aplican.
@@ -785,6 +788,7 @@ func _update_timers(delta: float) -> void:
 	aim_hold_time = maxf(aim_hold_time - delta, 0.0)
 	invulnerable_time = maxf(invulnerable_time - delta, 0.0)
 	_arm_kick = move_toward(_arm_kick, 0.0, delta * 4.0)
+	_update_flash(delta)
 	if _residue > 0.0:
 		_residue = maxf(_residue - delta * 0.02, 0.0)
 		_update_residue_material()
@@ -1406,6 +1410,36 @@ func notify_fire(heavy: bool) -> void:
 			if is_on_floor():
 				FX.dust(global_position, 0.5 * sqrt(mass))
 		play_sfx(&"SFX_Landing", 0.05, -9.0, 0.7)
+
+## E18 · El cuerpo acusa cada tiro propio: el hombro de esa arma se va atrás, el casco se ilumina
+## con el fogonazo y la cámara (o la cabina) lo encaja. Solo aspecto: no toca puntería ni daño.
+func _on_muzzle_fired(muzzle: Node3D, dir: Vector3, heavy: bool, color: Color, shell: bool) -> void:
+	var side: float = 1.0 if to_local(muzzle.global_position).x >= 0.0 else -1.0
+	if mode == Mode.ROBOT:
+		_pose.recoil(side, heavy)
+	_flash_k = 1.0 if heavy else maxf(_flash_k, 0.6)
+	_flash_from = muzzle.global_position
+	if is_ai or camera_rig.remote_control:
+		return
+	camera_rig.gun_kick(side, heavy)
+	if camera_rig.fp_blend() < 0.5 and camera_rig.camera.current:
+		# Desde atrás el propio robot tapa la boca: el resplandor se dibuja por delante de él,
+		# en el mismo punto de la pantalla y a escala, como la luz que desborda en una foto.
+		var eye: Vector3 = camera_rig.camera.global_position
+		var to: Vector3 = muzzle.global_position + dir - eye
+		var near: float = minf(6.0 / maxf(to.length(), 6.0), 1.0)
+		FX.hit_flash(eye + to * near, (16.0 if heavy else 8.0) * near, color.lerp(Color(1.0, 0.66, 0.30), 0.7) * (0.55 if heavy else 0.45), 0.15 if heavy else 0.06, false)
+	if camera_rig.cockpit != null:
+		camera_rig.cockpit.on_shot(muzzle.global_position, heavy, color, shell)
+
+## Luz del fogonazo sobre el casco, en el shader: sin luces dinámicas.
+func _update_flash(delta: float) -> void:
+	if _flash_k <= 0.0:
+		return
+	for mat: ShaderMaterial in hull_materials():
+		mat.set_shader_parameter(&"gun_glow", _flash_k)
+		mat.set_shader_parameter(&"gun_from", _flash_from)
+	_flash_k = 0.0 if _flash_k < 0.03 else _flash_k * exp(-22.0 * delta)
 
 ## La pose de espada la controla MeleeAttack: t = 0..1 del golpe, sweep = dirección.
 func set_melee_pose(active: bool, t: float = 0.0, sweep: int = 1, spin: float = 0.0) -> void:
@@ -2031,7 +2065,7 @@ func _crush(at: Vector3, r: float, dmg: float) -> int:
 func _on_footstep(left: bool) -> void:
 	play_sfx(&"SFX_Footstep", 0.08, 0.0, 1.0 / sqrt(mass))
 	GameFeelManager.add_trauma(footstep_trauma * sqrt(mass))
-	camera_rig.impulse(Vector3(0.0, -0.17 * mass, 0.0))
+	camera_rig.footstep(left, mass)
 	if mass >= 1.15:   # los pesados suman un golpe grave bajo la pisada
 		play_sfx(&"SFX_Landing", 0.06, -13.0 + 3.0 * mass, 0.75)
 	var foot := _foot_fx.get(left) as Node3D

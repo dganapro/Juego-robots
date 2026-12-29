@@ -74,6 +74,9 @@ var _aim: float = 0.0
 var _twist: float = 0.0                 # sacudida del torso por golpes (muelle)
 var _twist_v: float = 0.0
 var _was_ground: bool = true
+var _arm_up: float = 0.0
+var _arm_moved: bool = false
+var _sho_rest: Array[Vector3] = []
 var _t: float = 0.0
 
 func _init(mecha: MechaController) -> void:
@@ -99,6 +102,9 @@ func bind() -> void:
 	for list: Array in [[_pel, _spine, _neck], _hip, _knee, _ank, _sho, _elb]:
 		if list.has(null):
 			return
+	_sho_rest.assign(_sho.map(func(n: Node3D) -> Vector3: return n.position))
+	_arm_up = 0.0
+	_arm_moved = false
 	_yoke = m.visual.find_child("ArtilleryYoke", true, false) as Node3D
 	_katana = m.visual.find_child("Katana", true, false) as Node3D
 	_sword_arm = 1 if _katana != null else 0
@@ -139,6 +145,11 @@ func neutral() -> void:
 	_pel.position.y = _pel_y
 	_pel.rotation = Vector3.ZERO
 	_spine.position.y = _spine_y
+	if _arm_moved:
+		_arm_up = 0.0
+		_arm_moved = false
+		for i: int in 2:
+			_sho[i].position = _sho_rest[i]
 	for i: int in 2:
 		_sho[i].rotation.y = 0.0
 		_hip[i].rotation.z = 0.0
@@ -169,6 +180,30 @@ func flinch(push: Vector3, strength: float) -> void:
 	_tilt_v += Vector2(l.z, -l.x) * 5.2 * k
 	_twist_v += (4.5 if l.x + l.z * 0.3 > 0.0 else -4.5) * k
 	_bounce_v -= 1.6 * k
+
+## E18 · Retroceso del arma: el hombro que dispara se va atrás, el pecho cede y las rodillas lo
+## absorben. La ráfaga suma poco por tiro para no sacar el cañón de la mira.
+func recoil(side: float, heavy: bool) -> void:
+	if not ok:
+		return
+	var k: float = 1.0 / sqrt(maxf(m.mass, 0.1))
+	_twist_v -= side * (4.2 if heavy else 0.24) * k
+	_tilt_v.x += (3.6 if heavy else 0.22) * k
+	_bounce_v -= (3.4 if heavy else 0.16) * k
+
+## E18 · En cabina el arma va alta y cerca del vidrio, como un cañón montado al lado del piloto.
+## Mueve solo el hombro propio mientras se mira desde dentro; el disparo sigue saliendo de la boca.
+const COCKPIT_ARM := Vector3(-0.030, 0.045, -0.035)   # adentro, arriba, adelante (× estatura)
+func _update_cockpit_arms(delta: float) -> void:
+	var on: bool = m.camera_rig.cockpit != null and m.camera_rig.cockpit.visible and not m.is_ai and not m.loadout.blade_active()
+	_arm_up = move_toward(_arm_up, 1.0 if on else 0.0, delta * 6.0)
+	if _arm_up <= 0.0 and not _arm_moved:
+		return
+	_arm_moved = _arm_up > 0.0
+	var h: float = (m.chassis.height if m.chassis != null else 8.0) / _scale
+	for i: int in 2:
+		var side: float = -1.0 if i == 0 else 1.0
+		_sho[i].position = _sho_rest[i] + Vector3(side * COCKPIT_ARM.x, COCKPIT_ARM.y, COCKPIT_ARM.z) * h * smoothstep(0.0, 1.0, _arm_up)
 
 ## Muerte: las rodillas ceden y los brazos quedan sueltos. t = 0..1.
 func collapse(t: float, delta: float) -> void:
@@ -222,6 +257,7 @@ func update(delta: float, tuck: float, melee: Dictionary) -> void:
 		_melee_stride = melee.stride
 	_update_legs(delta, speed, ground, tuck)
 	_update_torso(delta, sm, speed, melee)
+	_update_cockpit_arms(delta)
 	_update_arms(delta, sm, speed, ground, melee)
 	_update_plates(delta)
 	_update_pauldrons()
