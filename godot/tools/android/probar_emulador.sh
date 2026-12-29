@@ -10,6 +10,7 @@ vivo() { adb shell pidof $PKG > /dev/null || { echo "EL JUEGO SE CERRÓ ($1)"; a
 
 adb install -r "$1" || exit 1
 adb shell settings put global hide_error_dialogs 1   # el escritorio del emulador se cuelga y su aviso tapa el juego
+sleep 60   # ese ajuste y el fin del arranque reconfiguran las ventanas: abrir el juego con todo quieto
 adb logcat -c
 adb shell monkey -p $PKG -c android.intent.category.LAUNCHER 1 > /dev/null
 for i in $(seq 12); do sleep 10; vivo "arranque $i"; done
