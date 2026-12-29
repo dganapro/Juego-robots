@@ -1038,3 +1038,4 @@ Referencia del usuario: un video en cabina con arma enorme al lado, fogonazos y 
 - **Franjas y toberas** (`ChassisBuilder._sober_trim`, meta `trim` del visual): material propio, apagado en reposo y caliente al empujar. Siguen encendidos ojos, visor, sensores y faros. Firelord conserva su fuego.
 - Los aliados y el piloto de LevelBench sacan la espada de cerca y vuelven a las armas de lejos.
 - Pruebas: filtro `sobrio` (3). El runner saca la espada solo al pulsar un golpe (`_arm_for`); la regla se prueba a mano.
+- **Revisión en la build web, modo celular (2026-12-29)**: la guía de botones ya no promete espada al tocar ATAQUE con las armas, y la radio del escuadrón sale bajo "Primeros pasos" en vez de taparlo (`MissionHUD.radio_rect`).

@@ -400,7 +400,7 @@ static func touch_help(id: StringName, c: ChassisData, form: int) -> String:
 	var fly: bool = flies(c, form)
 	match id:
 		&"fire":
-			return "Mantén: ráfaga. Un toque con enemigo cerca: espada" if Settings.touch_layout.is_moba() and form != VEHICLE else "Mantén para ráfaga"
+			return "Mantén: ráfaga. Con la espada en mano, golpea" if Settings.touch_layout.is_moba() and form != VEHICLE else "Mantén para ráfaga"
 		&"melee", &"melee_air":
 			return "Toque: combo. Mantener: golpe pesado"
 		&"heavy":

@@ -246,6 +246,7 @@ func _run_only(group: String) -> void:
 			await _test_pilot_profile()
 			await _test_workshop()
 			_test_radio_and_music()
+			await _test_radio_below_coach()
 		"guerra":
 			await _test_war_shots()
 			await _test_war_blade()
@@ -9268,6 +9269,39 @@ func _test_workshop() -> void:
 	_pilot_end()
 	_check("Taller: cabe en el hangar en tres tamaños de pantalla, muestra piezas y pinturas y arma el kit",
 		fits and opens and inside and kit and closes, "cabe %s · abre %s · dentro %s · kit %s · cierra %s" % [fits, opens, inside, kit, closes])
+
+## En celular la voz del escuadrón no tapa "Primeros pasos" ni llega a la mira.
+func _test_radio_below_coach() -> void:
+	await _reset_gv3()
+	var hud := main.get_node("HUD") as HUD
+	_tc_on()
+	var touch0: bool = hud._touch_layout_on
+	hud._touch_layout_on = true
+	var md := MissionDirector.new()
+	var mh := MissionHUD.new()
+	hud.add_child(mh)
+	mh.bind(hud, md)
+	var was: bool = hud.coach.active
+	hud.coach.active = true
+	hud.coach.visible = true
+	# Medidas del celular: el panel va bajo el riel de botones (TutorialCoach._process).
+	hud.coach.size = Vector2(TutorialCoach.W, TutorialCoach.TITLE_H + TutorialCoach.STEPS.size() * TutorialCoach.ROW + TutorialCoach.FOOT)
+	hud.coach.position = Vector2((hud.root_size().x - TutorialCoach.W) * 0.5, 128.0)
+	var c: Rect2 = hud.coach.get_global_rect()
+	var r: Rect2 = mh.get_global_transform() * mh.radio_rect()
+	var touch: bool = hud.touch_layout_active()
+	hud._touch_layout_on = touch0
+	hud.coach.active = was
+	hud.coach.visible = was
+	mh.free()
+	md.free()
+	_tc_off()
+	_check("Radio: en celular queda bajo Primeros pasos sin taparlo y por encima del centro de la mira",
+		touch and not r.intersects(c) and r.position.y >= c.end.y and r.end.y < mh_center_y(hud),
+		"táctil %s · pasos hasta %.0f · radio %.0f a %.0f · centro %.0f" % [touch, c.end.y, r.position.y, r.end.y, mh_center_y(hud)])
+
+func mh_center_y(hud: HUD) -> float:
+	return hud.get_viewport().get_visible_rect().size.y * 0.5
 
 func _test_radio_and_music() -> void:
 	var bad: PackedStringArray = []

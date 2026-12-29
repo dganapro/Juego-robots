@@ -149,6 +149,9 @@ func radio_rect() -> Rect2:
 	if hud.touch_layout_active() or hud.in_cockpit():
 		var top: Rect2 = panel_rect()
 		y = top.position.y + (top.size.y + 8.0 * k if mission.state != "" else 0.0)
+		if hud.coach != null and hud.coach.active and hud.coach.visible:   # bajo "Primeros pasos", sin taparlo
+			var below: Rect2 = get_global_transform().affine_inverse() * hud.coach.get_global_rect()
+			y = maxf(y, below.end.y + 6.0 * k)
 	var w: float = minf(RADIO_W * k, size.x - 860.0 if size.x > 1500.0 else size.x * 0.44)
 	return Rect2((size.x - w) * 0.5, y, w, h)
 
