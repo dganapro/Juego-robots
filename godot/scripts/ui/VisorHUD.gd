@@ -526,6 +526,9 @@ class Radar extends Control:
 			var g: Vector2 = c + project(me, hud.mission.reactor.global_position, rig.yaw, VisorHUD.RADAR_RANGE) * rr
 			draw_circle(g, 6.0 * s, Color(0.4, 0.95, 1.0))
 			draw_arc(g, 9.0 * s, 0.0, TAU, 16, Color(0.4, 0.95, 1.0, 0.7), 2.0)
+		if hud.mission != null and hud.mission.kind == "sweep" and hud.mission.state == "travel":   # próximo sector
+			var g2: Vector2 = c + project(me, hud.mission.sector()[1], rig.yaw, VisorHUD.RADAR_RANGE) * rr
+			draw_arc(g2, 8.0 * s, 0.0, TAU, 16, Color(0.4, 0.95, 1.0), 2.5)
 		var t: float = 7.0 * s
 		var turn: float = -angle_difference(rig.yaw, hud.mecha.facing_yaw)
 		var tri := PackedVector2Array([Vector2(0, -t), Vector2(t * 0.65, t * 0.75), Vector2(0, t * 0.35), Vector2(-t * 0.65, t * 0.75)])

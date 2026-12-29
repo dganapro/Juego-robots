@@ -1,0 +1,8 @@
+[gd_resource type="ShaderMaterial" format=3]
+
+[ext_resource type="Shader" path="res://art/env/far.gdshader" id="1_yxhxu"]
+
+[resource]
+render_priority = 0
+shader = ExtResource("1_yxhxu")
+shader_parameter/tint = Color(0.62, 0.64, 0.74, 1)

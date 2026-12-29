@@ -137,6 +137,7 @@ func start(p_level: LevelData = null) -> void:
 	points = {"kills": 0, "chain": 0, "time": 0, "clear": 0, "flawless": 0}
 	_time_points = 0.0
 	Zombie.threat = 1.0
+	ArenaMap.sky = ArenaMap.SKY
 	combat_time = 0.0
 	wave = 0
 	kills = 0
@@ -150,6 +151,7 @@ func start_endurance() -> void:
 		return
 	start()
 	endurance = true
+	ArenaMap.sky = ArenaMap.SKY_ENDURANCE
 	lives = LIVES
 
 func chain_mult() -> float:
@@ -309,7 +311,7 @@ func _recall_strays(delta: float) -> void:
 	var cam: Camera3D = get_viewport().get_camera_3d()
 	if cam != null and cam.is_position_in_frustum(z.global_position) and cam.global_position.distance_to(z.global_position) < 260.0:
 		return
-	var p: Vector3 = _pick_spawn_point()
+	var p: Vector3 = _pick_spawn_point(true)
 	z.global_position = p + (Vector3.UP * 14.0 if z is DroneZombie else Vector3.ZERO)
 	z.velocity = Vector3.ZERO
 	z.reset_physics_interpolation()
@@ -435,6 +437,8 @@ func _spawn_one() -> void:
 	var z: Zombie = _take_from_pool(id)
 	z.skill = skill_for(wave)
 	z.activate(_pick_spawn_point() + Vector3(randf_range(-4.0, 4.0), 0.0, randf_range(-4.0, 4.0)))
+	if z is DroneZombie and not endurance and randf() < 0.35:
+		(z as DroneZombie).fly_high()
 	_alive.append(z)
 	_budget -= data.threat_cost
 	alive_changed.emit(_alive.size(), _budget)
@@ -522,7 +526,14 @@ func _on_zombie_died(z: Zombie) -> void:
 	alive_changed.emit(_alive.size(), _budget)
 
 ## Prefiere puntos lejos de los jugadores y fuera de la vista de la cámara.
-func _pick_spawn_point() -> Vector3:
+## recall: el punto es para devolver a un perdido, así que manda el jugador y no el sector.
+func _pick_spawn_point(recall: bool = false) -> Vector3:
+	if mission != null and not recall:
+		var area: Array = mission.spawn_area()
+		if not area.is_empty():
+			var at: Vector3 = _pick_in_area(area[0], area[1])
+			if at != Vector3.INF:
+				return at
 	if _spawn_points.is_empty():
 		var a: float = randf() * TAU
 		return Vector3(cos(a), 0.0, sin(a)) * 100.0
@@ -552,6 +563,33 @@ func _pick_spawn_point() -> Vector3:
 			best_score = s
 			best = pos
 	return best
+
+## Aparición dentro de un sector: a más de AREA_GAP de los jugadores y mejor a su espalda.
+const AREA_GAP: float = 42.0
+func _pick_in_area(center: Vector3, radius: float) -> Vector3:
+	var cam: Camera3D = get_viewport().get_camera_3d()
+	var best: Vector3 = Vector3.INF
+	var best_score: float = -INF
+	for sp: Node3D in _spawn_points:
+		var pos: Vector3 = sp.global_position
+		if Vector2(pos.x - center.x, pos.z - center.z).length() > radius:
+			continue
+		var s: float = randf() * 40.0
+		var near: bool = false
+		for pl: Node in get_tree().get_nodes_in_group(&"player"):
+			near = near or pos.distance_to((pl as Node3D).global_position) < AREA_GAP
+		if near:
+			continue
+		if cam != null and (-cam.global_basis.z).dot((pos - cam.global_position).normalized()) < 0.3:
+			s += 25.0
+		if s > best_score:
+			best_score = s
+			best = pos
+	return best
+
+## Lo que queda por soltar en esta oleada (lo reparte la misión entre sectores).
+func budget_left() -> int:
+	return _budget
 
 # =====================================================================
 # Progreso persistente

@@ -14,4 +14,5 @@ python3 tools/web/package_web.py
 # Versión instalable para GitHub Pages (pantalla completa real en celular)
 mkdir -p build/pwa
 "$GODOT" --headless --path . --export-release "Web PWA" build/pwa/index.html >/dev/null 2>&1
+"$GODOT" --headless --main-pack build/pwa/index.pck -s tools/check_export.gd
 python3 tools/web/package_web.py --pages

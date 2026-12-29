@@ -6,6 +6,20 @@ extends Node3D
 
 ## Media arena en metros: los muros están en ±HALF.
 const HALF: float = 240.0
+## Techo de vuelo (m). Resistencia conserva el de siempre: el TOP compara partidas iguales.
+const SKY: float = 140.0
+const SKY_ENDURANCE: float = 70.0
+static var sky: float = SKY
+
+## Sectores que se despejan uno tras otro (misión "sweep"): [nombre, centro, radio, "ve a…"].
+const CENTER: int = 0
+const SECTORS: Array = [
+	["CENTRO", Vector3(0.0, 0.0, 0.0), 125.0, "VE AL CENTRO"],
+	["PUERTO SECO", Vector3(180.0, 0.0, 0.0), 85.0, "VE AL PUERTO SECO"],
+	["BARRIO ALTO", Vector3(0.0, 0.0, 165.0), 85.0, "VE AL BARRIO ALTO"],
+	["AERÓDROMO", Vector3(-180.0, 0.0, 0.0), 90.0, "VE AL AERÓDROMO"],
+	["PLANTA NORTE", Vector3(0.0, 0.0, -160.0), 85.0, "VE A LA PLANTA NORTE"],
+]
 const CELL: float = 4.0
 const N: int = 120
 ## Radio del cuerpo que tiene que caber por el paso (m).

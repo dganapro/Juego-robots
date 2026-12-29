@@ -133,7 +133,7 @@ func _seek() -> void:
 	var me: Vector3 = _gv3.global_position
 	_goal = me
 	if _mission.state == "travel":
-		_goal = MissionDirector.REACTOR
+		_goal = (_mission.sector()[1] as Vector3) if _mission.kind == "sweep" else MissionDirector.REACTOR
 	elif not _mission.targets.is_empty():
 		for t: MissionTarget in _mission.targets:
 			if is_instance_valid(t) and me.distance_to(t.global_position) < best:

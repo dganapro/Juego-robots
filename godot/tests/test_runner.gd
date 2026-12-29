@@ -241,6 +241,9 @@ func _run_only(group: String) -> void:
 			await _test_mission_defend()
 			await _test_mission_chase()
 			await _test_mission_beacons()
+			await _test_mission_sweep()
+			await _test_sky_and_walls()
+			_test_far_city()
 			await _test_boss_stages()
 			await _test_boss_cinema()
 			await _test_pilot_profile()
@@ -9119,6 +9122,124 @@ func _test_mission_beacons() -> void:
 	await _mission_teardown(m)
 	_check("Misión 4: tres balizas en alto cuya cúpula frena lo que viene de fuera", three and stands and is_equal_approx(outside, 10.0) and is_equal_approx(inside, 100.0) and won,
 		"tres %s · apoyadas %s · fuera %.0f · dentro %.0f · gana %s" % [three, stands, outside, inside, won])
+
+## Mata a todos los vivos de la oleada, como si cayeran peleando.
+func _clear_alive(d: WaveDirector) -> void:
+	for a: Zombie in d._alive.duplicate():
+		a.deactivate()
+	d._alive.clear()
+
+func _test_mission_sweep() -> void:
+	await _reset_gv3()
+	var m: MissionDirector = await _mission_setup()
+	var d := main.get_node("WaveDirector") as WaveDirector
+	d.wave = 0
+	d._begin_wave()
+	await _frames(60)
+	var first: bool = m.kind == "sweep" and m.state == "active" and m.sector()[0] == "CENTRO" and not d._alive.is_empty()
+	# El centro suelta solo su parte; al caer todos, toca el distrito y nadie aparece hasta llegar.
+	for i: int in 40:
+		_clear_alive(d)
+		await _frames(6)
+		if m.state == "travel":
+			break
+	var left: int = d.budget_left()
+	await _frames(90)
+	var waits: bool = m.state == "travel" and m.step == 1 and left > 0 and d.budget_left() == left and d._alive.is_empty() and m.markers().size() == 1
+	var c: Vector3 = m.sector()[1]
+	gv3.global_position = c + Vector3(-40.0, 0.0, 0.0)
+	await _frames(20)
+	var inside: bool = m.state == "active" and m.targets.size() == 1
+	var worst: float = 0.0
+	var close: float = INF
+	for i: int in 60:
+		var p: Vector3 = d._pick_spawn_point()
+		worst = maxf(worst, p.distance_to(c))
+		close = minf(close, p.distance_to(gv3.global_position))
+	var placed: bool = worst <= float(m.sector()[2]) and close >= WaveDirector.AREA_GAP
+	# El repetidor retiene la oleada; en el aire es un blanco fijable y con el tiempo baja.
+	var r: MissionTarget = m.targets[0]
+	var up: bool = r.global_position.y > 70.0 and r.is_targetable() and MissionTarget.relay_altitude(MissionTarget.RELAY_S + 20.0) < 35.0
+	for i: int in 30:
+		_clear_alive(d)
+		d._budget = 0
+		await _frames(3)
+	var holds: bool = d.wave == 1 and d.phase != WaveDirector.Phase.INTERMISSION
+	r.take_damage(99999.0, r.get_aim_point(), Vector3.ZERO, true, gv3.global_position)
+	for i: int in 10:
+		_clear_alive(d)
+		d._budget = 0
+		await _frames(3)
+	var won: bool = m.state == "done" and d.phase == WaveDirector.Phase.INTERMISSION
+	(main.get_node("HUD") as HUD)._close_picker()
+	d._pending_picks.clear()
+	# Quien no viaja no se queda solo: a los TRAVEL_MAX s la horda sale alrededor de él.
+	await _reset_gv3()
+	d.level = null
+	d.wave = 5
+	d._begin_wave()
+	var three: bool = m.sectors.size() == 3 and m.state == "travel"
+	m._t = MissionDirector.TRAVEL_MAX + 1.0
+	await _frames(10)
+	var late: bool = m.state == "active" and m.spawn_area().is_empty()
+	# Resistencia: ni sectores ni techo nuevo.
+	d.start_endurance()
+	d._begin_wave()
+	var same: bool = m.kind == "" and is_equal_approx(ArenaMap.sky, 70.0)
+	d.endurance = false
+	d.start()
+	same = same and is_equal_approx(ArenaMap.sky, 140.0)
+	await _mission_teardown(m)
+	_check("Misión 1: la oleada se reparte entre sectores, espera a que llegues, el repetidor aéreo la retiene y nadie se atasca; Resistencia no cambia",
+		first and waits and inside and placed and up and holds and won and three and late and same,
+		"centro %s · espera %s · llega %s · aparecen %s (%.0f m, %.0f m) · repetidor %s · retiene %s · gana %s · tres %s · tarde %s · resistencia %s" % [
+			first, waits, inside, placed, worst, close, up, holds, won, three, late, same])
+
+func _test_sky_and_walls() -> void:
+	var top: Array[float] = []
+	for sky: float in [ArenaMap.SKY_ENDURANCE, ArenaMap.SKY]:
+		ArenaMap.sky = sky
+		await _reset_gv3(Vector3(0.0, 0.0, 60.0))
+		_clear_build(gv3.get_node("Build") as BuildManager)
+		gv3.complete_transform(MechaController.Mode.JET)
+		gv3.global_position = Vector3(0.0, 50.0, 60.0)
+		gv3.state_machine.transition_to(&"FlightMode")
+		gv3.camera_rig.yaw = 0.0
+		var y: float = 0.0
+		Input.action_press(IN.MOVE_FORWARD)
+		for i: int in 420:
+			gv3.camera_rig.pitch = deg_to_rad(60.0)
+			gv3.global_position.x = 0.0
+			gv3.global_position.z = 60.0
+			await _frames(1)
+			y = maxf(y, gv3.global_position.y)
+		top.append(y)
+		_release_all()
+	# Por encima del muro choca con el borde del mapa y sigue volando.
+	gv3.global_position = Vector3(210.0, 90.0, 0.0)
+	gv3.camera_rig.yaw = -PI * 0.5
+	gv3.camera_rig.pitch = 0.0
+	Input.action_press(IN.MOVE_FORWARD)
+	await _seconds(2.0)
+	_release_all()
+	var x: float = gv3.global_position.x
+	var flies: bool = gv3.global_position.y > 60.0
+	gv3.complete_transform(MechaController.Mode.ROBOT)
+	await _reset_gv3()
+	_check("Vuelo: techo de 140 m (70 en Resistencia) y por encima del muro no se sale del mapa",
+		top[0] > 66.0 and top[0] < 115.0 and top[1] > 130.0 and top[1] < 146.0 and x > 225.0 and x < ArenaMap.HALF and flies,
+		"70 → %.0f m · 140 → %.0f m · borde x %.0f · sigue en vuelo %s" % [top[0], top[1], x, flies])
+
+func _test_far_city() -> void:
+	var far := _arena().get_node_or_null("Decor/FarCity") as MeshInstance3D
+	var ok: bool = far != null and far.mesh.get_surface_count() == 1 and far.cast_shadow == GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	var tris: int = 0
+	var box := AABB()
+	if ok:
+		tris = (far.mesh.surface_get_arrays(0)[Mesh.ARRAY_VERTEX] as PackedVector3Array).size() / 3
+		box = far.mesh.get_aabb()
+	_check("Mapa: el fondo lejano es una sola llamada de dibujo, liviano y dentro de la vista de la cámara",
+		ok and tris < 10000 and box.size.x > 1800.0 and box.size.x < 2400.0, "%d triángulos · %s" % [tris, box.size])
 
 func _spawn_test_boss(at: Vector3) -> BossZombie:
 	var d := main.get_node("WaveDirector") as WaveDirector

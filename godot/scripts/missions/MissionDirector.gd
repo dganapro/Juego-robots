@@ -1,6 +1,7 @@
 class_name MissionDirector
 extends Node
-## Objetivos dentro de las oleadas: defender el reactor, cazar el transporte y romper las balizas.
+## Objetivos dentro de las oleadas: despejar sectores, defender el reactor, cazar el transporte y
+## romper las balizas.
 ## El WaveDirector pregunta aquí si puede soltar enemigos (holds_spawn) y si la oleada puede
 ## terminar (blocks_clear). Solo en partida local: en línea no hay misiones ni Coloso.
 
@@ -15,12 +16,13 @@ const BEACONS: Array[Vector3] = [Vector3(-78.0, 18.0, 152.0), Vector3(78.0, 18.0
 const REACTOR_HP: float = 2600.0
 const TRUCK_HP: float = 1500.0
 const BEACON_HP: float = 620.0
+const RELAY_HP: float = 340.0
 ## A esta distancia del reactor la defensa empieza; si nadie llega, empieza igual a los TRAVEL_MAX s.
 const ARRIVE: float = 62.0
 const TRAVEL_MAX: float = 32.0
 const REINFORCE_S: float = 9.0
-## Supervivencia: las oleadas 2, 3 y 4 de cada cinco traen objetivo.
-const CYCLE: PackedStringArray = ["", "", "defend", "chase", "beacons"]
+## Supervivencia: la 5.ª de cada cinco es el Coloso; las demás traen objetivo.
+const CYCLE: PackedStringArray = ["", "sweep", "defend", "chase", "beacons"]
 
 var director: WaveDirector
 var mecha: MechaController
@@ -34,6 +36,11 @@ var _t: float = 0.0
 var _refill: float = 0.0
 var _said: Dictionary = {}
 var _boss: BossZombie
+## Barrido: índices de ArenaMap.SECTORS por orden, el que toca y la amenaza total de la oleada.
+var sectors: Array[int] = []
+var step: int = 0
+var _total: int = 0
+var _arrived: bool = false
 
 func bind(d: WaveDirector, m: MechaController) -> void:
 	director = d
@@ -58,13 +65,55 @@ func say(id: String, once: bool = true) -> void:
 # Lo que pregunta el WaveDirector
 # =====================================================================
 func holds_spawn() -> bool:
-	return (kind == "defend" and state == "travel") or (is_instance_valid(_boss) and _boss.active and _boss.entering)
+	return (kind in ["defend", "sweep"] and state == "travel") or (kind == "sweep" and _sector_spent()) or (is_instance_valid(_boss) and _boss.active and _boss.entering)
 
 func blocks_clear() -> bool:
-	return kind in ["chase", "beacons"] and state == "active"
+	return (kind in ["chase", "beacons"] and state == "active") or (kind == "sweep" and not targets.is_empty())
 
 func spawn_focus() -> Node3D:
 	return reactor if kind == "defend" and state == "active" and is_instance_valid(reactor) else null
+
+## Dónde sale la horda: [centro, radio]. Vacío = alrededor del jugador, como siempre.
+func spawn_area() -> Array:
+	if state != "active":
+		return []
+	if kind == "sweep" and _arrived:
+		return [sector()[1], sector()[2]]
+	if kind == "beacons" and randf() < 0.6:   # la mitad larga de la oleada guarda la baliza más cercana
+		var best: MissionTarget = null
+		for t: MissionTarget in targets:
+			if is_instance_valid(t) and (best == null or distance_to(t.global_position) < distance_to(best.global_position)):
+				best = t
+		if best != null:
+			return [best.global_position, 95.0]
+	return []
+
+## Oleada 1: del centro a un distrito. Después, tres distritos que rotan de una vez a otra.
+static func route_for(wave: int) -> Array[int]:
+	if wave <= 1:
+		return [ArenaMap.CENTER, 1]
+	var k: int = wave / 5
+	return [1 + k % 4, 1 + (k + 1) % 4, 1 + (k + 2) % 4]
+
+func sector() -> Array:
+	return ArenaMap.SECTORS[sectors[mini(step, sectors.size() - 1)]]
+
+func _last_sector() -> bool:
+	return step >= sectors.size() - 1
+
+## Este sector ya soltó su parte de la oleada (el último se queda con todo el resto).
+func _sector_spent() -> bool:
+	return not _last_sector() and director.budget_left() <= _total * (sectors.size() - 1 - step) / sectors.size()
+
+func _enter_sector() -> void:
+	state = "active"
+	if _last_sector():
+		var t := MissionTarget.make(MissionTarget.Type.RELAY, RELAY_HP * (1.0 + 0.12 * maxf(director.wave - 5, 0)))
+		_add_target(t)
+		t.global_position = (sector()[1] as Vector3) + Vector3.UP * MissionTarget.RELAY_HIGH
+		t.reset_physics_interpolation()
+		say("relay_start")
+	changed.emit()
 
 func begin_wave(wave: int, level: LevelData) -> void:
 	_clear()
@@ -87,6 +136,12 @@ func begin_wave(wave: int, level: LevelData) -> void:
 			reactor.hurt.connect(_on_reactor_hurt)
 			reactor.destroyed.connect(_on_reactor_lost)
 			state = "travel"
+		"sweep":
+			sectors = route_for(wave)
+			step = 0
+			_total = director.budget_left()
+			_arrived = false
+			state = "travel"
 		"chase":
 			var t := MissionTarget.make(MissionTarget.Type.TRUCK, TRUCK_HP * hard)
 			_add_target(t)
@@ -102,7 +157,7 @@ func begin_wave(wave: int, level: LevelData) -> void:
 		_:
 			state = ""
 	if kind != "":
-		say(kind + "_start")
+		say("sweep_far" if kind == "sweep" and wave > 1 else kind + "_start")
 		objective_started.emit(kind)
 	changed.emit()
 
@@ -116,6 +171,7 @@ func stop() -> void:
 	_clear()
 	kind = ""
 	state = ""
+	sectors.clear()
 	changed.emit()
 
 func _clear() -> void:
@@ -143,6 +199,22 @@ func _physics_process(delta: float) -> void:
 				state = "active"
 				say("defend_active")
 				changed.emit()
+		"sweep":
+			_arrived = _arrived or distance_to(sector()[1]) < minf(float(sector()[2]), ARRIVE if sectors[step] != ArenaMap.CENTER else INF)
+			if state == "travel":
+				if _arrived or _t > TRAVEL_MAX:   # quien no llega pelea donde esté
+					_enter_sector()
+			elif _sector_spent() and director.alive_count() == 0:
+				step += 1
+				_t = 0.0
+				_arrived = false
+				state = "travel"
+				say("sweep_next", false)
+				changed.emit()
+			elif not targets.is_empty():
+				if is_instance_valid(targets[0]) and targets[0].falling():
+					say("relay_low")
+				_reinforce(delta)
 		"chase":
 			if not targets.is_empty() and is_instance_valid(targets[0]):
 				if targets[0].ratio() < 0.5:
@@ -186,7 +258,7 @@ func _on_target_down(t: MissionTarget) -> void:
 	targets.erase(t)
 	if kind == "beacons" and not targets.is_empty():
 		say("beacons_one" if targets.size() == 2 else "beacons_two")
-	if targets.is_empty() and state == "active":
+	if targets.is_empty() and state == "active" and kind != "sweep":
 		_complete()
 	else:
 		changed.emit()
@@ -198,7 +270,7 @@ func _complete() -> void:
 	changed.emit()
 
 func _on_wave_cleared(_w: int) -> void:
-	if kind == "defend" and state == "active":
+	if kind in ["defend", "sweep"] and state == "active":
 		retries = 0
 		_complete()
 
@@ -219,6 +291,10 @@ func title() -> String:
 	match kind:
 		"defend":
 			return "VE A LA PLANTA DE ENERGÍA" if state == "travel" else ("REACTOR A SALVO" if state == "done" else "DEFIENDE EL REACTOR")
+		"sweep":
+			if state == "done":
+				return "SECTORES DESPEJADOS"
+			return sector()[3] if state == "travel" else "DESPEJA: " + String(sector()[0])
 		"chase":
 			return "TRANSPORTE DESTRUIDO" if state == "done" else "DESTRUYE EL TRANSPORTE"
 		"beacons":
@@ -231,6 +307,10 @@ func detail() -> String:
 	match kind:
 		"defend":
 			return "A %d m" % int(distance_to(REACTOR)) if state == "travel" else "Que no lo toquen"
+		"sweep":
+			if state == "travel":
+				return "Sector %d de %d · a %d m" % [step + 1, sectors.size(), int(distance_to(sector()[1]))]
+			return "Derriba el repetidor que flota arriba" if not targets.is_empty() else "Sector %d de %d" % [step + 1, sectors.size()]
 		"chase":
 			return "Usa tu vehículo o tu caza" if _t < MissionTarget.TIRE_S else "Rueda reventada: va lento"
 		"beacons":
@@ -244,6 +324,8 @@ func progress() -> float:
 	match kind:
 		"defend":
 			return reactor.ratio() if is_instance_valid(reactor) else 0.0
+		"sweep":
+			return clampf(1.0 - float(director.budget_left()) / maxi(_total, 1), 0.0, 1.0)
 		"chase":
 			return targets[0].ratio() if not targets.is_empty() else 0.0
 		"beacons":
@@ -257,6 +339,9 @@ func markers() -> Array[Dictionary]:
 		return out
 	if is_instance_valid(reactor):
 		out.append({"pos": REACTOR + Vector3.UP * 25.0, "label": "REACTOR", "color": Color(0.4, 0.95, 1.0), "ratio": reactor.ratio()})
+	if kind == "sweep" and state == "travel":
+		out.append({"pos": (sector()[1] as Vector3) + Vector3.UP * 22.0, "label": sector()[0], "color": Color(0.4, 0.95, 1.0),
+			"ratio": float(step) / sectors.size()})
 	for t: MissionTarget in targets:
 		if is_instance_valid(t):
 			out.append({"pos": t.get_aim_point() + Vector3.UP * 7.0, "label": t.label, "color": Color(1.0, 0.62, 0.24), "ratio": t.ratio()})

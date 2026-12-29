@@ -94,7 +94,8 @@ enum Mode { ROBOT, JET, GUARDIAN }
 @export var flight_pitch_deg: float = 14.0
 ## Zona muerta alrededor de la vista nivelada antes de trepar o picar con la mira.
 @export var flight_aim_dead_deg: float = 10.0
-@export var flight_ceiling: float = 70.0
+## Tope propio del chasis; manda el menor entre este y ArenaMap.sky.
+@export var flight_ceiling: float = ArenaMap.SKY
 
 @export_group("Inercia de vuelo")
 ## Tiempo hasta empuje pleno de los propulsores (escala con √masa): el arranque pesa.
@@ -429,6 +430,7 @@ func _physics_process(delta: float) -> void:
 	_fall_speed = -velocity.y
 	_update_air_pass()
 	move_and_slide()
+	_stay_inside()
 	_detect_landing()
 	if input.just_pressed(InputSetup.VIEW) and camera_rig.cockpit != null and not loadout.menu_open():
 		camera_rig.cockpit.toggle()
@@ -436,6 +438,17 @@ func _physics_process(delta: float) -> void:
 		aim_hold_time = maxf(aim_hold_time, 0.3)   # en cabina el cuerpo sigue a la vista y los brazos se ven
 	_update_facing(delta)
 	_animate(delta)
+
+## Por encima del muro no se sale de la arena. En Resistencia no se toca: reglas de siempre.
+func _stay_inside() -> void:
+	if ArenaMap.sky <= ArenaMap.SKY_ENDURANCE or global_position.y < 26.0:
+		return
+	const LIM: float = ArenaMap.HALF - 3.0
+	for ax: int in [Vector3.AXIS_X, Vector3.AXIS_Z]:
+		if absf(global_position[ax]) > LIM:
+			global_position[ax] = clampf(global_position[ax], -LIM, LIM)
+			if velocity[ax] * global_position[ax] > 0.0:
+				velocity[ax] = 0.0
 
 ## Red (N1): sigue la instantánea con corrección suave (extrapola como mucho 0,12 s).
 func _net_puppet_step(delta: float) -> void:

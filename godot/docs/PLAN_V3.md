@@ -1039,3 +1039,16 @@ Referencia del usuario: un video en cabina con arma enorme al lado, fogonazos y 
 - Los aliados y el piloto de LevelBench sacan la espada de cerca y vuelven a las armas de lejos.
 - Pruebas: filtro `sobrio` (3). El runner saca la espada solo al pulsar un golpe (`_arm_for`); la regla se prueba a mano.
 - **Revisión en la build web, modo celular (2026-12-29)**: la guía de botones ya no promete espada al tocar ATAQUE con las armas, y la radio del escuadrón sale bajo "Primeros pasos" en vez de taparlo (`MissionHUD.radio_rect`).
+
+## E20 · El mapa se usa entero (2026-12-29)
+Pedido: "que se podría mejorar, que el escenario sea más grande". El mapa sigue en 480 m: se sentía chico porque todo pasaba cerca del jugador. Ampliar a 720 m queda para cuando haya FPS medidos en celular y PC.
+- **Sectores** (`ArenaMap.SECTORS`, misión `sweep` en `MissionDirector`): la oleada 1 va del centro al Puerto Seco; en Supervivencia, las oleadas 6, 11, 16… recorren tres distritos que rotan (`route_for`). Cada sector suelta su parte del presupuesto (`_sector_spent`) y nadie aparece hasta que llegas; a los 32 s (`TRAVEL_MAX`) la horda sale donde estés. La amenaza total de la oleada no cambia.
+- **Aparición por zona** (`WaveDirector._pick_in_area`, `spawn_area`): dentro del sector y a más de 42 m del jugador. En las balizas, el 60 % guarda la más cercana. `_recall_strays` sigue usando al jugador.
+- **Repetidor aéreo** (`MissionTarget.Type.RELAY`): flota a 78 m sobre el último sector y retiene la oleada. A los 45 s baja a 30 m: ningún robot se queda sin alcanzarlo.
+- **Techo** (`ArenaMap.sky`): 70 → 140 m; el caza se nivela al llegar y no gasta energía empujando contra él. `MechaController._stay_inside`: por encima del muro ya no se puede salir de la arena (antes sí). Un tercio de las Avispas patrulla a 26–36 m sobre su blanco (`fly_high`).
+- **Fondo lejano** (`ArenaBuilder._far_city`, `art/env/far.gdshader`): ciudad arrasada, dos cordilleras y siete columnas de humo hasta 1060 m. Una malla, 1 llamada de dibujo, 6848 triángulos, sin luz, sombras ni colisión. Su tono lo fija `ArtStyle.apply_scene`.
+- **Resistencia no cambia**: sin sectores, techo de 70 m y sin patrulla alta ni borde nuevo; el TOP sigue siendo comparable. En línea no hay misiones: solo cambian techo, borde, patrulla alta y fondo.
+- Pruebas: 3 nuevas en el filtro `misiones`. LevelBench `--missions=1`, semillas 3 y 6: 296 y 283 s, 0 caídas; la oleada 1 dura 79 y 72 s. Capturas: `tools/snap_missions.tscn` (`sector_viaje`, `repetidor`, `altura`).
+- Pendiente: FPS reales en celular y PC, y opinión del usuario (tiempo de viaje, altura del repetidor).
+- **Error antiguo corregido**: el nivel 1 exportado (web) salía sin `missions` ni `budget_mult`: Godot 4.7 descartaba los arreglos `Packed*` de `level_01.tres` al convertirlo. Desde E15 la web jugaba el nivel 1 sin reactor, transporte ni balizas, y desde `39d9efa` sin su dificultad. En Godot y en LevelBench sí estaban, por eso no se vio. Ahora son `Array[String]` y `Array[float]`; `tools/check_export.gd` lo comprueba sobre el `.pck`.
+- También: `Thrusters._update_trim` escribía un error por cuadro en los modelos sin `trim`.

@@ -71,7 +71,9 @@ func update(delta: float) -> void:
 	_update_trim(fire)
 
 func _update_trim(fire: float) -> void:
-	var trim := m.visual.get_meta(&"trim", null) as StandardMaterial3D
+	if not m.visual.has_meta(&"trim"):   # get_meta con null por defecto avisa en cada cuadro
+		return
+	var trim := m.visual.get_meta(&"trim") as StandardMaterial3D
 	if trim != null:
 		trim.emission_energy_multiplier = lerpf(TRIM_IDLE, TRIM_HOT, clampf(fire * 0.35 + burn * 0.65, 0.0, 1.0))
 

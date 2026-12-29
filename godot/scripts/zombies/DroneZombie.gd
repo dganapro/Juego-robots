@@ -36,6 +36,10 @@ func activate(pos: Vector3) -> void:
 	_dodge = Vector3.ZERO
 	_dodge_cd = randf_range(0.8, 2.0)
 
+## Patrulla alta: ronda por encima de las azoteas (la pide el WaveDirector, nunca en Resistencia).
+func fly_high() -> void:
+	_alt = randf_range(26.0, 36.0)
+
 func deactivate() -> void:
 	_end_burst()
 	super.deactivate()
@@ -89,7 +93,7 @@ func _chase(delta: float) -> void:
 	want.x = clampf(want.x, -BOUND + 4.0, BOUND - 4.0)
 	want.z = clampf(want.z, -BOUND + 4.0, BOUND - 4.0)
 	want.y = maxf(tp.y + _alt + sin(_state_t * 1.3 + _orbit) * 2.0, MIN_ALT)
-	want.y = minf(want.y, MAX_ALT + maxf(tp.y - 8.0, 0.0))
+	want.y = minf(want.y, maxf(MAX_ALT, _alt + 4.0) + maxf(tp.y - 8.0, 0.0))
 	var to: Vector3 = want - global_position
 	var desired: Vector3 = to.limit_length(12.0) / 12.0 * data.move_speed
 	if _tick % 6 == 0:

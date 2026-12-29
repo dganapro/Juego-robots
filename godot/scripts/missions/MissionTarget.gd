@@ -3,12 +3,18 @@ extends AnimatableBody3D
 ## Blanco de misión que no es un zombi. Misma interfaz que los enemigos (grupo "enemies",
 ## take_damage, get_aim_point, is_targetable): se fija, se corta y se le dispara igual.
 ##   TRUCK   transporte robado: da vueltas por la ronda más rápido que un robot a pie
+##   RELAY   repetidor aéreo: flota alto sobre un sector; si tardas, pierde altura
 ##   BEACON  baliza del enjambre: su cúpula para el 90 % de lo que venga de fuera
 
 signal destroyed(t: MissionTarget)
 signal shielded_hit
 
-enum Type { TRUCK, BEACON }
+enum Type { TRUCK, BEACON, RELAY }
+
+## Altura del repetidor. A los RELAY_S baja hasta RELAY_LOW: ningún chasis se queda sin alcanzarlo.
+const RELAY_HIGH: float = 78.0
+const RELAY_LOW: float = 30.0
+const RELAY_S: float = 45.0
 
 const DOME: float = 27.0
 const SHIELD: float = 0.1
@@ -51,6 +57,10 @@ func _ready() -> void:
 		label = "TRANSPORTE"
 		box.size = Vector3(5.0, 6.0, 15.0)
 		_build_truck()
+	elif type == Type.RELAY:
+		label = "REPETIDOR"
+		box.size = Vector3(15.0, 10.0, 15.0)
+		_build_relay()
 	else:
 		label = "BALIZA"
 		box.size = Vector3(4.0, 9.0, 4.0)
@@ -120,6 +130,11 @@ func _physics_process(delta: float) -> void:
 			FX.dust(global_position + global_basis.z * 8.0, 0.9)
 			if health < max_health * 0.5:
 				FX.damage_smoke(get_aim_point())
+	elif type == Type.RELAY:
+		_spin.rotation.y += delta * 0.9
+		position.y = relay_altitude(_t) + sin(_t * 0.8) * 1.5
+		if health < max_health * 0.5 and Engine.get_physics_frames() % 9 == 0:
+			FX.damage_smoke(get_aim_point())
 	else:
 		_spin.rotation.y += delta * 1.6
 		if not has_dome():
@@ -127,8 +142,15 @@ func _physics_process(delta: float) -> void:
 			return
 		_dome_mat.albedo_color.a = 0.10 + 0.03 * sin(_t * 3.0) + 0.25 * minf(_hint_t, 0.4)
 
+static func relay_altitude(t: float) -> float:
+	return lerpf(RELAY_HIGH, RELAY_LOW, smoothstep(RELAY_S, RELAY_S + 12.0, t))
+
 func get_aim_point() -> Vector3:
 	return global_position + Vector3.UP * (3.2 if type == Type.TRUCK else 5.0)
+
+## El repetidor ya perdió altura (o la está perdiendo).
+func falling() -> bool:
+	return type == Type.RELAY and _t > RELAY_S
 
 func has_dome() -> bool:
 	return _t < DOME_S
@@ -158,11 +180,13 @@ func _die() -> void:
 	collision_layer = 0
 	FX.explosion(get_aim_point(), 11.0)
 	FX.shockwave(global_position + Vector3.UP, 20.0, Color(1.0, 0.6, 0.25))
-	BurningWreck.fire(global_position + Vector3.UP * 0.5, 3.0, 14.0)
+	if type != Type.RELAY:   # en el aire no queda foco
+		BurningWreck.fire(global_position + Vector3.UP * 0.5, 3.0, 14.0)
 	GameFeelManager.add_trauma(0.6, global_position, true)
+	var drop := Vector3(global_position.x, 1.0, global_position.z) if type == Type.RELAY else global_position
 	for i: int in 4:
-		PartPickup.spawn(global_position, PartPickup.Kind.CORE)
-	PartPickup.spawn(global_position, PartPickup.Kind.PART, BuildManager.random_part(0.9))
+		PartPickup.spawn(drop, PartPickup.Kind.CORE)
+	PartPickup.spawn(drop, PartPickup.Kind.PART, BuildManager.random_part(0.9))
 	destroyed.emit(self)
 	# Se libera con calma: armas, cámara y aliados sueltan primero el blanco (is_targetable() ya es false).
 	visible = false
@@ -199,14 +223,40 @@ func _build_truck() -> void:
 		for s: float in [-1.0, 1.0]:
 			_mesh(self, wheel, _mat("crater"), Vector3(s * 2.2, 1.15, z), Vector3(0.0, 0.0, PI * 0.5))
 
-func _build_beacon() -> void:
-	_mesh(self, HullMesh.lathe(PackedVector2Array([Vector2(2.6, 0.0), Vector2(2.4, 0.8), Vector2(1.0, 1.6), Vector2(0.8, 3.0)]), 10), _mat("steel_hazard"))
+func _build_relay() -> void:
+	# Plato blindado con núcleo colgante; el anillo de aspas gira. Oscuro y rojo: se lee contra el cielo.
+	_mesh(self, HullMesh.lathe(PackedVector2Array([Vector2(0.8, 3.6), Vector2(3.4, 4.2), Vector2(6.6, 5.6), Vector2(6.8, 6.4), Vector2(4.2, 7.6),
+		Vector2(1.8, 8.4), Vector2(1.0, 9.6)]), 20), _mat("steel_relic"))
+	_mesh(self, HullMesh.lathe(PackedVector2Array([Vector2(6.7, 5.7), Vector2(7.3, 5.8), Vector2(7.3, 6.2), Vector2(6.7, 6.3)]), 20), _mat("steel_hazard"))
+	_mesh(self, HullMesh.blob(Vector3(3.6, 4.4, 3.6), 91, 0.14), _red_glow(), Vector3(0.0, 2.2, 0.0))
+	_mesh(self, _antenna(), _mat("steel"), Vector3(0.0, 13.0, 0.0))
+	_spin = Node3D.new()
+	_spin.position = Vector3(0.0, 6.0, 0.0)
+	add_child(_spin)
+	for k: int in 4:
+		var a: float = TAU * k / 4.0
+		_mesh(_spin, HullMesh.shaped(Vector3(5.4, 0.5, 2.0), {"top": Vector2(0.8, 0.6)}), _mat("steel"), Vector3(cos(a), 0.0, sin(a)) * 9.0, Vector3(0.35, -a, 0.0))
+
+static func _antenna() -> Mesh:
+	var c := CylinderMesh.new()
+	c.bottom_radius = 0.35
+	c.top_radius = 0.1
+	c.height = 8.0
+	c.radial_segments = 6
+	c.rings = 1
+	return c
+
+static func _red_glow() -> StandardMaterial3D:
 	var glow := StandardMaterial3D.new()
 	glow.albedo_color = Color(0.3, 0.02, 0.02)
 	glow.emission_enabled = true
 	glow.emission = Color(1.0, 0.25, 0.12)
 	glow.emission_energy_multiplier = 3.4
-	_mesh(self, HullMesh.blob(Vector3(3.2, 4.2, 3.2), 77, 0.16), glow, Vector3(0.0, 5.0, 0.0))
+	return glow
+
+func _build_beacon() -> void:
+	_mesh(self, HullMesh.lathe(PackedVector2Array([Vector2(2.6, 0.0), Vector2(2.4, 0.8), Vector2(1.0, 1.6), Vector2(0.8, 3.0)]), 10), _mat("steel_hazard"))
+	_mesh(self, HullMesh.blob(Vector3(3.2, 4.2, 3.2), 77, 0.16), _red_glow(), Vector3(0.0, 5.0, 0.0))
 	_spin = Node3D.new()
 	_spin.position = Vector3(0.0, 5.0, 0.0)
 	add_child(_spin)

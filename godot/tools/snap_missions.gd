@@ -67,6 +67,25 @@ func _go() -> void:
 	await _shot("intro")
 	_m.max_health = 99999.0
 	_m.health = 99999.0
+	# Barrido: viaje al segundo sector y repetidor sobre el puerto
+	_hud.mission.step = 1
+	_hud.mission.state = "travel"
+	_hud.mission._arrived = false
+	_hud.mission._t = 0.0
+	_hud.coach.skip()
+	_look(Vector3(20.0, 0.0, 30.0), Vector3(180.0, 10.0, 0.0))
+	await _wait(0.6)
+	await _shot("sector_viaje")
+	_look(Vector3(130.0, 0.0, 30.0), Vector3(180.0, 60.0, 0.0))
+	await _wait(1.0)
+	_m.complete_transform(MechaController.Mode.JET)
+	_look(Vector3(146.0, 74.0, 34.0), Vector3(180.0, 76.0, 0.0))
+	await _wait(0.4)
+	await _shot("repetidor")
+	_look(Vector3(-60.0, 125.0, 120.0), Vector3(60.0, 40.0, -120.0))
+	await _wait(0.6)
+	await _shot("altura")
+	_m.complete_transform(MechaController.Mode.ROBOT)
 	_wave(1)
 	await _wait(1.6)
 	await _shot("reactor_viaje")

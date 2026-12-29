@@ -131,6 +131,9 @@ static func apply_scene(scene: Node, ink: bool) -> void:
 		sun.light_color = orig.color
 		sun.light_energy = orig.energy
 		orig.style = key
+		# El fondo lejano no recibe luz ni niebla: su tono sigue al cielo.
+		(load("res://art/env/m_far.tres") as ShaderMaterial).set_shader_parameter(&"tint",
+			Color(0.20, 0.17, 0.46) if is_neon() else (Color.WHITE if is_painted() else Color(0.62, 0.64, 0.74)))
 		if is_painted():
 			apply_environment(we.get_parent())
 			# El perfil de calidad multiplica estas bases (ver Settings.apply_to_scene).

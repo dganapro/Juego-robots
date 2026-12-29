@@ -13,10 +13,12 @@ const DIR: String = "res://data/levels/"
 ## Muestra el tutorial en la oleada 1 (TutorialCoach) hasta que el jugador lo complete o lo salte.
 @export var tutorial: bool = false
 ## Multiplica el presupuesto de amenaza de cada oleada (la 1 es el primer valor); sin dato, 1.
-@export var budget_mult: PackedFloat32Array = []
+## Arreglos con tipo de elemento y no Packed*: al exportar, Godot 4.7 descartaba los Packed de este recurso y
+## la web jugaba el nivel sin misiones ni dificultad (lo vigila tools/check_export.gd).
+@export var budget_mult: Array[float] = []
 
-## Objetivo de cada oleada (la 1 es el primer valor): "", "defend", "chase" o "beacons" (MissionDirector).
-@export var missions: PackedStringArray = []
+## Objetivo de cada oleada (la 1 es el primer valor): "", "sweep", "defend", "chase" o "beacons" (MissionDirector).
+@export var missions: Array[String] = []
 
 func budget_for(wave: int, base: int) -> int:
 	return roundi(base * budget_mult[wave - 1]) if wave >= 1 and wave <= budget_mult.size() else base

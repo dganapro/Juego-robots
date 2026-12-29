@@ -58,6 +58,7 @@ static func build() -> Node3D:
 	deco.name = "Decor"
 	root.add_child(deco)
 	_skyline(deco)
+	_far_city(deco)
 	_rubble(deco)
 	_street_lamps(deco)
 	_curbs(deco)
@@ -438,6 +439,99 @@ static func _skyline(deco: Node3D) -> void:
 		var list: Array[Transform3D] = []
 		list.assign(per[k])
 		_multimesh(deco, "Skyline_%d" % k, BevelMesh.box(sizes[k], 0.6), "concrete_far", list, false)
+
+## Fondo lejano: la ciudad arrasada (400-700 m), dos cordilleras (760-1080 m) y columnas de humo.
+## Una sola malla sin luz ni sombras (1 llamada de dibujo); el color de cada vértice ya trae la bruma.
+static func _far_city(deco: Node3D) -> void:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 29
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var haze := Color(0.93, 0.71, 0.42)
+	# Cordilleras: la de atrás más alta y más comida por la bruma
+	for ring: Array in [[1060.0, 210.0, 0.74, 72, 3.0], [820.0, 105.0, 0.52, 64, 11.0]]:
+		var n: int = ring[3]
+		var hs: PackedFloat32Array = []
+		for i: int in n:
+			var a: float = TAU * i / n
+			hs.append(float(ring[1]) * (0.55 + 0.25 * sin(a * 3.0 + ring[4]) + 0.2 * sin(a * 7.0 + ring[4] * 2.0) + rng.randf_range(-0.14, 0.14)))
+		for i: int in n:
+			var a0: float = TAU * i / n
+			var a1: float = TAU * (i + 1) / n
+			var d0 := Vector3(cos(a0), 0.0, sin(a0)) * float(ring[0])
+			var d1 := Vector3(cos(a1), 0.0, sin(a1)) * float(ring[0])
+			var t0: Vector3 = d0 + Vector3.UP * hs[i]
+			var t1: Vector3 = d1 + Vector3.UP * hs[(i + 1) % n]
+			# Cada cara es plana y de un solo tono: roca de cómic
+			var c1 := Color(0.62, 0.36, 0.20).lerp(haze, float(ring[2]) + rng.randf_range(-0.05, 0.05))
+			var c2: Color = c1.darkened(0.10)
+			_far_tri(st, d0 + Vector3.DOWN * 30.0, t0, t1, c1)
+			_far_tri(st, d0 + Vector3.DOWN * 30.0, t1, d1 + Vector3.DOWN * 30.0, c2)
+	# Torres rotas: corona partida en dos alturas, algunas inclinadas
+	for i: int in 96:
+		var a: float = TAU * i / 96.0 + rng.randf_range(-0.03, 0.03)
+		var r: float = rng.randf_range(400.0, 700.0)
+		var h: float = rng.randf_range(60.0, 190.0) * (1.25 if i % 9 == 0 else 1.0)
+		var w: float = rng.randf_range(20.0, 44.0)
+		var col := Color(0.40, 0.27, 0.22).lerp(haze, lerpf(0.30, 0.58, (r - 400.0) / 300.0))
+		var b := Basis(Vector3.UP, a + rng.randf_range(-0.5, 0.5))
+		if i % 5 == 0:
+			b = Basis(Vector3(sin(a), 0.0, -cos(a)), rng.randf_range(-0.22, 0.22)) * b
+		var o := Vector3(cos(a) * r, -4.0, sin(a) * r)
+		_far_box(st, Transform3D(b, o), Vector3(w * 0.55, h, w * 0.8), Vector3(-w * 0.22, 0.0, 0.0), col)
+		_far_box(st, Transform3D(b, o), Vector3(w * 0.5, h * rng.randf_range(0.55, 0.88), w * 0.8), Vector3(w * 0.28, 0.0, 0.0), col.darkened(0.06))
+	# Humo: bolas facetadas que crecen y se ladean con el viento
+	for i: int in 7:
+		var a: float = TAU * (i + 0.35) / 7.0 + rng.randf_range(-0.2, 0.2)
+		var r: float = rng.randf_range(480.0, 700.0)
+		var base := Vector3(cos(a) * r, 30.0, sin(a) * r)
+		for k: int in 9:
+			var t: float = k / 8.0
+			var rad: float = lerpf(13.0, 46.0, t) * rng.randf_range(0.85, 1.15)
+			var p: Vector3 = base + Vector3(150.0 * t * t, 250.0 * t, 45.0 * t * t) + Vector3(rng.randf_range(-8.0, 8.0), 0.0, rng.randf_range(-8.0, 8.0))
+			_far_puff(st, p, rad, Color(0.27, 0.21, 0.22).lerp(haze, 0.25 + 0.45 * t), rng)
+	var mi := MeshInstance3D.new()
+	mi.name = "FarCity"
+	mi.mesh = st.commit()
+	mi.material_override = _shader_mat("res://art/env/m_far.tres", "res://art/env/far.gdshader", {"tint": Color(0.62, 0.64, 0.74)})
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	deco.add_child(mi)
+
+static func _far_tri(st: SurfaceTool, a: Vector3, b: Vector3, c: Vector3, col: Color) -> void:
+	for v: Vector3 in [a, b, c]:
+		st.set_color(col)
+		st.add_vertex(v)
+
+## Prisma sin base, con caras de tono distinto según a qué lado miran (el sol ya está pintado).
+static func _far_box(st: SurfaceTool, xf: Transform3D, size: Vector3, at: Vector3, col: Color) -> void:
+	var x: float = size.x * 0.5
+	var z: float = size.z * 0.5
+	var ring: Array[Vector3] = [Vector3(-x, 0, -z), Vector3(x, 0, -z), Vector3(x, 0, z), Vector3(-x, 0, z)]
+	for k: int in 4:
+		var a: Vector3 = xf * (ring[k] + at)
+		var b: Vector3 = xf * (ring[(k + 1) % 4] + at)
+		var up: Vector3 = xf.basis * Vector3(0.0, size.y, 0.0)
+		var c: Color = [col, col.darkened(0.14), col.lightened(0.07), col.darkened(0.05)][k]
+		_far_tri(st, a, a + up, b + up, c)
+		_far_tri(st, a, b + up, b, c)
+
+static func _far_puff(st: SurfaceTool, p: Vector3, r: float, col: Color, rng: RandomNumberGenerator) -> void:
+	const SEG: int = 8
+	const RINGS: int = 5
+	var pts: Array = []
+	for i: int in RINGS + 1:
+		var row: Array[Vector3] = []
+		var v: float = PI * i / RINGS
+		for k: int in SEG:
+			var u: float = TAU * k / SEG
+			row.append(p + Vector3(sin(v) * cos(u), cos(v) * 0.85, sin(v) * sin(u)) * r * rng.randf_range(0.9, 1.1))
+		pts.append(row)
+	for i: int in RINGS:
+		var c: Color = col.lightened(0.10 - 0.05 * i) if i < 3 else col.darkened(0.05 * (i - 1))
+		for k: int in SEG:
+			var k1: int = (k + 1) % SEG
+			_far_tri(st, pts[i][k], pts[i][k1], pts[i + 1][k1], c)
+			_far_tri(st, pts[i][k], pts[i + 1][k1], pts[i + 1][k], c)
 
 ## Escombros: cubos biselados escalados y girados (una sola malla compartida).
 static func _rubble(deco: Node3D) -> void:

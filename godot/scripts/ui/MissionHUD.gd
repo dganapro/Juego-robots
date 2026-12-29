@@ -129,6 +129,11 @@ func _draw_markers(k: float) -> void:
 			var hx: float = lim.size.x * 0.5 / maxf(absf(d.x), 0.001)
 			var hy: float = lim.size.y * 0.5 / maxf(absf(d.y), 0.001)
 			p = lim.get_center() + d * minf(hx, hy)
+			var cp: Control = hud.command_panel   # no se esconde bajo la lista de controles
+			if cp != null and cp.is_visible_in_tree():
+				var r: Rect2 = (get_global_transform().affine_inverse() * cp.get_global_rect()).grow(24.0 * k)
+				if p.x > r.position.x - 90.0 * k and p.y > r.position.y and p.y < r.end.y:
+					p.x = r.position.x - 90.0 * k
 			var n := Vector2(-d.y, d.x)
 			draw_colored_polygon(PackedVector2Array([p + d * 26.0 * k, p + d * 12.0 * k + n * 9.0 * k, p + d * 12.0 * k - n * 9.0 * k]), m.color)
 		# Encima de la mira no estorba: se vuelve casi transparente.

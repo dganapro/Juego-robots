@@ -10,6 +10,12 @@ const COLOSO := {"name": "SEÑAL DESCONOCIDA", "color": Color(1.0, 0.35, 0.28)}
 const LINES: Dictionary = {
 	"intro": [[RIVAS, "Escuadrón Gaviota, el Sector 7 cayó esta madrugada. Somos los únicos que quedan en pie."],
 		[LUMA, "Esos cuerpos llevan piezas de nuestros propios mechas. Alguien los está armando."]],
+	"sweep_start": [[RIVAS, "Limpia el centro primero. Después te marco el siguiente sector."]],
+	"sweep_far": [[RIVAS, "La horda se repartió por los distritos. Sigue el marcador y despeja uno por uno."]],
+	"sweep_next": [[RIVAS, "Sector limpio. Transfórmate y ve al siguiente."]],
+	"relay_start": [[LUMA, "Hay un repetidor flotando sobre el sector: desde ahí los guían. ¡Derríbalo!"]],
+	"relay_low": [[LUMA, "El repetidor pierde altura. Ahora lo alcanza cualquiera."]],
+	"sweep_done": [[RIVAS, "Sectores despejados. Buen trabajo, Gaviota."]],
 	"defend_start": [[LUMA, "¡Van por el reactor de la planta norte! Si cae, la ciudad se queda sin escudo."],
 		[RIVAS, "Sigue el marcador y mantén el reactor en pie."]],
 	"defend_active": [[LUMA, "Estás en posición. Ya vienen por todos lados."]],

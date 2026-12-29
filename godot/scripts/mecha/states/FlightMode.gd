@@ -78,7 +78,10 @@ func physics_update(delta: float) -> void:
 
 	# Vertical
 	var target_vy: float = 0.0
-	if ascending:
+	var ceiling: float = minf(mecha.flight_ceiling, ArenaMap.sky)
+	if ascending and ArenaMap.sky > ArenaMap.SKY_ENDURANCE and mecha.global_position.y > ceiling:
+		target_vy = 0.0   # techo del mapa: se queda nivelado, sin gastar energía
+	elif ascending:
 		# Consumo proporcional al empuje real (régimen de propulsores).
 		if mecha.drain_energy(mecha.flight_ascend_energy_per_sec * delta * (0.4 + 0.6 * spool)):
 			target_vy = mecha.flight_vertical_speed
@@ -94,8 +97,12 @@ func physics_update(delta: float) -> void:
 			var sink: float = -sqrt(80.0 * maxf(room - 3.0, 0.0))
 			target_vy = maxf(target_vy, sink)
 			mecha.velocity.y = maxf(mecha.velocity.y, sink)
-		elif mecha.global_position.y > mecha.flight_ceiling:
+		elif mecha.global_position.y > ceiling:
 			target_vy = 0.0
+		elif ArenaMap.sky > ArenaMap.SKY_ENDURANCE:   # se nivela al llegar al techo en vez de pasarse
+			var rise: float = sqrt(80.0 * maxf(ceiling - mecha.global_position.y, 0.0))
+			target_vy = minf(target_vy, rise)
+			mecha.velocity.y = minf(mecha.velocity.y, rise)
 	if guardian:
 		_update_ground()
 		var alt: float = mecha.global_position.y - _ground_y
