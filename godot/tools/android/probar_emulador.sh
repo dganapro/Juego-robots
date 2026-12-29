@@ -10,6 +10,7 @@ vivo() { adb shell pidof $PKG > /dev/null || { echo "EL JUEGO SE CERRÓ ($1)"; a
 
 adb install -r "$1" || exit 1
 adb shell settings put global hide_error_dialogs 1   # el escritorio del emulador se cuelga y su aviso tapa el juego
+adb shell settings put secure immersive_mode_confirmations confirmed   # aviso de pantalla completa de la primera vez
 sleep 60   # ese ajuste y el fin del arranque reconfiguran las ventanas: abrir el juego con todo quieto
 adb logcat -c
 adb shell monkey -p $PKG -c android.intent.category.LAUNCHER 1 > /dev/null
@@ -17,7 +18,7 @@ for i in $(seq 12); do sleep 10; vivo "arranque $i"; done
 foto hangar
 SZ=$(adb shell dumpsys window displays | grep -oE "cur=[0-9]+x[0-9]+" | head -1 | cut -d= -f2)   # ya en horizontal
 W=${SZ%x*}; H=${SZ#*x}; echo "pantalla ${W}x${H}"
-adb shell input tap $((W * 83 / 100)) $((H * 88 / 100))   # ELEGIR
+adb shell input tap $((W * 86 / 100)) $((H * 92 / 100))   # ELEGIR
 sleep 60; vivo "partida"; foto partida
 adb shell input tap $((W / 2)) $((H / 2)); sleep 3   # cierra la guía de botones
 adb shell input swipe $((W * 14 / 100)) $((H * 75 / 100)) $((W * 14 / 100)) $((H * 50 / 100)) 6000   # joystick
