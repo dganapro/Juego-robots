@@ -276,6 +276,7 @@ func _run_only(group: String) -> void:
 			await _test_jets_from_nozzles()
 			await _test_afterburner_feel()
 		"comandos":
+			await _test_android_back()
 			_test_cmd_lists()
 			_test_cmd_from_input_map()
 			await _test_cmd_panel()
@@ -9243,6 +9244,28 @@ func _test_far_city() -> void:
 		box = far.mesh.get_aabb()
 	_check("Mapa: el fondo lejano es una sola llamada de dibujo, liviano y dentro de la vista de la cámara",
 		ok and tris < 10000 and box.size.x > 1800.0 and box.size.x < 2400.0, "%d triángulos · %s" % [tris, box.size])
+
+func _test_android_back() -> void:
+	var pm := main.get_node("PauseMenu") as PauseMenu
+	var tc := main.get_node("TouchControls") as TouchControls
+	var was: bool = tc.enabled
+	tc.enabled = true
+	var k := InputEventKey.new()
+	k.keycode = KEY_BACK
+	k.pressed = true
+	tc._input(k)
+	var stays: bool = tc.enabled
+	pm.notification(Node.NOTIFICATION_WM_GO_BACK_REQUEST)
+	for i: int in 4:
+		await get_tree().process_frame
+	var opens: bool = pm.is_open() and get_tree().paused
+	pm.notification(Node.NOTIFICATION_WM_GO_BACK_REQUEST)
+	for i: int in 4:
+		await get_tree().process_frame
+	var closes: bool = not pm.is_open() and not get_tree().paused
+	tc.enabled = was
+	_check("Android: «atrás» pausa, otra vez vuelve al juego, y no esconde los controles táctiles", stays and opens and closes,
+		"táctil %s · pausa %s · vuelve %s" % [stays, opens, closes])
 
 func _spawn_test_boss(at: Vector3) -> BossZombie:
 	var d := main.get_node("WaveDirector") as WaveDirector

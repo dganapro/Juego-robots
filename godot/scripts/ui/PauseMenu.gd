@@ -130,6 +130,20 @@ func _process(_delta: float) -> void:
 	if Input.is_action_just_pressed(InputSetup.PAUSE) and not (get_viewport().gui_get_focus_owner() is LineEdit and not visible):
 		toggle()
 
+## Botón o gesto "atrás" de Android: hace lo mismo que Esc (pausa, vuelve o cierra la guía).
+func _notification(what: int) -> void:
+	if what != NOTIFICATION_WM_GO_BACK_REQUEST or not is_inside_tree():
+		return
+	if hud != null and hud.is_hangar_screen_open() and hud.hangar_screen.is_top_open():
+		hud.hangar_screen.close_top()
+		return
+	for a: StringName in [InputSetup.PAUSE, &"ui_cancel"]:
+		Input.action_press(a)
+	await get_tree().process_frame
+	await get_tree().process_frame
+	for a: StringName in [InputSetup.PAUSE, &"ui_cancel"]:
+		Input.action_release(a)
+
 ## F1: abre los combos del robot actual; otra vez, vuelve al juego.
 func _unhandled_input(event: InputEvent) -> void:
 	# B del mando: vuelve atrás (en la página principal, al juego).

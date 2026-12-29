@@ -1053,3 +1053,9 @@ Pedido: "que se podría mejorar, que el escenario sea más grande". El mapa sigu
 - **Error antiguo corregido**: el nivel 1 exportado (web) salía sin `missions` ni `budget_mult`: Godot 4.7 descartaba los arreglos `Packed*` de `level_01.tres` al convertirlo. Desde E15 la web jugaba el nivel 1 sin reactor, transporte ni balizas, y desde `39d9efa` sin su dificultad. En Godot y en LevelBench sí estaban, por eso no se vio. Ahora son `Array[String]` y `Array[float]`; `tools/check_export.gd` lo comprueba sobre el `.pck`.
 - También: `Thrusters._update_trim` escribía un error por cuadro en los modelos sin `trim`.
 - **Torreta de prueba retirada** (`DummyEnemy.retire`): `Enemy_Shooter`, del prototipo, disparaba 70 de daño a 240 m, revivía y no contaba como zombi. Fuera en Nivel 1 y Supervivencia; sigue en Resistencia (TOP comparable). El flujo de Windows comprueba el `.exe` con `check_export.gd`.
+
+## App para Android (2026-12-29)
+- Preset "Android" (`export_presets.cfg`): `com.ganadev.escuadrongaviota`, arm64, Android 7 o superior, `gl_compatibility` (el mismo dibujado que la web). Misma huella que la web y el `.exe` del mismo commit: comparten salas.
+- `windows-build.yml` la exporta, comprueba misiones y WebRTC, la abre en un emulador (`tools/android/probar_emulador.sh`; las capturas van en base64 al registro) y la suma a la Release.
+- Firma: secretos `ANDROID_KEYSTORE_B64` y `ANDROID_KEYSTORE_PASS`. Sin ellos, clave de un solo uso: actualizar exige desinstalar y se pierde el progreso.
+- "Atrás" = Esc (`PauseMenu._notification`). Pantalla completa siempre en móvil (`Settings._apply_display`).

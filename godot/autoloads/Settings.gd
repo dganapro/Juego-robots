@@ -311,7 +311,10 @@ func _apply_display() -> void:
 	var headless: bool = DisplayServer.get_name() == "headless"
 	var vp: Window = get_tree().root
 	if not headless and not OS.has_feature("web"):
-		_apply_window(vp)
+		if OS.has_feature("mobile"):   # siempre a pantalla completa: sin ella salen las barras de Android
+			DisplayServer.window_set_mode(DisplayServer.WINDOW_MODE_FULLSCREEN)
+		else:
+			_apply_window(vp)
 		DisplayServer.window_set_vsync_mode(DisplayServer.VSYNC_ENABLED if vsync else DisplayServer.VSYNC_DISABLED)
 	Engine.max_fps = max_fps
 	governor.target_ms = 1000.0 / (float(max_fps) if max_fps > 0 and max_fps < 60 else 60.0)

@@ -384,6 +384,8 @@ func _input(event: InputEvent) -> void:
 	elif event is InputEventScreenDrag:
 		_on_drag(event as InputEventScreenDrag)
 		get_viewport().set_input_as_handled()
+	elif event is InputEventKey and (event as InputEventKey).keycode == KEY_BACK:
+		pass   # "atrás" de Android no es un teclado: lo atiende PauseMenu
 	elif enabled and not force_enabled and (event is InputEventKey or event is InputEventJoypadButton) and event.is_pressed():
 		# Con teclado o mando se ocultan los controles táctiles.
 		_hide_for_other_input()

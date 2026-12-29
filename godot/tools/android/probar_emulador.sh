@@ -19,8 +19,10 @@ SZ=$(adb shell dumpsys window displays | grep -oE "cur=[0-9]+x[0-9]+" | head -1 
 W=${SZ%x*}; H=${SZ#*x}; echo "pantalla ${W}x${H}"
 adb shell input tap $((W * 83 / 100)) $((H * 88 / 100))   # ELEGIR
 sleep 60; vivo "partida"; foto partida
+adb shell input tap $((W / 2)) $((H / 2)); sleep 3   # cierra la guía de botones
 adb shell input swipe $((W * 14 / 100)) $((H * 75 / 100)) $((W * 14 / 100)) $((H * 50 / 100)) 6000   # joystick
-adb shell input keyevent KEYCODE_BACK; sleep 5; vivo "botón atrás"
+adb shell input keyevent KEYCODE_BACK; sleep 8; vivo "botón atrás"; foto atras   # debe verse la pausa
+adb shell input keyevent KEYCODE_BACK; sleep 2
 sleep 40; vivo "final"; foto final
 adb logcat -d -s godot > godot.log; grep -vE "^-----" godot.log | head -40
 if grep -q "SCRIPT ERROR" godot.log; then echo "ERRORES DE SCRIPT"; grep -A4 "SCRIPT ERROR" godot.log | head -40; exit 1; fi
