@@ -49,6 +49,7 @@ jobs:
           mkdir -p build/windows
           timeout 600 $GODOT --headless --path . --export-release "Windows" build/windows/EscuadronGaviota.exe
           test -f build/windows/libwebrtc_native.windows.template_release.x86_64.dll   # sin ella no hay salas en línea
+          $GODOT --headless --main-pack build/windows/EscuadronGaviota.exe -s tools/check_export.gd   # el paquete conserva misiones y dificultad
           cp docs/MULTIJUGADOR.md build/windows/LEEME_MULTIJUGADOR.md
           # Huella de esta versión: con ella la app sabe si hay una Release más nueva.
           $GODOT --headless --path . -s res://tools/online/build_id_cli.gd -- /tmp/version.json

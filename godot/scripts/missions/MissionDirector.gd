@@ -117,6 +117,11 @@ func _enter_sector() -> void:
 
 func begin_wave(wave: int, level: LevelData) -> void:
 	_clear()
+	# La torreta de prueba del prototipo disparaba 70 de daño sin parar y sin contar como zombi: hería
+	# al jugador con el sector ya limpio. En Resistencia sigue: el TOP compara partidas iguales.
+	var turret := director.get_node_or_null("../Enemies/Enemy_Shooter") as DummyEnemy
+	if turret != null:
+		turret.retire(not director.endurance)
 	if wave == 1:
 		retries = 0
 		_said.clear()

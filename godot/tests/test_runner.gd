@@ -9006,6 +9006,7 @@ func _mission_teardown(m: MissionDirector) -> void:
 	d._alive.clear()
 	d.level = null
 	d.phase = WaveDirector.Phase.IDLE
+	_enemy("Enemy_Shooter").retire(false)
 	_park_enemies()
 	await _frames(2)
 
@@ -9136,7 +9137,9 @@ func _test_mission_sweep() -> void:
 	d.wave = 0
 	d._begin_wave()
 	await _frames(60)
-	var first: bool = m.kind == "sweep" and m.state == "active" and m.sector()[0] == "CENTRO" and not d._alive.is_empty()
+	var turret := _enemy("Enemy_Shooter")
+	var quiet: bool = turret.retired and not turret.is_targetable() and not turret.can_process() and not EnemyRegistry.all(get_tree()).has(turret)
+	var first: bool = quiet and m.kind == "sweep" and m.state == "active" and m.sector()[0] == "CENTRO" and not d._alive.is_empty()
 	# El centro suelta solo su parte; al caer todos, toca el distrito y nadie aparece hasta llegar.
 	for i: int in 40:
 		_clear_alive(d)
@@ -9185,7 +9188,7 @@ func _test_mission_sweep() -> void:
 	# Resistencia: ni sectores ni techo nuevo.
 	d.start_endurance()
 	d._begin_wave()
-	var same: bool = m.kind == "" and is_equal_approx(ArenaMap.sky, 70.0)
+	var same: bool = not turret.retired and turret.is_targetable() and m.kind == "" and is_equal_approx(ArenaMap.sky, 70.0)
 	d.endurance = false
 	d.start()
 	same = same and is_equal_approx(ArenaMap.sky, 140.0)

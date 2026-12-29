@@ -107,8 +107,23 @@ func _apply_variant_look() -> void:
 			m.material_override = _eye_mat
 	$Visual/Torso/Cannon.visible = variant == Variant.SHOOTER
 
+## Fuera de la partida: no se ve, no choca, no se fija ni dispara. Vuelve igual que estaba.
+var retired: bool = false
+func retire(on: bool) -> void:
+	if retired == on:
+		return
+	retired = on
+	visible = not on
+	process_mode = Node.PROCESS_MODE_DISABLED if on else Node.PROCESS_MODE_INHERIT   # sin cuerpo ni disparos
+	if on:
+		_set_telegraph(0.0)
+		_telegraphing = false
+		remove_from_group(&"enemies")
+	else:
+		add_to_group(&"enemies")
+
 func is_targetable() -> bool:
-	return not _dead
+	return not _dead and not retired
 
 func get_aim_point() -> Vector3:
 	return global_position + Vector3.UP * 4.2
