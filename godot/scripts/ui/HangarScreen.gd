@@ -608,7 +608,7 @@ func _select(i: int) -> void:
 	_intro = 1.0
 	_yaw = FRONT_YAW
 	_idle_t = -1.5
-	if hud != null and hud.touch_layout_active():
+	if _mobile_profile():
 		_hint.text = "Toca un robot para verlo. Arrastra para girarlo."
 	else:
 		_hint.text = "Arriba y abajo: robot     Izquierda y derecha: forma     Arrastra para girarlo     Enter: desplegar" + ("     Esc: volver" if can_cancel else "")
