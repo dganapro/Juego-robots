@@ -4,7 +4,7 @@ Acción de mechas en tercera persona contra hordas de zombis. **4 mechas** porta
 proyecto web (GV-3, SR-5, TITÁN-V, TITÁN-01), espadas con combos y especiales, mejoras entre
 oleadas y base lista para cooperativo. Plan, mapa de portado y diseño cooperativo: `docs/PLAN_V2.md`.
 
-**Estado:** v3 · 26/26 pruebas automáticas pasando. Diagnóstico de rendimiento y arquitectura: `docs/PLAN_V3.md`.
+**Estado:** las novedades de abajo son de las versiones 2 y 3; lo posterior está en `docs/PLAN_V3.md`. Diagnóstico de rendimiento y arquitectura: `docs/PLAN_V3.md`.
 
 ## Novedades v3 (estilo Gundam Breaker 4, ligero)
 - **Ciudad industrial destruida** (sin rejilla de prototipo): asfalto con avenida, grietas y charcos,

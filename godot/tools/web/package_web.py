@@ -24,7 +24,7 @@ PAGES = "--pages" in sys.argv
 # --beta: nombre de app y caché propios para horda-beta/ (no choca con horda/).
 BETA = "--beta" in sys.argv
 # --shell-only CARPETA: rehace SOLO la página (shell.html), la pantalla de carga y la versión del
-# service worker de una carpeta ya publicada (../horda-beta). El juego queda igual, sin exportar.
+# service worker de una carpeta ya publicada (../horda). El juego queda igual, sin exportar.
 SHELL_ONLY = sys.argv[sys.argv.index("--shell-only") + 1] if "--shell-only" in sys.argv else ""
 LOADING = os.path.join(os.path.dirname(os.path.abspath(__file__)), "loading")
 SRC = os.path.join(ROOT, "build", "pwa" if PAGES else "web")

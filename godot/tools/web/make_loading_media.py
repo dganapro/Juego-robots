@@ -2,7 +2,7 @@
 
   GODOT=/ruta/godot python3 tools/web/make_loading_media.py [--frames CARPETA] [toma ...]
 Graba las tomas de tools/film_loading.tscn (solo las que falten en CARPETA) y las monta con ffmpeg.
-Después: python3 tools/web/package_web.py --shell-only ../horda-beta
+Después: python3 tools/web/package_web.py --shell-only ../horda
 En una máquina sin GPU cada toma tarda varios minutos.
 """
 import json

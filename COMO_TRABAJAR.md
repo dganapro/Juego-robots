@@ -10,11 +10,9 @@
 | Paso | Qué hacer |
 |---|---|
 | Abrir | Doble clic en `abrir_juego.bat` (hace `git pull` y abre Godot) |
-| Probar en vivo lo que se sube a GitHub | Doble clic en `sync_en_vivo.bat`: abre Godot y trae los commits nuevos cada 30 s (no actualiza si tienes cambios sin commit). Al llegar uno: vuelve a Godot → *Recargar* → F6 |
 | Probar en PC | `Main.tscn` → **F6** |
 | Comprobar que nada se rompió | `tests/TestRunner.tscn` → **F6** → debe decir `Fallos: 0 de N` |
 | Guardar tus cambios | GitHub Desktop → escribe un resumen → *Commit to main* → *Push origin* |
-| Probar una rama nueva sin fusionar | Cierra Godot → GitHub Desktop → *Current branch* → elige la rama → `abrir_juego.bat` |
 
 - `godot/.godot/` es caché y no va en git. Si algo se ve raro tras un pull grande, cierra Godot, borra esa carpeta y vuelve a abrir.
 - Si cambiaste algo en Godot y vas a bajar cambios nuevos, primero haz commit de lo tuyo.
@@ -33,5 +31,4 @@
 - **Regenerar la carpeta `horda/`** (build web para publicar): lo hace `godot/tools/web/build_web.sh` (Linux o WSL). Si solo cambias código en Godot, pide la regeneración en la siguiente etapa o expórtala con el preset *Web*.
 
 ## 4. Ramas
-- `main` = versión estable, la que se publica en el celular.
-- `etapa-N-...` = trabajo nuevo; se prueba y luego se fusiona a `main` con un PR.
+- `main` = la única rama: versión estable, la que se publica. Los cambios van directo ahí, con las pruebas en verde.
