@@ -9,6 +9,10 @@ float vnoise(vec3 x) { return gav_vn(x); }
 float fbm(vec3 p) {
 	return vnoise(p) * 0.55 + vnoise(p * 2.07) * 0.3 + vnoise(p * 4.13) * 0.15;
 }
+// Dos octavas con la misma media y dispersión: para manchas grandes, donde la tercera no se ve.
+float fbm2(vec3 p) {
+	return vnoise(p) * 0.56 + vnoise(p * 2.07) * 0.34 + 0.05;
+}
 // Borde de celdas de Voronoi en 2D (grietas).
 float cracks(vec2 p) {
 	vec2 i = floor(p);

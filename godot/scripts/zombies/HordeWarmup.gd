@@ -41,7 +41,7 @@ func _ready() -> void:
 		if _keep.is_empty():
 			for d: String in DIRS:
 				_scan(d)
-		_steps = [_fx_impacts, _fx_blasts, _fx_waves, _fx_shots, _fx_forms, _fx_loot]
+		_steps = [_fx_impacts, _fx_blasts, _fx_waves, _fx_shots, _fx_forms, _fx_loot, _fx_loose]
 		_raise_veil()
 	for id: StringName in COUNT:
 		if director._types.has(id):
@@ -280,6 +280,37 @@ func _fx_loot() -> void:
 	for k: PartPickup.Kind in [PartPickup.Kind.SHARD, PartPickup.Kind.CORE]:
 		var pk := PartPickup.spawn(p, k)
 		get_tree().create_timer(0.1, true).timeout.connect(pk.queue_free)
+
+## Lo que solo aparece roto o en la mano: trozos de enemigo y de casco (usan el shader sin unir) y el
+## escudo. Sin esto, el primer brazo arrancado congelaba 2 s la partida en la web.
+func _fx_loose() -> void:
+	var p: Vector3 = _spot(16.0)
+	var m := _player()
+	if p == Vector3.INF or m == null:
+		return
+	var mats: Array = []
+	var bits: Array = []
+	for id: StringName in director._types:
+		var d: ZombieData = director._types[id]
+		if Zombie.MODELS.has(id) and not d.boss:
+			bits.append([Zombie._model_parts(Zombie.MODELS[id])[0].mesh, Zombie.create(d)])
+			break
+	for b: Array in bits:
+		mats.append([b[0], (b[1] as Zombie)._body_material()])
+		(b[1] as Zombie).free()
+	for mi: Node in m.visual.find_children("*", "MeshInstance3D", true, false):
+		var s := mi as MeshInstance3D
+		if s.mesh != null and not s is RigMesh and RigMesh.mergeable(s) and s.get_active_material(0) is ShaderMaterial:
+			mats.append([s.mesh, s.get_active_material(0)])
+			break
+	if m.loadout != null and m.loadout._mat != null:
+		mats.append([Loadout._shield_mesh(), m.loadout._mat])
+	for i: int in mats.size():
+		var show := MeshInstance3D.new()
+		show.mesh = mats[i][0]
+		show.material_override = mats[i][1]
+		add_child(show)   # se va con la cortina
+		show.global_position = p + Vector3.RIGHT * (i * 2.0 - 2.0)
 
 func _player() -> MechaController:
 	return get_tree().get_first_node_in_group(&"player") as MechaController

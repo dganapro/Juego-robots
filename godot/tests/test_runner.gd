@@ -214,6 +214,7 @@ func _run() -> void:
 	await _run_only("peso")
 	await _run_only("misiones")
 	await _run_only("guerra")
+	await _run_only("rendimiento")
 	await _run_only("resistencia")
 	await _run_only("combate")
 	await _run_only("impacto")
@@ -275,6 +276,10 @@ func _run_only(group: String) -> void:
 			await _test_sprint_every_form()
 			await _test_jets_from_nozzles()
 			await _test_afterburner_feel()
+		"rendimiento":
+			await _test_perf_rig()
+			await _test_perf_static()
+			_test_perf_sparks()
 		"comandos":
 			await _test_android_back()
 			_test_cmd_lists()
@@ -9244,6 +9249,68 @@ func _test_far_city() -> void:
 		box = far.mesh.get_aabb()
 	_check("Mapa: el fondo lejano es una sola llamada de dibujo, liviano y dentro de la vista de la cámara",
 		ok and tris < 10000 and box.size.x > 1800.0 and box.size.x < 2400.0, "%d triángulos · %s" % [tris, box.size])
+
+## El robot y un zombi se dibujan en pocas mallas, las piezas siguen mandando y se pueden soltar.
+func _test_perf_rig() -> void:
+	RigMesh.enabled = true
+	var z: Zombie = await _spawn_zombie("runner", gv3.global_position + Vector3(0, 0, -20))
+	await _frames(4)
+	var one: bool = z._rig != null and z._rig.mesh.get_surface_count() == 1 and z._meshes.size() == 1
+	var arm := z._pivots[&"Shoulder_L"] as Node3D
+	var i: int = z._pieces.find(arm.get_node("Body"))
+	var drawn: bool = z._rig._rows[i * 3] != Vector4.ZERO
+	z.sever_arm(0)
+	z._rig.sync()
+	var cut: bool = z._rig._rows[i * 3] == Vector4.ZERO
+	z._flash(true)
+	var lit: bool = (z._rig.hulls[0].get_shader_parameter(&"flash") as Color).a > 0.1
+	z.queue_free()
+	gv3.apply_chassis(gv3.chassis)
+	await _frames(2)
+	var r: RigMesh = gv3._rigs[0]
+	var few: bool = r.mesh.get_surface_count() <= 3 and r.pieces.size() >= 20 and gv3.hull_materials().has(r.hulls[0])
+	gv3.set_rigs_dissolved(true)
+	var loose: bool = not r.visible
+	gv3.set_rigs_dissolved(false)
+	RigMesh.enabled = false
+	gv3.apply_chassis(gv3.chassis)
+	await _frames(2)
+	_check("Rendimiento: robot y zombi en una malla por material; un brazo arrancado desaparece, el destello va en el cuerpo y la cabina suelta las piezas",
+		one and drawn and cut and lit and few and loose, "zombi %s · brazo %s→%s · destello %s · robot %s · cabina %s" % [one, drawn, cut, lit, few, loose])
+
+## La arena fija se une por material; lo que se rompe queda suelto y nada desaparece del árbol.
+func _test_perf_static() -> void:
+	var a := (load("res://scenes/arena/Arena.tscn") as PackedScene).instantiate() as Node3D
+	add_child(a)
+	a.global_position = Vector3(0, -2000, 0)
+	await get_tree().process_frame
+	var n0: int = a.find_children("*", "MeshInstance3D", true, false).size()
+	var joined: int = StaticBatch.apply(a)
+	var batches: int = a.get_node("StaticBatch").get_child_count()
+	var free: bool = true
+	for b: Node in a.find_children("*", "Breakable", true, false):
+		free = free and StaticBatch._scripted(b.get_child(0), a)
+	var tris: int = 0
+	for b: Node in a.get_node("StaticBatch").get_children():
+		tris += (b as MeshInstance3D).mesh.get_faces().size() / 3
+	var n1: int = a.find_children("*", "MeshInstance3D", true, false).size()
+	a.queue_free()
+	_check("Rendimiento: la arena fija pasa de más de 100 mallas a menos de 20 sin perder nodos ni lo que se rompe",
+		joined > 100 and batches < 20 and free and tris > 20000 and n1 == n0 + batches, "%d mallas → %d · %d triángulos · rompibles sueltos %s" % [joined, batches, tris, free])
+
+## Chispas y destellos: se escriben una vez en dos listas fijas, sin crear nodos por efecto.
+func _test_perf_sparks() -> void:
+	var fx := SparkFX.instance()
+	var kids: int = fx.get_child_count()
+	var made0: int = SparkFX.made
+	for i: int in 100:
+		var b := fx.burst(Vector3.ZERO, 12, 0.5, Color(1, 0.8, 0.4), 0.5, 4.0)
+		b.direction = Vector3.UP
+		fx.flash(Vector3.ZERO, 2.0, Color.WHITE, 0.1, false)
+		fx._flush()
+	var ok: bool = SparkFX.made - made0 == 1200 and fx.get_child_count() == kids and fx._sparks.instance_count == SparkFX.MAX_SPARKS
+	_check("Rendimiento: 100 ráfagas de chispas y 100 destellos sin nodos nuevos", ok and kids == 2, "partículas %d · nodos %d" % [SparkFX.made - made0, fx.get_child_count()])
+	fx.queue_free()
 
 func _test_android_back() -> void:
 	var pm := main.get_node("PauseMenu") as PauseMenu

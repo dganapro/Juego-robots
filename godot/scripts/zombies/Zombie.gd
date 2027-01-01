@@ -243,6 +243,12 @@ func _physics_process(delta: float) -> void:
 		_net_step(delta)
 		return
 	_tick += 1
+	# Persiguiendo fuera de cuadro: un tick de cada dos, con el doble de paso. Llega igual y no se ve.
+	_twice = state == Z.CHASE and RigMesh.enabled and not data.boss and _off_screen()
+	if _twice:
+		if _tick & 1:
+			return
+		delta *= 2.0
 	_state_t += delta
 	_attack_cd -= delta
 	_leap_cd -= delta
@@ -303,9 +309,16 @@ func _physics_process(delta: float) -> void:
 					velocity = Vector3(velocity.x * 0.7, lift_speed(6.0, _mass, _gravity), velocity.z * 0.7)
 				else:
 					_set_state(Z.STAGGER)  # aterriza derribado y resbala
-	move_and_slide()
+	if _twice:
+		velocity *= 2.0
+		move_and_slide()
+		velocity *= 0.5
+	else:
+		move_and_slide()
 	# Lejos, la pose se actualiza cada 2 o 4 ticks (a esa distancia no se nota).
 	var every: int = _anim_interval()
+	if _twice:
+		delta *= 0.5   # `every` ya cuenta los ticks que se saltaron
 	if _tick % every == 0:
 		_animate(delta * every)
 	_update_halo(delta)
@@ -377,6 +390,7 @@ func _anim_interval() -> int:
 		return 4   # detrás de la cámara o fuera de cuadro: solo queda su sombra
 	return 1 if d2 < ANIM_HALF_DIST * ANIM_HALF_DIST else (2 if d2 < ANIM_QUARTER_DIST * ANIM_QUARTER_DIST else 4)
 
+var _twice: bool = false
 ## Fuera del cuadro según un cono amplio. La cámara se lee una vez por tick para toda la horda.
 static var _eye_frame: int = -1
 static var _eye: Vector3
@@ -428,7 +442,7 @@ func _chase(delta: float) -> void:
 				_set_state(Z.WINDUP)
 				return
 	# Separación y esquiva escalonadas: cada zombi recalcula 1 de cada 3 ticks.
-	if _tick % 3 == 0:
+	if _tick % 3 == 0 or (_twice and _tick % 6 == 2):
 		_sep = _separation()
 		_avoid_n = _obstacle_normal(desired)
 	desired *= leg_speed()

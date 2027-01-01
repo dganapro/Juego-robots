@@ -1382,6 +1382,7 @@ func _process(delta: float) -> void:
 	var real_dt: float = minf(delta / maxf(Engine.time_scale, 0.001), 0.1)
 	_time += real_dt
 	_damage_flash.color.a = move_toward(_damage_flash.color.a, 0.0, real_dt * 0.8)
+	_damage_flash.visible = _damage_flash.color.a > 0.0   # transparente también pinta la pantalla entera
 	_banner_t -= real_dt
 	_banner.modulate.a = clampf(_banner_t / 0.6, 0.0, 1.0)
 	if mecha == null:
