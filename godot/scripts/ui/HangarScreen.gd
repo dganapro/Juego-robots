@@ -1,11 +1,12 @@
 class_name HangarScreen
 extends CanvasLayer
-## Hangar estilo Gundam Breaker 4: lista de mechas a la izquierda, modelo 3D
-## real girando en el centro (con sus formas) y ficha a la derecha con barras,
-## peso/carga con TUS piezas, armas y habilidades. Al elegir: pantalla de carga.
+## Hangar: el robot sobre su plataforma en el desierto del juego, a pantalla completa, con
+## la lista a la izquierda y la ficha a la derecha (barras, peso/carga con TUS piezas,
+## armas y habilidades). Al elegir: pantalla de carga. Mismas letras y colores que la
+## pantalla de carga de la web (tools/web/shell.html).
 ##  · Al inicio y al pulsar HANGAR entre oleadas. Entre oleadas el árbol se pausa
 ##    (WaveDirector, MatchStats y pools quedan congelados tal cual) y se reanuda al salir.
-##  · Visor: SubViewport con mundo propio, solo ambiente + brillo (sin luces). Se
+##  · Visor: SubViewport con mundo propio, con cielo del juego y un sol (sombras solo en PC). Se
 ##    CREA al abrir y se DESTRUYE al cerrar (no queda renderizando oculto). En
 ##    celular el visor va a media resolución; el texto y el HUD no cambian.
 ##  · Entrada: toque/ratón (arrastrar para girar), teclado y mando (ui_*).
@@ -20,12 +21,17 @@ signal online_pressed
 var workshop: WorkshopPanel
 var _workshop_btn: Button
 
-const C_HUD := Color(0.50, 0.91, 1.0)
-const C_DIM := Color(0.50, 0.91, 1.0, 0.45)
-const C_TEXT := Color(0.88, 0.94, 0.97)
-const C_WARN := Color(1.0, 0.62, 0.24)
-const C_DANGER := Color(1.0, 0.30, 0.24)
-const C_OK := Color(0.45, 1.0, 0.6)
+# Paleta de la pantalla de carga: tinta, crema, naranja y amarillo.
+const C_INK := Color(0.067, 0.086, 0.106)
+const C_HUD := Color(1.0, 0.97, 0.92)
+const C_DIM := Color(0.76, 0.80, 0.82)
+const C_TEXT := Color(1.0, 0.97, 0.92)
+const C_SUN := Color(0.965, 0.76, 0.0)
+const C_WARN := Color(1.0, 0.604, 0.18)
+const C_DANGER := Color(1.0, 0.36, 0.27)
+const C_OK := Color(0.55, 0.92, 0.60)
+## Inclinación común de botones y filas.
+const SLANT := Vector2(0.16, 0.0)
 const LOAD_TIME: float = 0.75
 
 enum Form { ROBOT, VEHICLE, THIRD }
@@ -44,11 +50,10 @@ var _pending: ChassisData
 
 # --- Nodos ---
 var _root: Control
-var _bg: ColorRect
+var _shade: ColorRect
 var _title: Label
 var _list_box: VBoxContainer
 var _rows: Array[Button] = []
-var _view_frame: Panel
 var _view_container: SubViewportContainer
 var _viewport: SubViewport
 var _model_pivot: Node3D
@@ -82,18 +87,38 @@ var _loading: Control
 var _loading_label: Label
 var _loading_bar: ProgressBar
 # --- Giro del modelo ---
-var _yaw: float = 0.4
+## Los modelos miran a -Z: con esto se ven de frente, en tres cuartos.
+const FRONT_YAW: float = PI - 0.45
+var _yaw: float = FRONT_YAW
 var _dragging: bool = false
 var _idle_t: float = 0.0
-var _font: Font
+## Entrada del robot al elegirlo (1 → 0).
+var _intro: float = 0.0
+var _cam_base: Vector3 = Vector3.ZERO
+var _view_rect: Rect2 = Rect2()
+var _floor_mat: ShaderMaterial
+var _name3d: Label3D
+## Letras: título (Dela Gothic One), negrita y normal (Barlow).
+var _f_title: Font
+var _f_bold: Font
+var _f_text: Font
 
 func _ready() -> void:
 	layer = 25
 	process_mode = Node.PROCESS_MODE_ALWAYS
 	add_to_group(&"hangar_screen")
-	_font = ThemeDB.fallback_font
+	_f_title = _make_font("res://art/ui/titulo.woff2")
+	_f_bold = _make_font("res://art/ui/visor.woff2")
+	_f_text = _make_font("res://art/ui/texto.woff2")
 	_build()
 	visible = false
+
+## Con la letra del motor de respaldo para los signos que no trae el subconjunto (≥).
+static func _make_font(path: String) -> Font:
+	var v := FontVariation.new()
+	v.base_font = load(path) as Font
+	v.fallbacks = [ThemeDB.fallback_font]
+	return v
 
 func is_open() -> bool:
 	return _open
@@ -121,7 +146,7 @@ func open(list: Array[ChassisData], current: ChassisData, pause_game: bool, canc
 	close_top()
 	_privacy.visible = not cancelable and Settings.telemetry
 	set_level(1 if not LevelProgress.is_done(1) else level_number)
-	_title.text = "HANGAR · CAMBIAR DE MECHA" if cancelable else "HANGAR · ELIGE TU MECHA"
+	_title.text = "CAMBIAR DE MECHA" if cancelable else "ESCUADRÓN GAVIOTA"
 	if pause_game and not get_tree().paused and not NetSession.blocks_pause():
 		get_tree().paused = true
 		_paused_by_me = true
@@ -164,67 +189,64 @@ func _build() -> void:
 	_root.set_anchors_preset(Control.PRESET_FULL_RECT)
 	_root.mouse_filter = Control.MOUSE_FILTER_STOP
 	add_child(_root)
-	_bg = ColorRect.new()
-	_bg.set_anchors_preset(Control.PRESET_FULL_RECT)
-	_bg.color = Color(0.015, 0.035, 0.05, 0.985)
-	_bg.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_root.add_child(_bg)
-	# Rejilla diagonal sutil de fondo (líneas: un solo Control dibujado)
-	var grid := Control.new()
-	grid.set_anchors_preset(Control.PRESET_FULL_RECT)
-	grid.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	grid.draw.connect(func() -> void:
-		var s: Vector2 = grid.size
-		for x: int in range(-int(s.y), int(s.x), 64):
-			grid.draw_line(Vector2(x, s.y), Vector2(x + s.y, 0), Color(0.5, 0.9, 1.0, 0.035), 1.0))
-	_root.add_child(grid)
-	_title = _label(_root, "HANGAR", 34, C_HUD)
-	_title.add_theme_constant_override(&"outline_size", 6)
+	var th := Theme.new()
+	th.default_font = _f_bold
+	_root.theme = th
+	_shade = ColorRect.new()
+	_shade.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_shade.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var sm := ShaderMaterial.new()
+	sm.shader = load("res://art/ui/hangar_shade.gdshader")
+	_shade.material = sm
+	_root.add_child(_shade)
+	_title = _label(_root, "HANGAR", 38, C_HUD)
+	_title.add_theme_font_override(&"font", _f_title)
 	# Lista
 	_list_box = VBoxContainer.new()
 	_list_box.add_theme_constant_override(&"separation", 8)
 	_root.add_child(_list_box)
 	# Visor
-	_view_frame = _panel(_root, Color(0.03, 0.08, 0.11, 0.6))
 	_form_bar = HBoxContainer.new()
 	_form_bar.alignment = BoxContainer.ALIGNMENT_CENTER
 	_form_bar.add_theme_constant_override(&"separation", 10)
 	_root.add_child(_form_bar)
 	for i: int in 3:
-		var b := _button(_form_bar, "ROBOT", 20, Vector2(200, 56))
+		var b := _button(_form_bar, "ROBOT", 21, Vector2(200, 56))
 		b.pressed.connect(_set_form.bind(i))
 		_form_buttons.append(b)
 	# Ficha
-	_info = _panel(_root, Color(0.03, 0.08, 0.11, 0.85))
+	_info = _panel(_root, Color(C_INK, 0.62))
 	var scroll := ScrollContainer.new()
 	scroll.set_anchors_preset(Control.PRESET_FULL_RECT)
 	scroll.offset_left = 22
 	scroll.offset_top = 18
 	scroll.offset_right = -18
-	scroll.offset_bottom = -96
+	scroll.offset_bottom = -112
 	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	_info.add_child(scroll)
+	_thin_scroll(scroll.get_v_scroll_bar())
 	_info_box = VBoxContainer.new()
 	_info_box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_info_box.add_theme_constant_override(&"separation", 6)
 	scroll.add_child(_info_box)
-	_choose_btn = _button(_info, "ELEGIR", 28, Vector2(0, 68))
+	_choose_btn = _button(_info, "DESPLEGAR", 32, Vector2(0, 80))
 	_choose_btn.anchor_left = 0.0
 	_choose_btn.anchor_right = 1.0
 	_choose_btn.anchor_top = 1.0
 	_choose_btn.anchor_bottom = 1.0
 	_choose_btn.offset_left = 22
 	_choose_btn.offset_right = -22
-	_choose_btn.offset_top = -84
+	_choose_btn.offset_top = -96
 	_choose_btn.offset_bottom = -16
 	_choose_btn.pressed.connect(confirm)
-	_style_button(_choose_btn, Color(1.0, 0.62, 0.24))
+	_choose_btn.add_theme_font_override(&"font", _f_title)
+	_slab(_choose_btn, C_WARN, true)
 	_back_btn = _button(_root, "VOLVER", 20, Vector2(170, 52))
 	_back_btn.pressed.connect(func() -> void: close())
 	_continue_btn = _button(_root, "CONTINUAR", 22, Vector2(420, 56))
 	_continue_btn.visible = false
 	_continue_btn.pressed.connect(continue_run)
-	_style_button(_continue_btn, C_OK)
+	_slab(_continue_btn, C_SUN, true)
 	_online_btn = _button(_root, "JUGAR EN LÍNEA", 20, Vector2(250, 56))
 	_online_btn.pressed.connect(func() -> void:
 		if not is_loading():
@@ -233,11 +255,11 @@ func _build() -> void:
 	_workshop_btn.pressed.connect(func() -> void:
 		if not is_loading():
 			workshop.open())
-	_style_button(_workshop_btn, C_WARN)
+	_slab(_workshop_btn, C_WARN)
 	NetSession.status_changed.connect(func(_t: String) -> void: _refresh_online())
 	NetSession.update_found.connect(_refresh_online)
 	_refresh_online()
-	_hint = _label(_root, "", 17, C_DIM)
+	_hint = _label(_root, "", 18, C_TEXT)
 	_mode_bar = HBoxContainer.new()
 	_mode_bar.add_theme_constant_override(&"separation", 8)
 	_root.add_child(_mode_bar)
@@ -253,10 +275,13 @@ func _build() -> void:
 	_endurance_btn.pressed.connect(set_level.bind(ENDURANCE))
 	_top_btn = _button(_rank_bar, "TOP MUNDIAL", 17, Vector2(0, MODE_H))
 	_top_btn.pressed.connect(open_top)
-	_style_button(_top_btn, C_OK)
+	_slab(_top_btn, C_SUN)
+	_top_btn.add_theme_color_override(&"font_color", C_SUN)
 	for b: Button in [_endurance_btn, _top_btn]:
 		b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_privacy = _label(_root, "Contamos las partidas con un número al azar, sin tu nombre ni correo. Se apaga en Pausa, Estadísticas.", 16, Color(C_HUD, 0.75))
+	_privacy = _label(_root, "Contamos las partidas con un número al azar, sin tu nombre ni correo. Se apaga en Pausa, Estadísticas.", 15, C_DIM)
+	for l: Label in [_hint, _privacy]:
+		l.add_theme_font_override(&"font", _f_text)
 	workshop = WorkshopPanel.new()
 	_root.add_child(workshop)
 	workshop.setup(self)
@@ -272,21 +297,21 @@ func _build() -> void:
 			ChassisBuilder.restyle(hud.mecha.visual, c))
 	# Pantalla de carga
 	_loading = ColorRect.new()
-	(_loading as ColorRect).color = Color(0.01, 0.02, 0.03, 0.97)
+	(_loading as ColorRect).color = C_INK
 	_loading.set_anchors_preset(Control.PRESET_FULL_RECT)
 	_loading.mouse_filter = Control.MOUSE_FILTER_STOP
 	_loading.visible = false
 	_root.add_child(_loading)
-	_loading_label = _label(_loading, "CARGANDO", 40, C_HUD)
+	_loading_label = _label(_loading, "CARGANDO", 46, C_HUD)
+	_loading_label.add_theme_font_override(&"font", _f_title)
 	_loading_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_loading_label.add_theme_constant_override(&"outline_size", 8)
 	_loading_bar = ProgressBar.new()
 	_loading_bar.show_percentage = false
 	_loading_bar.max_value = 1.0
 	var fill := StyleBoxFlat.new()
 	fill.bg_color = C_WARN
 	var back := StyleBoxFlat.new()
-	back.bg_color = Color(0.1, 0.16, 0.2)
+	back.bg_color = Color(C_TEXT, 0.2)
 	_loading_bar.add_theme_stylebox_override(&"fill", fill)
 	_loading_bar.add_theme_stylebox_override(&"background", back)
 	_loading.add_child(_loading_bar)
@@ -299,7 +324,7 @@ func open_top() -> void:
 		return
 	if _top_panel == null:
 		_top_panel = ColorRect.new()
-		(_top_panel as ColorRect).color = Color(0.01, 0.03, 0.045, 0.94)
+		(_top_panel as ColorRect).color = Color(C_INK, 0.96)
 		_top_panel.set_anchors_preset(Control.PRESET_FULL_RECT)
 		_top_panel.mouse_filter = Control.MOUSE_FILTER_STOP
 		_root.add_child(_top_panel)
@@ -311,8 +336,10 @@ func open_top() -> void:
 		box.offset_bottom = 450
 		box.add_theme_constant_override(&"separation", 16)
 		_top_panel.add_child(box)
-		_label(box, "TOP MUNDIAL · RESISTENCIA", 34, C_HUD)
+		_label(box, "TOP MUNDIAL · RESISTENCIA", 34, C_HUD).add_theme_font_override(&"font", _f_title)
 		_top_board = RankBoard.new()
+		_top_board.accent = C_WARN
+		_top_board._mark()
 		_top_board.size_flags_vertical = Control.SIZE_EXPAND_FILL
 		box.add_child(_top_board)
 		var back := _button(box, "VOLVER", 22, Vector2(0, 64))
@@ -340,15 +367,13 @@ func _refresh_online() -> void:
 		_online_btn.text = "EN LÍNEA · J%d" % (NetSession.local_slot + 1)
 	else:
 		_online_btn.text = "HAY VERSIÓN NUEVA" if NetSession.update_available else "JUGAR EN LÍNEA"
-	_style_button(_online_btn, C_OK if NetSession.is_online() else (C_WARN if NetSession.update_available else C_HUD))
+	_slab(_online_btn, C_OK if NetSession.is_online() else (C_WARN if NetSession.update_available else C_DIM))
 
 func _label(parent: Node, text: String, size: int, col: Color) -> Label:
 	var l := Label.new()
 	l.text = text
 	l.add_theme_font_size_override(&"font_size", size)
 	l.add_theme_color_override(&"font_color", col)
-	l.add_theme_color_override(&"font_outline_color", Color(0, 0, 0, 0.8))
-	l.add_theme_constant_override(&"outline_size", 3)
 	l.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	parent.add_child(l)
 	return l
@@ -357,11 +382,6 @@ func _panel(parent: Node, bg: Color) -> Panel:
 	var p := Panel.new()
 	var sb := StyleBoxFlat.new()
 	sb.bg_color = bg
-	sb.border_color = C_DIM
-	sb.set_border_width_all(1)
-	sb.border_width_top = 3
-	sb.corner_radius_top_right = 14
-	sb.corner_radius_bottom_left = 14
 	p.add_theme_stylebox_override(&"panel", sb)
 	p.mouse_filter = Control.MOUSE_FILTER_PASS
 	parent.add_child(p)
@@ -373,19 +393,49 @@ func _button(parent: Node, text: String, size: int, min_size: Vector2) -> Button
 	b.focus_mode = Control.FOCUS_NONE
 	b.custom_minimum_size = min_size
 	b.add_theme_font_size_override(&"font_size", size)
-	_style_button(b, C_HUD)
+	_slab(b, Color(C_DIM, 0.55))
 	parent.add_child(b)
 	return b
 
+## Botón del hangar: lámina inclinada. filled = color lleno con texto de tinta (elegido o principal).
+func _slab(b: Button, accent: Color, filled: bool = false) -> void:
+	for st: String in ["normal", "hover", "pressed", "disabled"]:
+		var sb := StyleBoxFlat.new()
+		sb.skew = SLANT
+		if filled:
+			sb.bg_color = accent if st == "normal" else accent.lerp(C_SUN if accent != C_SUN else Color.WHITE, 0.55)
+		else:
+			sb.bg_color = Color(C_INK, 0.78) if st == "normal" else Color(C_INK.lerp(C_TEXT, 0.22), 0.92)
+			sb.border_color = accent
+			sb.border_width_bottom = 3
+		if st == "disabled":
+			sb.bg_color = Color(C_INK, 0.45)
+			sb.border_width_bottom = 0
+		sb.set_content_margin_all(8)
+		b.add_theme_stylebox_override(StringName(st), sb)
+	var ink: Color = C_INK if filled else C_TEXT
+	for k: StringName in [&"font_color", &"font_hover_color", &"font_pressed_color", &"font_focus_color"]:
+		b.add_theme_color_override(k, ink)
+	b.add_theme_color_override(&"font_disabled_color", Color(C_DIM, 0.45))
+
+func _thin_scroll(bar: VScrollBar) -> void:
+	bar.custom_minimum_size.x = 6
+	for st: Array in [[&"scroll", Color(C_TEXT, 0.10)], [&"grabber", Color(C_TEXT, 0.45)], [&"grabber_highlight", C_WARN], [&"grabber_pressed", C_WARN]]:
+		var sb := StyleBoxFlat.new()
+		sb.bg_color = st[1]
+		sb.content_margin_left = 3
+		sb.content_margin_right = 3
+		bar.add_theme_stylebox_override(st[0], sb)
+
+## Ficha del taller: recta, con el borde del color de la pieza o la pintura.
 func _style_button(b: Button, accent: Color) -> void:
 	for st: String in ["normal", "hover", "pressed", "disabled"]:
 		var sb := StyleBoxFlat.new()
-		sb.bg_color = Color(0.04, 0.1, 0.14, 0.92) if st == "normal" else (Color(0.08, 0.18, 0.24, 0.96) if st != "disabled" else Color(0.05, 0.06, 0.07, 0.8))
-		sb.border_color = accent if st != "disabled" else Color(0.3, 0.3, 0.3)
-		sb.set_border_width_all(2)
-		sb.corner_radius_top_right = 10
-		sb.corner_radius_bottom_left = 10
+		sb.bg_color = Color(0.11, 0.135, 0.16, 0.96) if st == "normal" else (Color(0.18, 0.21, 0.24, 0.98) if st != "disabled" else Color(0.09, 0.11, 0.13, 0.8))
+		sb.border_color = accent if st != "disabled" else Color(0.3, 0.32, 0.34)
+		sb.border_width_left = 4
 		sb.set_content_margin_all(8)
+		sb.content_margin_left = 14
 		b.add_theme_stylebox_override(StringName(st), sb)
 	b.add_theme_color_override(&"font_color", C_TEXT)
 	b.add_theme_color_override(&"font_hover_color", Color.WHITE)
@@ -398,12 +448,7 @@ func set_level(n: int) -> void:
 	_mark_mode(_endurance_btn, n == ENDURANCE)
 
 func _mark_mode(b: Button, on: bool) -> void:
-	_style_button(b, C_WARN if on else C_HUD)
-	for k: StringName in [&"font_color", &"font_hover_color"]:
-		b.add_theme_color_override(k, Color(0.05, 0.04, 0.02) if on else C_TEXT)
-	if on:   # relleno: los robots de abajo también tienen borde naranja
-		for st: StringName in [&"normal", &"hover"]:
-			(b.get_theme_stylebox(st) as StyleBoxFlat).bg_color = Color(C_WARN, 0.9)
+	_slab(b, C_WARN if on else Color(C_DIM, 0.55), on)
 
 func chosen_endurance() -> bool:
 	return _rank_bar.visible and level_number == ENDURANCE
@@ -431,12 +476,12 @@ func _layout() -> void:
 
 ## Rectángulos de cada zona para un tamaño de pantalla (y los aplica).
 func layout_for(s: Vector2) -> Dictionary:
-	var m: float = 32.0
-	var top: float = 104.0
+	var m: float = 40.0
+	var top: float = 112.0
 	var list_w: float = clampf(s.x * 0.2, 330.0, 420.0)
 	var info_w: float = clampf(s.x * 0.27, 470.0, 580.0)
 	var rects: Dictionary = {
-		"title": Rect2(m, 28.0, s.x * 0.76 - m * 2.0 - 16.0 - 270.0 - 16.0 if s.x * 0.24 < 420.0 else s.x * 0.5, 50.0),
+		"title": Rect2(m, 26.0, s.x * 0.5, 58.0),
 		"back": Rect2(s.x - m - 170.0, 30.0, 170.0, 52.0),
 		"online": Rect2(s.x - m - minf(420.0, s.x * 0.24) - 16.0 - 270.0, 28.0, 270.0, 56.0),
 		"list": Rect2(m, top, list_w, s.y - top - 80.0),
@@ -447,7 +492,7 @@ func layout_for(s: Vector2) -> Dictionary:
 	rects["title"] = Rect2(tr.position, Vector2(rects.online.position.x - 16.0 - 210.0 - 16.0 - tr.position.x, tr.size.y))
 	rects["workshop"] = Rect2(rects.online.position.x - 16.0 - 210.0, 28.0, 210.0, 56.0)
 	_title.clip_text = true
-	_title.add_theme_font_size_override(&"font_size", 34 if rects.title.size.x > 540.0 else 26)
+	_title.add_theme_font_size_override(&"font_size", 44 if rects.title.size.x > 640.0 else (34 if rects.title.size.x > 480.0 else 24))
 	var vx: float = m + list_w + 24.0
 	var vw: float = (s.x - m - info_w - 24.0) - vx
 	rects["view"] = Rect2(vx, top, vw, s.y - top - 170.0)
@@ -471,23 +516,27 @@ func layout_for(s: Vector2) -> Dictionary:
 	_place(_workshop_btn, rects.workshop)
 	_place(_list_box, rects.list)
 	_place(_info, rects.info)
-	_place(_view_frame, rects.view)
 	_place(_form_bar, rects.forms)
 	_place(_hint, rects.hint)
 	_place(_mode_bar, rects.modes)
 	_place(_privacy, rects.privacy)
 	if _view_container != null:
-		_place(_view_container, rects.view.grow(-6.0))
+		_place(_view_container, Rect2(Vector2.ZERO, s))
+	_view_rect = rects.view
+	(_shade.material as ShaderMaterial).set_shader_parameter(&"left", (m + list_w) / s.x)
+	(_shade.material as ShaderMaterial).set_shader_parameter(&"right", rects.info.position.x / s.x)
 	var row_h: float = clampf((rects.list.size.y - 8.0 * maxf(chassis_list.size() - 1, 0)) / maxf(chassis_list.size(), 1), 64.0, 116.0)
 	for r: Button in _rows:
 		r.custom_minimum_size = Vector2(rects.list.size.x, row_h)
 	var fw: float = minf(200.0, (vw - 20.0) / 3.0)
 	for b: Button in _form_buttons:
 		b.custom_minimum_size = Vector2(fw, 56.0)
+	if _camera != null and is_instance_valid(_model):
+		_apply_form()
 	_loading_label.position = Vector2(0.0, s.y * 0.42)
 	_loading_label.size = Vector2(s.x, 60.0)
 	_loading_bar.position = Vector2(s.x * 0.3, s.y * 0.42 + 80.0)
-	_loading_bar.size = Vector2(s.x * 0.4, 14.0)
+	_loading_bar.size = Vector2(s.x * 0.4, 8.0)
 	return rects
 
 func _place(c: Control, r: Rect2) -> void:
@@ -525,11 +574,19 @@ func _fill_list() -> void:
 		var c: ChassisData = chassis_list[i]
 		var b := Button.new()
 		b.focus_mode = Control.FOCUS_NONE
-		b.alignment = HORIZONTAL_ALIGNMENT_LEFT
-		b.text = "  %d  %s\n       %s" % [i + 1, c.display_name.to_upper(), c.role]
-		b.add_theme_font_size_override(&"font_size", 19)
-		b.clip_text = true
-		_style_button(b, c.color_accent)
+		b.clip_contents = false
+		for a: Array in [["%d" % (i + 1), _f_title, 30, 22.0, 0.5, 0.0], [c.display_name.to_upper(), _f_bold, 25, 76.0, 0.5, -15.0], [c.role, _f_text, 17, 76.0, 0.5, 15.0]]:
+			var l := _label(b, a[0], a[2], C_TEXT)
+			l.add_theme_font_override(&"font", a[1])
+			l.set_anchors_preset(Control.PRESET_HCENTER_WIDE)
+			l.anchor_top = a[4]
+			l.anchor_bottom = a[4]
+			l.offset_left = a[3]
+			l.offset_right = -14.0
+			l.offset_top = float(a[5]) - 22.0
+			l.offset_bottom = float(a[5]) + 22.0
+			l.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+			l.clip_text = true
 		b.pressed.connect(_select.bind(i))
 		_list_box.add_child(b)
 		_rows.append(b)
@@ -539,10 +596,7 @@ func _select(i: int) -> void:
 		return
 	selected = wrapi(i, 0, chassis_list.size())
 	for k: int in _rows.size():
-		var sb := _rows[k].get_theme_stylebox(&"normal") as StyleBoxFlat
-		if sb != null:
-			sb.bg_color = Color(0.12, 0.24, 0.3, 0.98) if k == selected else Color(0.04, 0.1, 0.14, 0.92)
-			sb.border_width_left = 8 if k == selected else 2
+		_style_row(_rows[k], k == selected, chassis_list[k].color_accent)
 	var c: ChassisData = chassis_list[selected]
 	if form == Form.VEHICLE and not c.can_transform:
 		form = Form.ROBOT
@@ -551,7 +605,26 @@ func _select(i: int) -> void:
 	_refresh_forms(c)
 	_fill_info(c)
 	_show_model(c)
-	_hint.text = "Toca un mecha (o arriba/abajo) · arrastra el modelo para girarlo · izq./der. cambia la forma · ELEGIR (Enter o A) para entrar" + (" · Esc volver" if can_cancel else "")
+	_intro = 1.0
+	_yaw = FRONT_YAW
+	_idle_t = -1.5
+	if hud != null and hud.touch_layout_active():
+		_hint.text = "Toca un robot para verlo. Arrastra para girarlo."
+	else:
+		_hint.text = "Arriba y abajo: robot     Izquierda y derecha: forma     Arrastra para girarlo     Enter: desplegar" + ("     Esc: volver" if can_cancel else "")
+
+## Fila elegida: crema con tinta y el color del robot en el filo.
+func _style_row(b: Button, on: bool, accent: Color) -> void:
+	for st: String in ["normal", "hover", "pressed"]:
+		var sb := StyleBoxFlat.new()
+		sb.skew = SLANT
+		sb.bg_color = C_TEXT if on else (Color(C_INK, 0.66) if st == "normal" else Color(C_INK.lerp(C_TEXT, 0.22), 0.9))
+		sb.border_color = accent
+		sb.border_width_left = 12 if on else 5
+		b.add_theme_stylebox_override(StringName(st), sb)
+	var cols: Array = [accent.darkened(0.25), C_INK, C_INK.lightened(0.2)] if on else [Color(C_DIM, 0.7), C_TEXT, C_DIM]
+	for i: int in 3:
+		(b.get_child(i) as Label).add_theme_color_override(&"font_color", cols[i])
 
 func selected_chassis() -> ChassisData:
 	return chassis_list[selected] if selected < chassis_list.size() else null
@@ -563,7 +636,7 @@ func _refresh_forms(c: ChassisData) -> void:
 	_form_buttons[2].text = c.guardian_name if c.guardian_mode else "—"
 	_form_buttons[2].disabled = not c.guardian_mode
 	for i: int in 3:
-		_style_button(_form_buttons[i], C_WARN if i == int(form) else C_HUD)
+		_slab(_form_buttons[i], C_SUN if i == int(form) else Color(C_DIM, 0.55), i == int(form))
 
 func _set_form(f: int) -> void:
 	var c := selected_chassis()
@@ -582,11 +655,12 @@ func current_form() -> Form:
 func _fill_info(c: ChassisData) -> void:
 	for n: Node in _info_box.get_children():
 		n.queue_free()
-	var name_l := _label(_info_box, c.display_name.to_upper(), 30, c.color_accent)
+	var name_l := _label(_info_box, c.display_name.to_upper(), 36, C_TEXT)
+	name_l.add_theme_font_override(&"font", _f_title)
 	name_l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	var role := _label(_info_box, c.role, 18, C_HUD)
+	var role := _label(_info_box, c.role, 21, C_SUN)
 	role.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	var desc := _label(_info_box, c.description, 15, C_TEXT)
+	var desc := _body(c.description, C_TEXT)
 	desc.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_section("RENDIMIENTO")
 	for row: Array in stat_rows(c):
@@ -604,48 +678,57 @@ func _fill_info(c: ChassisData) -> void:
 		_kv(row[0], row[1], C_TEXT)
 	_section("HABILIDADES")
 	for row: Array in ability_rows(c):
-		var t := _label(_info_box, row[0], 17, C_WARN)
+		var t := _label(_info_box, row[0], 18, C_WARN)
 		t.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-		var d := _label(_info_box, row[1], 14, C_TEXT)
+		var d := _body(row[1], C_TEXT)
 		d.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+
+## Texto corrido de la ficha.
+func _body(t: String, col: Color) -> Label:
+	var l := _label(_info_box, t, 17, col)
+	l.add_theme_font_override(&"font", _f_text)
+	return l
 
 func _section(t: String) -> void:
 	var sp := Control.new()
 	sp.custom_minimum_size = Vector2(0, 6)
 	_info_box.add_child(sp)
-	_label(_info_box, t, 15, C_DIM)
+	_label(_info_box, t, 17, C_SUN)
 
 func _kv(k: String, v: String, col: Color) -> void:
-	var l := _label(_info_box, (k + ": " if k != "" else "") + v, 15, col)
+	var l := _body((k + ": " if k != "" else "") + v, col)
 	l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 
 func _stat_bar(text: String, value: float, figure: String = "") -> void:
 	var row := HBoxContainer.new()
 	row.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_info_box.add_child(row)
-	var l := _label(row, text, 15, C_TEXT)
-	l.custom_minimum_size = Vector2(110, 0)
-	var bar := ProgressBar.new()
-	bar.show_percentage = false
-	bar.max_value = 1.0
-	bar.value = clampf(value, 0.05, 1.0)
-	bar.custom_minimum_size = Vector2(0, 12)
+	var l := _label(row, text, 17, C_TEXT)
+	l.custom_minimum_size = Vector2(104, 0)
+	var bar := Control.new()
+	bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	bar.custom_minimum_size = Vector2(0, 14)
 	bar.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	bar.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	var fill := StyleBoxFlat.new()
-	fill.bg_color = C_HUD
-	var back := StyleBoxFlat.new()
-	back.bg_color = Color(0.1, 0.16, 0.2)
-	bar.add_theme_stylebox_override(&"fill", fill)
-	bar.add_theme_stylebox_override(&"background", back)
+	bar.draw.connect(_draw_segments.bind(bar, clampf(value, 0.05, 1.0)))
 	row.add_child(bar)
 	if figure != "":
-		var f := _label(row, figure, 15, C_WARN)
+		var f := _label(row, figure, 17, C_TEXT)
 		f.custom_minimum_size = Vector2(118, 0)
 		f.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 		var gap := Control.new()   # la barra de desplazamiento tapaba el final de la cifra
 		gap.custom_minimum_size = Vector2(12, 0)
 		row.add_child(gap)
+
+## Barra por segmentos inclinados, como la del blindaje en combate.
+const SEGS: int = 14
+func _draw_segments(bar: Control, v: float) -> void:
+	var w: float = (bar.size.x - 4.0) / SEGS
+	var h: float = bar.size.y
+	for i: int in SEGS:
+		var x: float = i * w
+		var col: Color = C_WARN if (i + 0.5) / SEGS <= v else Color(C_TEXT, 0.16)
+		bar.draw_colored_polygon(PackedVector2Array([Vector2(x + 4.0, 0), Vector2(x + w + 1.0, 0), Vector2(x + w - 3.0, h), Vector2(x, h)]), col)
 
 # E11 · Cifras reales: salen de los mismos datos que usa el juego, sin mejoras ni piezas.
 static var _base: Dictionary = {}
@@ -757,7 +840,7 @@ static func ability_rows(c: ChassisData) -> Array:
 	return out
 
 # =====================================================================
-# Visor 3D (SubViewport propio, sin luces)
+# Visor 3D a pantalla completa (SubViewport propio: cielo del juego, suelo y un sol)
 # =====================================================================
 func _make_viewer() -> void:
 	_destroy_viewer()
@@ -768,7 +851,7 @@ func _make_viewer() -> void:
 	_view_container.mouse_filter = Control.MOUSE_FILTER_STOP
 	_view_container.gui_input.connect(_on_view_input)
 	_root.add_child(_view_container)
-	_root.move_child(_view_container, _view_frame.get_index() + 1)
+	_root.move_child(_view_container, 0)
 	_viewport = SubViewport.new()
 	_viewport.own_world_3d = true
 	_viewport.transparent_bg = false
@@ -777,40 +860,50 @@ func _make_viewer() -> void:
 	_view_container.add_child(_viewport)
 	var env := WorldEnvironment.new()
 	var e := Environment.new()
-	e.background_mode = Environment.BG_COLOR
-	e.background_color = Color(0.03, 0.07, 0.1)
+	var sky := ShaderMaterial.new()
+	sky.shader = load("res://art/style/sky_neon.gdshader" if ArtStyle.is_neon() else "res://art/style/sky_cel.gdshader")
+	sky.set_shader_parameter(&"sun_dir", Vector3(0.03, 0.17, -0.98).normalized())
+	e.background_mode = Environment.BG_SKY
+	e.sky = Sky.new()
+	e.sky.sky_material = sky
+	e.sky.radiance_size = Sky.RADIANCE_SIZE_32
 	e.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
-	e.ambient_light_color = Color(0.78, 0.82, 0.9)
-	e.ambient_light_energy = 1.25
-	e.tonemap_mode = Environment.TONE_MAPPER_FILMIC
+	e.ambient_light_color = Color(0.46, 0.50, 0.66)
+	e.ambient_light_energy = 0.55
+	e.ambient_light_sky_contribution = 0.0
+	e.reflected_light_source = Environment.REFLECTION_SOURCE_DISABLED
+	e.tonemap_mode = Environment.TONE_MAPPER_LINEAR
 	e.glow_enabled = not _mobile_profile()
-	e.glow_intensity = 0.6
+	e.glow_intensity = 0.5
 	env.environment = e
 	_viewport.add_child(env)
-	# Plataforma con anillo emisivo (sin luz)
-	var plat := MeshInstance3D.new()
-	var cyl := CylinderMesh.new()
-	cyl.top_radius = 6.5
-	cyl.bottom_radius = 7.0
-	cyl.height = 0.5
-	plat.mesh = cyl
-	var pm := StandardMaterial3D.new()
-	pm.albedo_color = Color(0.12, 0.15, 0.18)
-	pm.roughness = 0.8
-	plat.material_override = pm
-	plat.position = Vector3(0, -0.25, 0)
-	_viewport.add_child(plat)
-	var ring := MeshInstance3D.new()
-	var tor := TorusMesh.new()
-	tor.inner_radius = 6.3
-	tor.outer_radius = 6.6
-	ring.mesh = tor
-	var rm := StandardMaterial3D.new()
-	rm.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	rm.albedo_color = Color(0.4, 0.85, 1.0)
-	ring.material_override = rm
-	ring.position = Vector3(0, 0.02, 0)
-	_viewport.add_child(ring)
+	var sun := DirectionalLight3D.new()
+	sun.rotation_degrees = Vector3(-38.0, -42.0, 0.0)
+	sun.light_color = Color(1.0, 0.90, 0.72)
+	sun.light_energy = 2.0
+	sun.shadow_enabled = not _mobile_profile()
+	sun.shadow_blur = 0.25
+	sun.directional_shadow_mode = DirectionalLight3D.SHADOW_ORTHOGONAL
+	sun.directional_shadow_max_distance = 60.0
+	_viewport.add_child(sun)
+	var floor_mi := MeshInstance3D.new()
+	var pl := PlaneMesh.new()
+	pl.size = Vector2(900.0, 900.0)
+	floor_mi.mesh = pl
+	_floor_mat = ShaderMaterial.new()
+	_floor_mat.shader = load("res://art/ui/hangar_floor.gdshader")
+	floor_mi.material_override = _floor_mat
+	floor_mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	_viewport.add_child(floor_mi)
+	# Nombre gigante detrás del robot, como en una portada.
+	_name3d = Label3D.new()
+	_name3d.font = _f_title
+	_name3d.font_size = 200
+	_name3d.outline_size = 0
+	_name3d.modulate = C_TEXT
+	_name3d.shaded = false
+	_name3d.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	_viewport.add_child(_name3d)
 	_model_pivot = Node3D.new()
 	_viewport.add_child(_model_pivot)
 	_camera = Camera3D.new()
@@ -828,6 +921,8 @@ func _destroy_viewer() -> void:
 	_model_pivot = null
 	_model = null
 	_camera = null
+	_name3d = null
+	_floor_mat = null
 
 func _mobile_profile() -> bool:
 	return OS.has_feature("web_android") or OS.has_feature("web_ios") or OS.has_feature("mobile") \
@@ -893,7 +988,34 @@ func _apply_form() -> void:
 	if veh and c != null and c.vehicle_flies():
 		look_y = 3.0
 		cam_up = h * 0.95   # vehículos voladores: vista desde arriba para leer las alas
+	elif veh:
+		dist = h * 1.65   # vehículos de tierra: más bajos que el robot, la cámara se acerca
+	# El visor ocupa toda la pantalla: el robot se encuadra en el hueco entre lista y ficha.
+	var s: Vector2 = get_viewport().get_visible_rect().size
+	var vr: Rect2 = _view_rect if _view_rect.size.x > 1.0 else Rect2(Vector2.ZERO, s)
+	dist *= maxf(s.y / vr.size.y, s.y / vr.size.x * 1.05) * 1.05
+	if form == Form.ROBOT:
+		cam_up = -h * 0.10   # cámara baja: el robot se ve enorme
 	_camera.look_at_from_position(Vector3(0.0, look_y + cam_up, dist), Vector3(0.0, look_y, 0.0))
+	var t: float = tan(deg_to_rad(_camera.fov * 0.5))
+	var per_px: float = 2.0 * dist * t / s.y
+	_camera.h_offset = (s.x * 0.5 - vr.get_center().x) * per_px
+	_camera.v_offset = (vr.get_center().y - s.y * 0.5) * per_px
+	_cam_base = _camera.position
+	if _floor_mat != null and c != null:
+		_floor_mat.set_shader_parameter(&"pad_r", h * 0.62)
+		_floor_mat.set_shader_parameter(&"accent", c.color_glow)
+	if _name3d != null and c != null:
+		_name3d.text = _short_name(c)
+		var back: float = h * 1.3
+		var far: float = (dist + back) / dist
+		var wpx: float = maxf(_f_title.get_string_size(_name3d.text, HORIZONTAL_ALIGNMENT_LEFT, -1, 200).x, 1.0)
+		_name3d.pixel_size = minf(vr.size.x * 1.02 * per_px * far / wpx, h * 0.55 / 200.0 * far)
+		_name3d.position = Vector3(_camera.h_offset * (1.0 - far), look_y + h * 0.34 * far, -back)
+
+## "GV-3 Gaviota" → "GAVIOTA"; los que solo tienen un nombre quedan igual.
+static func _short_name(c: ChassisData) -> String:
+	return c.display_name.to_upper().get_slice(" ", c.display_name.get_slice_count(" ") - 1)
 
 func _on_view_input(event: InputEvent) -> void:
 	if event is InputEventMouseButton and (event as InputEventMouseButton).button_index == MOUSE_BUTTON_LEFT:
@@ -964,8 +1086,11 @@ func _process(delta: float) -> void:
 	_idle_t += dt
 	if not _dragging and _idle_t > 1.5:
 		_yaw += dt * 0.45
+	if _intro > 0.0 and _camera != null:
+		_intro = move_toward(_intro, 0.0, dt * 2.6)
+		_camera.position = _cam_base + Vector3(0.0, 0.0, _cam_base.z * 0.14 * _intro * _intro)
 	if _model_pivot != null:
-		_model_pivot.rotation.y = _yaw
+		_model_pivot.rotation.y = _yaw + 0.9 * _intro * _intro
 		var rotor := _model.find_child("HeliRotor", true, false) as Node3D if is_instance_valid(_model) else null
 		if rotor != null and rotor.visible:
 			rotor.rotate_y(dt * 18.0)

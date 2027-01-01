@@ -28,7 +28,7 @@ func _init() -> void:
 func setup(h: HangarScreen) -> void:
 	hangar = h
 	var dim := ColorRect.new()
-	dim.color = Color(0.01, 0.03, 0.045, 0.97)
+	dim.color = HangarScreen.C_INK
 	dim.set_anchors_preset(Control.PRESET_FULL_RECT)
 	dim.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(dim)
@@ -44,6 +44,7 @@ func setup(h: HangarScreen) -> void:
 	top.add_theme_constant_override(&"separation", 24)
 	v.add_child(top)
 	_head = h._label(top, "", 34, HangarScreen.C_HUD)
+	_head.add_theme_font_override(&"font", h._f_title)
 	var prog := VBoxContainer.new()
 	prog.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	prog.alignment = BoxContainer.ALIGNMENT_CENTER
@@ -52,7 +53,7 @@ func setup(h: HangarScreen) -> void:
 	_bar.show_percentage = false
 	_bar.max_value = 1.0
 	_bar.custom_minimum_size = Vector2(0, 12)
-	for st: Array in [[&"fill", HangarScreen.C_OK], [&"background", Color(0.1, 0.16, 0.2)]]:
+	for st: Array in [[&"fill", HangarScreen.C_OK], [&"background", Color(HangarScreen.C_TEXT, 0.2)]]:
 		var sb := StyleBoxFlat.new()
 		sb.bg_color = st[1]
 		_bar.add_theme_stylebox_override(st[0], sb)

@@ -8,6 +8,8 @@ const COLS: Array = [["", 56], ["PILOTO", 0], ["ROBOT", 170], ["OLEADA", 100], [
 
 var source: Leaderboard
 var period: int = 0
+## Color de la pestaña elegida (el hangar usa el suyo).
+var accent: Color = HUD.C_HUD
 var _tabs: Array[Button] = []
 var _list: VBoxContainer
 var _note: Label
@@ -136,5 +138,5 @@ func _clear() -> void:
 func _mark() -> void:
 	for i: int in _tabs.size():
 		var on: bool = i == period
-		_tabs[i].add_theme_stylebox_override(&"normal", LevelResult._box(Color(HUD.C_HUD, 0.28) if on else Color(0.04, 0.1, 0.14), HUD.C_HUD if on else Color(HUD.C_HUD, 0.4), 2, 2))
+		_tabs[i].add_theme_stylebox_override(&"normal", LevelResult._box(Color(accent, 0.28) if on else Color(0.04, 0.1, 0.14) if accent == HUD.C_HUD else HangarScreen.C_INK, accent if on else Color(accent, 0.4), 2, 2))
 		_tabs[i].add_theme_stylebox_override(&"focus", LevelResult._box(Color(0, 0, 0, 0), Color.WHITE, 3, 3))
