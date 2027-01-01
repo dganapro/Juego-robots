@@ -280,6 +280,7 @@ func _run_only(group: String) -> void:
 			await _test_perf_rig()
 			await _test_perf_static()
 			_test_perf_sparks()
+			_test_perf_warmup()
 		"comandos":
 			await _test_android_back()
 			_test_cmd_lists()
@@ -9311,6 +9312,23 @@ func _test_perf_sparks() -> void:
 	var ok: bool = SparkFX.made - made0 == 1200 and fx.get_child_count() == kids and fx._sparks.instance_count == SparkFX.MAX_SPARKS
 	_check("Rendimiento: 100 ráfagas de chispas y 100 destellos sin nodos nuevos", ok and kids == 2, "partículas %d · nodos %d" % [SparkFX.made - made0, fx.get_child_count()])
 	fx.queue_free()
+
+## El hangar apaga el mundo 3D; con la precarga dibujando no puede: sus shaders se compilarían en plena pelea.
+func _test_perf_warmup() -> void:
+	var was: bool = RigMesh.enabled
+	var drew: bool = HordeWarmup.drawing
+	var root := get_tree().root
+	RigMesh.enabled = true
+	HordeWarmup.drawing = true
+	HangarScreen.rest_world(true)
+	var on: bool = not root.disable_3d
+	HordeWarmup.drawing = false
+	HangarScreen.rest_world(true)
+	var off: bool = root.disable_3d
+	HangarScreen.rest_world(false)
+	RigMesh.enabled = was
+	HordeWarmup.drawing = drew
+	_check("Rendimiento: el hangar no apaga el mundo mientras la precarga dibuja los efectos", on and off and not root.disable_3d, "precarga %s · hangar %s" % [on, off])
 
 func _test_android_back() -> void:
 	var pm := main.get_node("PauseMenu") as PauseMenu

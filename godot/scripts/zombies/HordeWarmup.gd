@@ -14,6 +14,10 @@ extends Node
 const COUNT: Dictionary = {&"runner": 20, &"spitter": 7, &"brute": 5, &"drone": 5, &"guard": 4, &"boss": 1}
 const SHOW_FRAMES: int = 3
 
+## La cortina está puesta y se dibujan efectos de prueba: el hangar no puede apagar el mundo 3D
+## (si lo apaga, no se compila nada aquí y los tirones vuelven en plena pelea).
+static var drawing: bool = false
+
 var director: WaveDirector
 var done: bool = false
 var _todo: Array[StringName] = []
@@ -41,7 +45,7 @@ func _ready() -> void:
 		if _keep.is_empty():
 			for d: String in DIRS:
 				_scan(d)
-		_steps = [_fx_impacts, _fx_blasts, _fx_waves, _fx_shots, _fx_forms, _fx_loot, _fx_loose]
+		_steps = [_fx_impacts, _fx_blasts, _fx_waves, _fx_shots, _fx_forms, _fx_loot, _fx_loose, _fx_mats]
 		_raise_veil()
 	for id: StringName in COUNT:
 		if director._types.has(id):
@@ -120,6 +124,7 @@ func _finish() -> void:
 	done = true
 	if _veil != null:
 		FX.ribbon_clear_all()
+		drawing = false
 		var h := get_tree().get_first_node_in_group(&"hangar_screen") as HangarScreen
 		HangarScreen.rest_world(h != null and h.is_open())
 		if OS.has_feature("web"):
@@ -127,11 +132,14 @@ func _finish() -> void:
 	queue_free()
 
 func _exit_tree() -> void:
+	if _veil != null:
+		drawing = false
 	if OS.has_feature("web") and _veil != null:
 		JavaScriptBridge.eval("window.gavWarm = 1", true)   # cambio de escena a medias: no dejar la carga puesta
 
 # ---------------------------------------------------------------- cortina
 func _raise_veil() -> void:
+	drawing = true
 	HangarScreen.rest_world(false)   # los efectos de prueba tienen que dibujarse
 	_total = float(_paths.size() * 0.25 + _steps.size() * 6 + _todo.size() * 3)
 	_veil = CanvasLayer.new()
@@ -314,6 +322,63 @@ func _fx_loose() -> void:
 		show.material_override = mats[i][1]
 		add_child(show)   # se va con la cortina
 		show.global_position = p + Vector3.RIGHT * (i * 2.0 - 2.0)
+
+## Variantes de material que solo salen a mitad de pelea: hojas de energía, balas sin trazador, onda
+## del tajo, halo de aturdido, estela de la hoja y líneas de velocidad. Godot comparte el shader entre
+## materiales con las mismas opciones, así que basta una copia; `_keep` evita que se libere.
+func _fx_mats() -> void:
+	var p: Vector3 = _spot(12.0)
+	if p == Vector3.INF:
+		return
+	var mats: Array[Material] = []
+	for o: Array in [[true, false, false, false, false], [true, true, true, false, false], [true, false, false, true, false],
+			[false, true, true, false, false], [false, false, true, false, false], [false, true, true, true, true]]:
+		var m := StandardMaterial3D.new()
+		m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		m.emission_enabled = o[0]
+		if o[1]:
+			m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+		if o[2]:
+			m.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
+		if o[3]:
+			m.cull_mode = BaseMaterial3D.CULL_DISABLED
+		m.vertex_color_use_as_albedo = o[4]
+		mats.append(m)
+	for s: String in ["res://art/mecha/speed_streaks.gdshader", "res://art/mecha/thruster_plume.gdshader", "res://art/ui/cockpit.gdshader"]:
+		var sm := ShaderMaterial.new()
+		sm.shader = load(s)
+		mats.append(sm)
+	var ball := SphereMesh.new()
+	ball.radial_segments = 6
+	ball.rings = 3
+	for i: int in mats.size():
+		var mi := MeshInstance3D.new()
+		mi.mesh = ball
+		mi.material_override = mats[i]
+		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		add_child(mi)
+		mi.global_position = p + Vector3.RIGHT * (i - 4.0)
+		_keep.append(mats[i])
+	# Nombre de los aliados y de los compañeros en línea.
+	var l := Label3D.new()
+	l.text = "ALIADO"
+	l.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+	l.fixed_size = true
+	l.no_depth_test = true
+	add_child(l)
+	l.global_position = p
+	# Vidrio de la cabina: va detrás del fondo de la cortina.
+	var glass := ColorRect.new()
+	var gm := ShaderMaterial.new()
+	gm.shader = load("res://art/ui/cockpit_glass.gdshader")
+	glass.material = gm
+	glass.size = Vector2(64.0, 64.0)
+	_keep.append(gm)
+	if _veil != null:
+		_veil.add_child(glass)
+		_veil.move_child(glass, 0)
+	else:
+		glass.free()
 
 func _player() -> MechaController:
 	return get_tree().get_first_node_in_group(&"player") as MechaController

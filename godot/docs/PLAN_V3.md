@@ -1068,8 +1068,8 @@ Medido en la laptop "ganadev" (Radeon 740M, web, 1536×1152, calidad Media, `?be
 - **`SparkFX`**: chispas y fogonazos en 2 MultiMesh calculados en la GPU, solo en estilo cómic.
 - **`NoiseTex`** + `art/style/noise.gdshaderinc`: el ruido sale de una textura 3D de 32³ en vez de calcularse por píxel.
 - **`HudDraw`**: HUD y controles táctiles en lotes. No usar `draw_arc`/`draw_line` suavizados en algo que se redibuja cada cuadro: cada uno es una llamada.
-- **`HordeWarmup`**: bajo el velo "PREPARANDO COMBATE N %" carga audio, modelos y datos, y dibuja una vez cada efecto, proyectil, forma y pieza rota. Todo efecto o shader nuevo debe pasar por ahí. En web avisa con `window.gavWarm`.
+- **`HordeWarmup`**: bajo el velo "PREPARANDO COMBATE N %" carga audio, modelos y datos, y dibuja una vez cada efecto, proyectil, forma y pieza rota. Todo efecto o shader nuevo debe pasar por ahí. En web avisa con `window.gavWarm`. Mientras dibuja (`HordeWarmup.drawing`), el hangar no puede apagar el mundo 3D. Comprobado en Chromium: en el banco, 0 shaders enlazados en combate; en la partida normal queda 1, al desplegar.
 - **`shell.html`** guarda en caché las consultas de estado de WebGL (`getParameter`, `enable`, `isProgram`…).
 - Enemigos fuera de cámara: animación a media frecuencia. Con el hangar abierto no se dibuja la arena.
 - Medir: `tools/bench/PerfBench.tscn` (`--frames --wave --quality --phone --static --shot --census --hitch`) o en la web `?perf=1&quality=medium&frames=600`.
-- Pruebas: grupo `rendimiento` (3); total 272. Pendiente: celular físico y apps nativas.
+- Pruebas: grupo `rendimiento` (4); total 273. Pendiente: celular físico y apps nativas.

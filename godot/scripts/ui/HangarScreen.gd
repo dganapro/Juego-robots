@@ -916,7 +916,7 @@ func _make_viewer() -> void:
 ## Deja de dibujar el mundo 3D de la partida. La precarga lo enciende un momento (HordeWarmup).
 static func rest_world(on: bool) -> void:
 	if RigMesh.enabled:
-		(Engine.get_main_loop() as SceneTree).root.disable_3d = on
+		(Engine.get_main_loop() as SceneTree).root.disable_3d = on and not HordeWarmup.drawing
 
 func _destroy_viewer() -> void:
 	if is_instance_valid(_viewport):
