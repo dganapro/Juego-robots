@@ -183,7 +183,9 @@ static func _crowd_scale() -> float:
 	var n: int = EnemyRegistry._list.size()
 	return 1.0 if n < 20 else (0.7 if n < 32 else 0.5)
 
-static func _particles(pos: Vector3, amount: int, lifetime: float, color: Color, size: float, energy: float = 4.0) -> CPUParticles3D:
+static func _particles(pos: Vector3, amount: int, lifetime: float, color: Color, size: float, energy: float = 4.0) -> Variant:
+	if SparkFX.on():
+		return SparkFX.instance().burst(pos, maxi(int(amount * particle_scale * _crowd_scale()), 2), lifetime, color, size, energy)
 	var p: CPUParticles3D = _next_emitter()
 	p.emitting = false
 	p.amount = maxi(int(amount * particle_scale * _crowd_scale()), 2)
@@ -233,6 +235,9 @@ static func _fresh_tween(n: Node) -> Tween:
 ## E2: destello de impacto (núcleo + estrella + anillo) mirando a la cámara. Pool de 18,
 ## sin luces ni texturas: se nota igual en celular, donde no hay luces de destello.
 static func hit_flash(pos: Vector3, size: float, color: Color, duration: float = 0.2, ring: bool = true) -> void:
+	if SparkFX.on():
+		SparkFX.instance().flash(pos, size, color, duration, ring)
+		return
 	var root: Node = _root()
 	if not _flashes.is_empty() and not is_instance_valid(_flashes[0]):
 		_flashes.clear()
@@ -267,7 +272,7 @@ static func hit_flash(pos: Vector3, size: float, color: Color, duration: float =
 
 ## Humo oscuro que sube y se abre (explosiones y muertes grandes).
 static func smoke(pos: Vector3, radius: float) -> void:
-	var p := _particles(pos, 12, 1.5, Color(0.13, 0.12, 0.12, 0.34), snappedf(radius * 0.6, 0.5), 0.0)
+	var p: Variant = _particles(pos, 12, 1.5, Color(0.13, 0.12, 0.12, 0.34), snappedf(radius * 0.6, 0.5), 0.0)
 	p.direction = Vector3.UP
 	p.spread = 60.0
 	p.initial_velocity_min = radius * 0.5
@@ -280,7 +285,7 @@ static func smoke(pos: Vector3, radius: float) -> void:
 
 ## E7: vapor blanco a presión de pistones y juntas (transformación).
 static func steam(pos: Vector3, strength: float) -> void:
-	var p := _particles(pos, int(6.0 + 7.0 * strength), 0.5 + 0.2 * strength, Color(0.92, 0.95, 1.0, 0.7), 1.2 if strength < 1.0 else 1.7, 0.0)
+	var p: Variant = _particles(pos, int(6.0 + 7.0 * strength), 0.5 + 0.2 * strength, Color(0.92, 0.95, 1.0, 0.7), 1.2 if strength < 1.0 else 1.7, 0.0)
 	p.direction = Vector3.UP
 	p.spread = 95.0
 	p.initial_velocity_min = 4.0 + 3.0 * strength
@@ -291,7 +296,7 @@ static func steam(pos: Vector3, strength: float) -> void:
 
 ## Chispas de metal: abanico que sale de la placa golpeada (daño por zonas).
 static func metal_sparks(pos: Vector3, dir: Vector3, strength: float) -> void:
-	var p := _particles(pos, int(8.0 + 22.0 * strength), 0.35 + 0.3 * strength, Color(1.0, 0.72, 0.28), 0.3 if strength < 0.8 else 0.4)
+	var p: Variant = _particles(pos, int(8.0 + 22.0 * strength), 0.35 + 0.3 * strength, Color(1.0, 0.72, 0.28), 0.3 if strength < 0.8 else 0.4)
 	p.direction = (dir + Vector3.UP * 0.35).normalized()
 	p.spread = 38.0
 	p.initial_velocity_min = 8.0 + 8.0 * strength
@@ -300,7 +305,7 @@ static func metal_sparks(pos: Vector3, dir: Vector3, strength: float) -> void:
 
 ## Bocanada de humo de una pieza rota.
 static func damage_smoke(pos: Vector3) -> void:
-	var p := _particles(pos, 4, 1.1, Color(0.13, 0.12, 0.12, 0.34), 1.0, 0.0)
+	var p: Variant = _particles(pos, 4, 1.1, Color(0.13, 0.12, 0.12, 0.34), 1.0, 0.0)
 	p.direction = Vector3.UP
 	p.spread = 22.0
 	p.initial_velocity_min = 2.0
@@ -312,7 +317,7 @@ static func damage_smoke(pos: Vector3) -> void:
 static func muzzle_flash(pos: Vector3, dir: Vector3, color: Color, heavy: bool) -> void:
 	# Pólvora: casi blanca en la boca, con el tono propio del arma en el borde.
 	var fire: Color = color.lerp(Color(1.0, 0.72, 0.34), 0.55)
-	var p := _particles(pos, 12 if heavy else 5, 0.16 if heavy else 0.07, _step(fire), 1.1 if heavy else 0.55, 5.0)
+	var p: Variant = _particles(pos, 12 if heavy else 5, 0.16 if heavy else 0.07, _step(fire), 1.1 if heavy else 0.55, 5.0)
 	p.direction = dir
 	p.spread = 13.0
 	p.initial_velocity_min = 10.0
@@ -327,7 +332,7 @@ static func muzzle_flash(pos: Vector3, dir: Vector3, color: Color, heavy: bool) 
 
 ## Estela de humo del proyectil pesado: una sola emisión repartida a lo largo del recorrido.
 static func shell_trail(pos: Vector3, dir: Vector3, length: float) -> void:
-	var p := _particles(pos + dir * length * 0.5, 14, 0.8, Color(0.13, 0.12, 0.12, 0.34), 0.75, 0.0)
+	var p: Variant = _particles(pos + dir * length * 0.5, 14, 0.8, Color(0.13, 0.12, 0.12, 0.34), 0.75, 0.0)
 	p.global_basis = Basis.looking_at(dir, Vector3.UP if absf(dir.y) < 0.99 else Vector3.RIGHT)
 	p.emission_shape = CPUParticles3D.EMISSION_SHAPE_BOX
 	p.emission_box_extents = Vector3(0.1, 0.1, length * 0.5)
@@ -339,7 +344,7 @@ static func shell_trail(pos: Vector3, dir: Vector3, length: float) -> void:
 ## La onda del cañón levanta el polvo delante de los pies.
 static func ground_blast(pos: Vector3, dir: Vector3) -> void:
 	var flat := Vector3(dir.x, 0.0, dir.z).normalized()
-	var p := _particles(pos + flat * 3.0 + Vector3.UP * 0.3, 12, 0.75, Color(0.94, 0.66, 0.42, 0.6), 1.5, 0.0)
+	var p: Variant = _particles(pos + flat * 3.0 + Vector3.UP * 0.3, 12, 0.75, Color(0.94, 0.66, 0.42, 0.6), 1.5, 0.0)
 	p.direction = flat + Vector3.UP * 0.25
 	p.spread = 70.0
 	p.initial_velocity_min = 6.0
@@ -385,7 +390,7 @@ static func impact_on(surface: Surface, pos: Vector3, normal: Vector3, color: Co
 			gore(pos, n, heavy)
 			hit_flash(pos + n * 0.3, 5.0 if heavy else 1.6, Color(1.0, 0.62, 0.3), 0.14 if heavy else 0.06, false)
 		Surface.CONCRETE:
-			var d := _particles(pos + n * 0.2, 16 if heavy else 5, 0.95 if heavy else 0.6, Color(0.94, 0.66, 0.42, 0.6), 1.6 if heavy else 0.8, 0.0)
+			var d: Variant = _particles(pos + n * 0.2, 16 if heavy else 5, 0.95 if heavy else 0.6, Color(0.94, 0.66, 0.42, 0.6), 1.6 if heavy else 0.8, 0.0)
 			d.direction = n
 			d.spread = 34.0
 			d.initial_velocity_min = 3.0
@@ -405,7 +410,7 @@ static func impact_on(surface: Surface, pos: Vector3, normal: Vector3, color: Co
 
 ## Chispas metálicas donde impacta un proyectil.
 static func impact(pos: Vector3, normal: Vector3, color: Color, heavy: bool) -> void:
-	var p := _particles(pos, 26 if heavy else 9, 0.45 if heavy else 0.3, color, 0.45 if heavy else 0.3)
+	var p: Variant = _particles(pos, 26 if heavy else 9, 0.45 if heavy else 0.3, color, 0.45 if heavy else 0.3)
 	p.direction = normal if normal != Vector3.ZERO else Vector3.UP
 	p.spread = 55.0
 	p.initial_velocity_min = 10.0
@@ -414,7 +419,7 @@ static func impact(pos: Vector3, normal: Vector3, color: Color, heavy: bool) -> 
 	if heavy:
 		hit_flash(pos + normal * 0.5, 7.0, color, 0.2, false)
 		_flash_light(pos + normal * 0.5, color, 5.0, 12.0, 0.12)
-		var ring := _particles(pos, 14, 0.35, Color(1.0, 0.85, 0.6), 1.6)
+		var ring: Variant = _particles(pos, 14, 0.35, Color(1.0, 0.85, 0.6), 1.6)
 		ring.direction = normal
 		ring.spread = 90.0
 		ring.initial_velocity_min = 4.0
@@ -423,7 +428,7 @@ static func impact(pos: Vector3, normal: Vector3, color: Color, heavy: bool) -> 
 
 ## Polvo al pisar o aterrizar.
 static func dust(pos: Vector3, strength: float) -> void:
-	var p := _particles(pos + Vector3.UP * 0.2, int(8 * strength) + 4, 0.7, Color(0.94, 0.66, 0.42, 0.6), snappedf(1.4 * strength + 0.6, 0.25), 0.0)
+	var p: Variant = _particles(pos + Vector3.UP * 0.2, int(8 * strength) + 4, 0.7, Color(0.94, 0.66, 0.42, 0.6), snappedf(1.4 * strength + 0.6, 0.25), 0.0)
 	p.direction = Vector3.UP
 	p.spread = 80.0
 	p.initial_velocity_min = 3.0 * strength
@@ -440,7 +445,7 @@ static func ground_sparks(pos: Vector3, dir: Vector3, strength: float) -> void:
 	ground_sparks_count += 1
 	var flat := Vector3(dir.x, 0.0, dir.z)
 	flat = flat.normalized() if flat.length() > 0.01 else Vector3.FORWARD
-	var p := _particles(pos + Vector3.UP * 0.15, int(10 * strength) + 4, 0.45, Color(1.0, 0.72, 0.32), 0.25, 5.0)
+	var p: Variant = _particles(pos + Vector3.UP * 0.15, int(10 * strength) + 4, 0.45, Color(1.0, 0.72, 0.32), 0.25, 5.0)
 	p.direction = (flat + Vector3.UP * 0.25).normalized()
 	p.spread = 35.0
 	p.initial_velocity_min = 8.0 * strength
@@ -455,7 +460,7 @@ static func ground_sparks(pos: Vector3, dir: Vector3, strength: float) -> void:
 static func explosion(pos: Vector3, radius: float) -> void:
 	CombatFX.fireball(pos, radius)
 	metal_sparks(pos, Vector3.UP, 1.0)
-	var embers := _particles(pos, 14, 1.1, Color(1.0, 0.55, 0.18), 0.35)   # pavesas que flotan tras el fuego
+	var embers: Variant = _particles(pos, 14, 1.1, Color(1.0, 0.55, 0.18), 0.35)   # pavesas que flotan tras el fuego
 	embers.direction = Vector3.UP
 	embers.spread = 120.0
 	embers.initial_velocity_min = radius
@@ -463,7 +468,7 @@ static func explosion(pos: Vector3, radius: float) -> void:
 	embers.gravity = Vector3(0.0, 2.0, 0.0)
 	embers.damping_min = 3.0
 	embers.damping_max = 6.0
-	var debris := _particles(pos, 24, 1.4, Color(1.0, 0.8, 0.5), 0.5)
+	var debris: Variant = _particles(pos, 24, 1.4, Color(1.0, 0.8, 0.5), 0.5)
 	debris.direction = Vector3.UP
 	debris.spread = 70.0
 	debris.initial_velocity_min = 15.0
@@ -524,7 +529,7 @@ static func shock_dome(pos: Vector3, radius: float, color: Color = Color(1.0, 0.
 
 ## Llamarada del Kage-Pyro al transformarse: lenguas que suben y un destello.
 static func ignite(pos: Vector3, radius: float) -> void:
-	var p := _particles(pos, 30, 0.55, Color(1.0, 0.42, 0.08), snappedf(radius * 0.32, 0.25))
+	var p: Variant = _particles(pos, 30, 0.55, Color(1.0, 0.42, 0.08), snappedf(radius * 0.32, 0.25))
 	p.direction = Vector3.UP
 	p.spread = 75.0
 	p.initial_velocity_min = radius * 1.2
@@ -539,7 +544,7 @@ static func boost_burst(mecha: Node3D, dir: Vector3) -> void:
 	# Sale de las toberas, con el color de la llama del mecha.
 	var mc := mecha as MechaController
 	var from: Vector3 = mc.thruster_origin() if mc != null else mecha.global_position + Vector3.UP * 4.5
-	var p := _particles(from, 22, 0.35, mc.chassis.color_flame if mc != null and mc.chassis != null else Color(0.55, 0.9, 1.0), 0.6)
+	var p: Variant = _particles(from, 22, 0.35, mc.chassis.color_flame if mc != null and mc.chassis != null else Color(0.55, 0.9, 1.0), 0.6)
 	p.direction = -dir
 	p.spread = 25.0
 	p.initial_velocity_min = 18.0
@@ -553,7 +558,7 @@ static func boost_burst(mecha: Node3D, dir: Vector3) -> void:
 
 ## Impacto de espada: chispas en abanico perpendiculares al corte.
 static func slash_impact(pos: Vector3, dir: Vector3, color: Color, heavy: bool) -> void:
-	var p := _particles(pos, 22 if heavy else 12, 0.32, color, 0.55 if heavy else 0.4)
+	var p: Variant = _particles(pos, 22 if heavy else 12, 0.32, color, 0.55 if heavy else 0.4)
 	p.direction = dir
 	p.spread = 70.0
 	p.initial_velocity_min = 14.0
@@ -565,7 +570,7 @@ static func slash_impact(pos: Vector3, dir: Vector3, color: Color, heavy: bool) 
 
 ## Residuo orgánico de zombi (oscuro, sin exceso).
 static func gore(pos: Vector3, dir: Vector3, heavy: bool) -> void:
-	var p := _particles(pos, 18 if heavy else 8, 0.7, Color(0.22, 0.28, 0.08, 0.9), 0.6 if heavy else 0.45, 0.15)
+	var p: Variant = _particles(pos, 18 if heavy else 8, 0.7, Color(0.22, 0.28, 0.08, 0.9), 0.6 if heavy else 0.45, 0.15)
 	p.direction = (dir + Vector3.UP * 0.6).normalized()
 	p.spread = 45.0
 	p.initial_velocity_min = 6.0
@@ -574,7 +579,7 @@ static func gore(pos: Vector3, dir: Vector3, heavy: bool) -> void:
 
 ## Destello de carga (nivel 1 y 2 del golpe pesado, inicio del Full Burst).
 static func charge_flash(pos: Vector3, color: Color, level: int) -> void:
-	var p := _particles(pos, 16 + level * 10, 0.4, color, 0.6 + level * 0.2)
+	var p: Variant = _particles(pos, 16 + level * 10, 0.4, color, 0.6 + level * 0.2)
 	p.direction = Vector3.UP
 	p.spread = 180.0
 	p.initial_velocity_min = 4.0
@@ -586,13 +591,13 @@ static func charge_flash(pos: Vector3, color: Color, level: int) -> void:
 
 ## ¡BREAK!: anillo y esquirlas brillantes con el color de la mutación.
 static func break_burst(pos: Vector3, color: Color) -> void:
-	var shards := _particles(pos, 30, 0.55, Color(1.0, 0.95, 0.7), 0.5, 6.0)
+	var shards: Variant = _particles(pos, 30, 0.55, Color(1.0, 0.95, 0.7), 0.5, 6.0)
 	shards.direction = Vector3.UP
 	shards.spread = 180.0
 	shards.initial_velocity_min = 12.0
 	shards.initial_velocity_max = 30.0
 	shards.gravity = Vector3(0.0, -35.0, 0.0)
-	var glow := _particles(pos, 14, 0.4, color, 1.4, 5.0)
+	var glow: Variant = _particles(pos, 14, 0.4, color, 1.4, 5.0)
 	glow.direction = Vector3.UP
 	glow.spread = 180.0
 	glow.initial_velocity_min = 3.0

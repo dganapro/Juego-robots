@@ -32,6 +32,8 @@ var _grid: AStarGrid2D
 
 func _ready() -> void:
 	add_to_group(&"arena_map")
+	if RigMesh.enabled:
+		StaticBatch.apply(self)
 	_grid = AStarGrid2D.new()
 	_grid.region = Rect2i(0, 0, N, N)
 	_grid.diagonal_mode = AStarGrid2D.DIAGONAL_MODE_ONLY_IF_NO_OBSTACLES

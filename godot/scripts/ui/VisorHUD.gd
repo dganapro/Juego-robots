@@ -17,6 +17,8 @@ const CORE_SEGS: int = 11
 const MISSILES: int = 8
 
 var hud: HUD
+var _ink := HudDraw.new()
+@onready var _ci: RID = get_canvas_item()
 var font: Font
 var _k: float = 1.0
 var _t: float = 0.0
@@ -121,10 +123,10 @@ func _draw() -> void:
 	_draw_score()
 	if hud.mecha.alive:
 		_draw_sight(size * 0.5)
+	_ink.flush(self)
 
 func text(pos: Vector2, s: String, fs: int, col: Color, align: HorizontalAlignment = HORIZONTAL_ALIGNMENT_LEFT, w: float = -1.0) -> void:
-	draw_string_outline(font, pos, s, align, w, fs, maxi(int(fs * 0.22), 3), Color(0.0, 0.02, 0.05, 0.8 * col.a))
-	draw_string(font, pos, s, align, w, fs, col)
+	_ink.text(font, pos, s, fs, col, align, w, maxi(int(fs * 0.22), 3), Color(0.0, 0.02, 0.05, 0.8 * col.a))
 
 ## Mismo texto con borde, dibujado sobre otro Control (rótulo de habilidad).
 func font_draw(ci: CanvasItem, pos: Vector2, s: String, fs: int, col: Color) -> void:
@@ -138,9 +140,10 @@ func text_w(s: String, fs: int) -> float:
 static func plate(ci: CanvasItem, r: Rect2, cut: float, fill: Color, line: Color) -> void:
 	var p := PackedVector2Array([r.position + Vector2(cut, 0), Vector2(r.end.x, r.position.y),
 		Vector2(r.end.x, r.end.y - cut), Vector2(r.end.x - cut, r.end.y), Vector2(r.position.x, r.end.y), r.position + Vector2(0, cut)])
-	ci.draw_colored_polygon(p, fill)
+	var id: RID = ci.get_canvas_item()
+	HudDraw.poly(id, p, fill)
 	p.append(p[0])
-	ci.draw_polyline(p, line, 1.5, true)
+	HudDraw.path(id, p, line, 1.5)
 
 func _draw_forms() -> void:
 	var list: Array[Dictionary] = forms()
@@ -172,10 +175,10 @@ func _draw_forms() -> void:
 		var poly := PackedVector2Array([Vector2(x, y), Vector2(x + w - sk, y), Vector2(x + w, y + h * 0.5), Vector2(x + w - sk, y + h),
 			Vector2(x, y + h), Vector2(x + sk, y + h * 0.5)])
 		var fill: Color = Color(0.36, 0.83, 1.0).lerp(Color.WHITE, _form_flash * 0.7) if on else Color(0.10, 0.22, 0.32, 0.55)
-		draw_colored_polygon(poly, fill)
+		HudDraw.poly(_ci, poly, fill)
 		var ink: Color = Color(0.01, 0.06, 0.12) if on else Color(0.62, 0.76, 0.86, 0.75)
 		_icon(f.icon, Vector2(x + 26.0 * k, y + h * 0.5), 10.0 * k, ink)
-		draw_string(font, Vector2(x + 42.0 * k, y + h * 0.5 + fs * 0.36), f.name, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, ink)
+		_ink.text(font, Vector2(x + 42.0 * k, y + h * 0.5 + fs * 0.36), f.name, fs, ink)
 		x += w + 4.0 * k
 	if arms:
 		_draw_arms(o + Vector2(12, 72) * k, k)
@@ -190,8 +193,8 @@ func _draw_arms(o: Vector2, k: float) -> void:
 		var on: bool = blade == (i == 1)
 		var s: String = "ESPADA Y ESCUDO" if i == 1 else "DOS ARMAS"
 		var w: float = text_w(s, fs) + 20.0 * k
-		draw_rect(Rect2(x, o.y, w, 26.0 * k), Color(1.0, 0.72, 0.25) if on else Color(0.10, 0.22, 0.32, 0.55))
-		draw_string(font, Vector2(x + 10.0 * k, o.y + 18.0 * k), s, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, Color(0.08, 0.04, 0.0) if on else Color(0.62, 0.76, 0.86, 0.75))
+		HudDraw.rect(_ci, Rect2(x, o.y, w, 26.0 * k), Color(1.0, 0.72, 0.25) if on else Color(0.10, 0.22, 0.32, 0.55))
+		_ink.text(font, Vector2(x + 10.0 * k, o.y + 18.0 * k), s, fs, Color(0.08, 0.04, 0.0) if on else Color(0.62, 0.76, 0.86, 0.75))
 		x += w + 4.0 * k
 	if not touch():
 		text(Vector2(x + 6.0 * k, o.y + 18.0 * k), hud.action_key(InputSetup.SWAP_ARMS), fs, Color.WHITE)
@@ -212,7 +215,7 @@ func _icon(id: StringName, c: Vector2, r: float, col: Color) -> void:
 	var pts := PackedVector2Array()
 	for v: Array in p:
 		pts.append(c + Vector2(v[0], v[1]) * r)
-	draw_colored_polygon(pts, col)
+	HudDraw.shape(_ci, id, pts, col)
 
 ## Oleada y puntaje. En celular va a la izquierda del radar: arriba al centro está la pausa.
 func score_rect() -> Rect2:
@@ -251,8 +254,8 @@ func _draw_endurance(r: Rect2, k: float) -> void:
 			c.a = 0.6 + 0.4 * absf(sin(_t * 5.0))
 		var box := Rect2(Vector2(r.position.x + (62.0 + 30.0 * i) * k, y + 3.0 * k), Vector2(24, 15) * k)
 		if on:
-			draw_rect(box, c)
-		draw_rect(box, c, false, 1.5)
+			HudDraw.rect(_ci, box, c)
+		HudDraw.frame(_ci, box, c, 1.5)
 	if d.chain >= 2:
 		text(Vector2(r.position.x, y + 18.0 * k), "CADENA %d  ×%.2f" % [d.chain, d.chain_mult()], roundi(17 * k), Color(1.0, 0.8, 0.35), HORIZONTAL_ALIGNMENT_RIGHT, r.size.x - 4.0 * k)
 
@@ -276,24 +279,24 @@ func _draw_sight(c: Vector2) -> void:
 			col = base.lerp(Color.WHITE, _hp_flash * 0.8)
 		elif f <= _hp_lag:
 			col = Color(1.0, 0.55, 0.3, 0.75)
-		draw_arc(c, r, a0 + step * (i + 0.12), a0 + step * (i + 0.80), 3, col, 7.0 * k)
+		HudDraw.arc(_ci, c, r, a0 + step * (i + 0.12), a0 + step * (i + 0.80), 3, col, 7.0 * k)
 	# Energía.
 	var en: float = energy_ratio()
 	var ec: Color = C_ENERGY if hud.mecha.energy >= hud.mecha.boost_energy_cost else HUD.C_WARN
 	var e0: float = deg_to_rad(53.0)
 	var span: float = deg_to_rad(106.0)
-	draw_arc(c, r, e0 - span, e0, 24, Color(ec, 0.18), 5.0 * k)
+	HudDraw.arc(_ci, c, r, e0 - span, e0, 24, Color(ec, 0.18), 5.0 * k)
 	ec = ec.lerp(Color.WHITE, clampf(hud.mecha.cancel_flash / 0.35, 0.0, 1.0))
 	if hud.mecha.drained or hud.mecha.landing_lag > 0.0:
 		ec = Color(HUD.C_DANGER, 0.6 + 0.4 * sin(_t * 12.0))
 	if en > 0.01:
-		draw_arc(c, r, e0 - span * en, e0, 24, ec, 5.0 * k)
+		HudDraw.arc(_ci, c, r, e0 - span * en, e0, 24, ec, 5.0 * k)
 	# Una marca por dash: se ve de un vistazo cuántos quedan antes de caer pesado.
 	var per: float = hud.mecha.boost_cost() / maxf(hud.mecha.max_energy, 1.0)
 	for i: int in range(1, int(1.0 / maxf(per, 0.05)) + 1):
 		var q := Vector2.from_angle(e0 - span * per * i)
-		draw_line(c + q * (r - 5.0 * k), c + q * (r + 5.0 * k), Color(0.02, 0.06, 0.11, 0.9), 2.0 * k)
-	draw_circle(c + Vector2.from_angle(e0 - span * en) * r, 5.0 * k, Color.WHITE)
+		HudDraw.line(_ci, c + q * (r - 5.0 * k), c + q * (r + 5.0 * k), Color(0.02, 0.06, 0.11, 0.9), 2.0 * k)
+	HudDraw.disc(_ci, c + Vector2.from_angle(e0 - span * en) * r, 5.0 * k, Color.WHITE)
 	# Núcleo (Full Burst).
 	var core: float = core_ratio()
 	var full: bool = core >= 1.0
@@ -303,7 +306,7 @@ func _draw_sight(c: Vector2) -> void:
 	var c0: float = deg_to_rad(242.0)
 	var cs: float = deg_to_rad(56.0) / CORE_SEGS
 	for i: int in CORE_SEGS:
-		draw_arc(c, r, c0 + cs * (i + 0.12), c0 + cs * (i + 0.80), 3, cc if float(i + 1) / CORE_SEGS <= core + 0.001 else Color(cc, 0.16), 7.0 * k)
+		HudDraw.arc(_ci, c, r, c0 + cs * (i + 0.12), c0 + cs * (i + 0.80), 3, cc if float(i + 1) / CORE_SEGS <= core + 0.001 else Color(cc, 0.16), 7.0 * k)
 	if full or not small:
 		var burst_key: String = hud.action_key(InputSetup.BURST)
 		_mid(c + Vector2(0, -118) * k, "FULL BURST" + ("" if small else " · " + burst_key) if full else "NÚCLEO %d%%" % int(core * 100.0), roundi(15 * k), cc)
@@ -318,18 +321,18 @@ func _draw_sight(c: Vector2) -> void:
 			sc = Color(HUD.C_DANGER, 0.5 + 0.5 * sin(_t * 8.0))
 		elif l.shield < 0.35:
 			sc = HUD.C_WARN
-		draw_arc(c, r, s0 - ss, s0, 20, Color(sc, 0.18), 8.0 * k)
+		HudDraw.arc(_ci, c, r, s0 - ss, s0, 20, Color(sc, 0.18), 8.0 * k)
 		var f: float = 1.0 - l.broken_t / Loadout.BROKEN_S if l.is_broken() else l.shield
 		if f > 0.01:
-			draw_arc(c, r, s0 - ss * f, s0, 20, sc, 8.0 * k)
+			HudDraw.arc(_ci, c, r, s0 - ss * f, s0, 20, sc, 8.0 * k)
 		if l.charge > 0.01:
-			draw_arc(c, r - 9.0 * k, s0 - ss * l.charge, s0, 20, Color(1.0, 0.78, 0.3), 4.0 * k)
+			HudDraw.arc(_ci, c, r - 9.0 * k, s0 - ss * l.charge, s0, 20, Color(1.0, 0.78, 0.3), 4.0 * k)
 	# Esquinas de la mira.
 	var b: float = 24.0 * k
 	for q: Vector2 in [Vector2(-1, -1), Vector2(1, -1), Vector2(1, 1), Vector2(-1, 1)]:
 		var p: Vector2 = c + q * b
-		draw_line(p, p - Vector2(q.x * 9.0 * k, 0), Color(0.42, 0.85, 1.0, 0.8), 2.0)
-		draw_line(p, p - Vector2(0, q.y * 9.0 * k), Color(0.42, 0.85, 1.0, 0.8), 2.0)
+		HudDraw.line(_ci, p, p - Vector2(q.x * 9.0 * k, 0), Color(0.42, 0.85, 1.0, 0.8), 2.0)
+		HudDraw.line(_ci, p, p - Vector2(0, q.y * 9.0 * k), Color(0.42, 0.85, 1.0, 0.8), 2.0)
 	# Número de blindaje.
 	var num: String = str(int(ceil(hud.mecha.health)))
 	text(c + Vector2(-192, 92) * k, num, roundi(30 * k), Color.WHITE if not low else HUD.C_DANGER, HORIZONTAL_ALIGNMENT_RIGHT, 112.0 * k)
@@ -361,7 +364,7 @@ func _draw_chain(c: Vector2, k: float) -> void:
 	_mid(c + Vector2(0, y) * k, a.text(), roundi(14 * k), Color(1, 1, 1, 0.9))
 	if not closed:
 		var w: float = 90.0 * k
-		draw_line(c + Vector2(-w * 0.5, (y + 7.0) * k), c + Vector2(-w * 0.5 + w * a.time_left(), (y + 7.0) * k), col, 3.0 * k)
+		HudDraw.line(_ci, c + Vector2(-w * 0.5, (y + 7.0) * k), c + Vector2(-w * 0.5 + w * a.time_left(), (y + 7.0) * k), col, 3.0 * k)
 
 func _mid(pos: Vector2, s: String, fs: int, col: Color) -> void:
 	text(pos - Vector2(text_w(s, fs) * 0.5, 0), s, fs, col)
@@ -377,9 +380,9 @@ func _draw_ability(c: Vector2, k: float) -> void:
 	for i: int in 7:
 		hex.append(c + Vector2.from_angle(PI / 6.0 + TAU * i / 6.0) * 27.0 * k)
 	_draw_skill(c, k)
-	draw_colored_polygon(hex.slice(0, 6), Color(0.02, 0.06, 0.11, 0.6))
-	draw_polyline(hex, Color(col, 0.9 if ready else 0.45), 2.5 * k, true)
-	draw_arc(c, 19.0 * k, -PI * 0.5, -PI * 0.5 + TAU * clampf(a.ratio, 0.0, 1.0), 24, col, 3.0 * k)
+	HudDraw.poly(_ci, hex.slice(0, 6), Color(0.02, 0.06, 0.11, 0.6))
+	HudDraw.path(_ci, hex, Color(col, 0.9 if ready else 0.45), 2.5 * k)
+	HudDraw.arc(_ci, c, 19.0 * k, -PI * 0.5, -PI * 0.5 + TAU * clampf(a.ratio, 0.0, 1.0), 24, col, 3.0 * k)
 	var key: String = hud.action_key(InputSetup.SPECIAL)
 	var fs: int = roundi((17 if key.length() < 3 else 12) * k)
 	_mid(c + Vector2(0, fs * 0.36), key, fs, Color.WHITE if ready else col)
@@ -398,12 +401,12 @@ func _draw_skill(c: Vector2, k: float) -> void:
 		var f: float = clampf(v - float(i), 0.0, 1.0)
 		var a: float = -PI * 0.5 + step * i + 0.12
 		var span: float = step - 0.24
-		draw_arc(c, 36.0 * k, a, a + span, 12, Color(1.0, 0.72, 0.25, 0.18), 5.0 * k)
+		HudDraw.arc(_ci, c, 36.0 * k, a, a + span, 12, Color(1.0, 0.72, 0.25, 0.18), 5.0 * k)
 		if f > 0.02:
 			var col: Color = Color(1.0, 0.72, 0.25) if f >= 1.0 else Color(1.0, 0.72, 0.25, 0.65)
 			if full:
 				col = col.lerp(Color.WHITE, 0.4 + 0.4 * sin(_t * 9.0))
-			draw_arc(c, 36.0 * k, a, a + span * f, 12, col, 5.0 * k)
+			HudDraw.arc(_ci, c, 36.0 * k, a, a + span * f, 12, col, 5.0 * k)
 
 ## Salva de misiles: una flecha por misil, se rearman con la recarga.
 func _draw_salvo(c: Vector2, k: float) -> void:
@@ -421,13 +424,14 @@ func _draw_salvo(c: Vector2, k: float) -> void:
 			col = Color(HUD.C_DANGER, 0.4)
 		elif w.is_marking():   # fijación múltiple: flecha roja = misil con blanco
 			col = HUD.C_DANGER if i < w.marks.size() else Color(1.0, 1.0, 1.0, 0.3)
-		draw_polyline(PackedVector2Array([Vector2(x - 5.0 * k, c.y + 4.0 * k), Vector2(x, c.y - 4.0 * k), Vector2(x + 5.0 * k, c.y + 4.0 * k)]), col, 2.5 * k)
+		HudDraw.path(_ci, PackedVector2Array([Vector2(x - 5.0 * k, c.y + 4.0 * k), Vector2(x, c.y - 4.0 * k), Vector2(x + 5.0 * k, c.y + 4.0 * k)]), col, 2.5 * k)
 
 # =====================================================================
 # Radar
 # =====================================================================
 class Radar extends Control:
 	var visor: VisorHUD
+	@onready var _ci: RID = get_canvas_item()
 	var _acc: float = 0.0
 	## Puntos dibujados en el último refresco: {enemies, boss, allies, loot} (pruebas).
 	var counts: Dictionary = {}
@@ -466,22 +470,22 @@ class Radar extends Control:
 		var r: float = radius()
 		var c := Vector2(r, r)
 		var line := Color(VisorHUD.C_LINE, 0.75)
-		draw_circle(c, r, Color(0.02, 0.09, 0.15, 0.62))
+		HudDraw.disc(_ci, c, r, Color(0.02, 0.09, 0.15, 0.62), 32)
 		var rig: CameraRig = hud.mecha.camera_rig
 		# Campo de visión y barrido.
 		var half: float = deg_to_rad(rig.camera.fov * 0.5 * 1.3)
 		var cone := PackedVector2Array([c])
 		for i: int in 9:
 			cone.append(c + Vector2.from_angle(-PI * 0.5 - half + half * 2.0 * i / 8.0) * r)
-		draw_colored_polygon(cone, Color(0.35, 0.8, 1.0, 0.10))
+		HudDraw.poly(_ci, cone, Color(0.35, 0.8, 1.0, 0.10))
 		var sweep: float = fmod(visor._t * 1.9, TAU)
 		for i: int in 5:
-			draw_line(c, c + Vector2.from_angle(sweep - 0.09 * i) * r, Color(0.4, 0.9, 1.0, 0.30 - 0.055 * i), 2.0)
+			HudDraw.line(_ci, c, c + Vector2.from_angle(sweep - 0.09 * i) * r, Color(0.4, 0.9, 1.0, 0.30 - 0.055 * i), 2.0)
 		for f: float in [0.33, 0.66]:
-			draw_arc(c, r * f, 0.0, TAU, 32, Color(line, 0.28), 1.0)
-		draw_line(c - Vector2(r, 0), c + Vector2(r, 0), Color(line, 0.2), 1.0)
-		draw_line(c - Vector2(0, r), c + Vector2(0, r), Color(line, 0.2), 1.0)
-		draw_arc(c, r, 0.0, TAU, 48, line, 2.0, true)
+			HudDraw.arc(_ci, c, r * f, 0.0, TAU, 32, Color(line, 0.28), 1.0)
+		HudDraw.line(_ci, c - Vector2(r, 0), c + Vector2(r, 0), Color(line, 0.2), 1.0)
+		HudDraw.line(_ci, c - Vector2(0, r), c + Vector2(0, r), Color(line, 0.2), 1.0)
+		HudDraw.arc(_ci, c, r, 0.0, TAU, 48, line, 2.0)
 		var me: Vector3 = hud.mecha.global_position
 		var s: float = maxf(visor._k, 0.8)
 		var rr: float = r * 0.95
@@ -492,13 +496,13 @@ class Radar extends Control:
 			if me.distance_to(p.global_position) <= VisorHUD.RADAR_RANGE:
 				counts.loot += 1
 				var q: Vector2 = c + project(me, p.global_position, rig.yaw, VisorHUD.RADAR_RANGE) * rr
-				draw_rect(Rect2(q - Vector2(2.5, 2.5) * s, Vector2(5, 5) * s), Color(1.0, 0.72, 0.2))
+				HudDraw.rect(_ci, Rect2(q - Vector2(2.5, 2.5) * s, Vector2(5, 5) * s), Color(1.0, 0.72, 0.2))
 		for n: Node in get_tree().get_nodes_in_group(&"allies") + get_tree().get_nodes_in_group(&"player"):
 			var a := n as MechaController
 			if a == null or a == hud.mecha or not a.alive:
 				continue
 			counts.allies += 1
-			draw_circle(c + project(me, a.global_position, rig.yaw, VisorHUD.RADAR_RANGE) * rr, 3.8 * s, Color(0.45, 1.0, 0.65))
+			HudDraw.disc(_ci, c + project(me, a.global_position, rig.yaw, VisorHUD.RADAR_RANGE) * rr, 3.8 * s, Color(0.45, 1.0, 0.65))
 		var locked: Node3D = hud.weapons.target if hud.weapons != null and is_instance_valid(hud.weapons.target) else null
 		for e: Node3D in EnemyRegistry.all(get_tree()):
 			if not is_instance_valid(e) or e is BossPart:
@@ -511,27 +515,27 @@ class Radar extends Control:
 			var flying: bool = e is Zombie and ((e as Zombie).data.role == ZombieData.Role.SPITTER or (e as Zombie).data.role == ZombieData.Role.DRONE)
 			counts["boss" if boss else "enemies"] += 1
 			if boss:
-				draw_circle(q, 7.0 * s, col)
-				draw_arc(q, (10.0 + 2.0 * sin(visor._t * 6.0)) * s, 0.0, TAU, 16, Color(col, 0.8), 2.0)
+				HudDraw.disc(_ci, q, 7.0 * s, col)
+				HudDraw.arc(_ci, q, (10.0 + 2.0 * sin(visor._t * 6.0)) * s, 0.0, TAU, 16, Color(col, 0.8), 2.0)
 			elif flying:   # los que disparan se distinguen: rombo naranja
 				var u: float = 4.6 * s
-				draw_colored_polygon(PackedVector2Array([q + Vector2(0, -u), q + Vector2(u, 0), q + Vector2(0, u), q + Vector2(-u, 0)]), Color(1.0, 0.55, 0.15, col.a))
+				HudDraw.poly(_ci, PackedVector2Array([q + Vector2(0, -u), q + Vector2(u, 0), q + Vector2(0, u), q + Vector2(-u, 0)]), Color(1.0, 0.55, 0.15, col.a))
 			else:
-				draw_circle(q, (2.6 if far else 3.4) * s, col)
+				HudDraw.disc(_ci, q, (2.6 if far else 3.4) * s, col)
 			if e is MissionTarget:   # objetivo: cuadro naranja
-				draw_rect(Rect2(q - Vector2(6, 6) * s, Vector2(12, 12) * s), Color(1.0, 0.72, 0.2), false, 2.5)
+				HudDraw.frame(_ci, Rect2(q - Vector2(6, 6) * s, Vector2(12, 12) * s), Color(1.0, 0.72, 0.2), 2.5)
 			if e == locked:
-				draw_arc(q, 7.5 * s, 0.0, TAU, 12, Color(1, 1, 1, 0.9), 1.5)
+				HudDraw.arc(_ci, q, 7.5 * s, 0.0, TAU, 12, Color(1, 1, 1, 0.9), 1.5)
 		if hud.mission != null and is_instance_valid(hud.mission.reactor):
 			var g: Vector2 = c + project(me, hud.mission.reactor.global_position, rig.yaw, VisorHUD.RADAR_RANGE) * rr
-			draw_circle(g, 6.0 * s, Color(0.4, 0.95, 1.0))
-			draw_arc(g, 9.0 * s, 0.0, TAU, 16, Color(0.4, 0.95, 1.0, 0.7), 2.0)
+			HudDraw.disc(_ci, g, 6.0 * s, Color(0.4, 0.95, 1.0))
+			HudDraw.arc(_ci, g, 9.0 * s, 0.0, TAU, 16, Color(0.4, 0.95, 1.0, 0.7), 2.0)
 		if hud.mission != null and hud.mission.kind == "sweep" and hud.mission.state == "travel":   # próximo sector
 			var g2: Vector2 = c + project(me, hud.mission.sector()[1], rig.yaw, VisorHUD.RADAR_RANGE) * rr
-			draw_arc(g2, 8.0 * s, 0.0, TAU, 16, Color(0.4, 0.95, 1.0), 2.5)
+			HudDraw.arc(_ci, g2, 8.0 * s, 0.0, TAU, 16, Color(0.4, 0.95, 1.0), 2.5)
 		var t: float = 7.0 * s
 		var turn: float = -angle_difference(rig.yaw, hud.mecha.facing_yaw)
 		var tri := PackedVector2Array([Vector2(0, -t), Vector2(t * 0.65, t * 0.75), Vector2(0, t * 0.35), Vector2(-t * 0.65, t * 0.75)])
 		for i: int in tri.size():
 			tri[i] = c + tri[i].rotated(turn)
-		draw_colored_polygon(tri, Color(0.6, 0.93, 1.0))
+		HudDraw.shape(_ci, &"flecha", tri, Color(0.6, 0.93, 1.0))

@@ -15,25 +15,17 @@ uniform float detail = 1.0;
 uniform float relief = 1.0;
 // Brillo de ojos y núcleo: sube al preparar el golpe y al romperse.
 uniform float power = 2.0;
+// Cuerpo unido (RigMesh): la posición de cada pieza viaja en CUSTOM0.
+uniform bool rigged = false;
 
 varying vec3 opos;
 varying flat float kind;
 
-float h3(vec3 p) {
-	p = fract(p * 0.3183099 + 0.1);
-	p *= 17.0;
-	return fract(p.x * p.y * p.z * (p.x + p.y + p.z));
-}
-float vn(vec3 x) {
-	vec3 i = floor(x);
-	vec3 f = fract(x);
-	f = f * f * (3.0 - 2.0 * f);
-	return mix(mix(mix(h3(i), h3(i + vec3(1, 0, 0)), f.x), mix(h3(i + vec3(0, 1, 0)), h3(i + vec3(1, 1, 0)), f.x), f.y),
-	           mix(mix(h3(i + vec3(0, 0, 1)), h3(i + vec3(1, 0, 1)), f.x), mix(h3(i + vec3(0, 1, 1)), h3(i + vec3(1, 1, 1)), f.x), f.y), f.z);
-}
+#include "res://art/style/noise.gdshaderinc"
+float vn(vec3 x) { return gav_vn(x); }
 
 void vertex() {
-	opos = VERTEX * detail + vec3(7.0);
+	opos = (rigged ? CUSTOM0.xyz : VERTEX) * detail + vec3(7.0);
 	kind = floor(UV.x + 0.5);
 }
 

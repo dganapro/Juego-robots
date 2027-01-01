@@ -817,7 +817,16 @@ document.getElementById('canvas').addEventListener('webglcontextlost', (e) => {
       window.GV3_PCK_B64 = null;
       wasmPromise = null;
       // El arte tapa el congelamiento del arranque: se retira cuando el juego ya dibujó.
+      // Después el juego prepara horda, efectos y sonidos (HordeWarmup avisa en gavWarm): hasta
+      // entonces sigue la pantalla de carga, para que nada se cargue en plena partida.
       for (let i = 0; i < 3; i++) await new Promise((r) => { requestAnimationFrame(r); });
+      const t0 = performance.now();
+      while (window.gavWarm !== undefined && window.gavWarm < 1 && performance.now() - t0 < 60000) {
+        fill.style.transform = `scaleX(${window.gavWarm})`;
+        pct.textContent = Math.floor(window.gavWarm * 100) + ' %';
+        state.textContent = 'Preparando combate: horda, efectos y sonidos…';
+        await new Promise((r) => { requestAnimationFrame(r); });
+      }
       boot.classList.add('gone');
       setTimeout(() => { showcase.stop(); boot.style.display = 'none'; }, 600);
       document.body.classList.add('started');

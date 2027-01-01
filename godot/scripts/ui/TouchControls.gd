@@ -124,6 +124,16 @@ var _gui_touch: bool = false   # un dedo está usando la barra del editor (no in
 
 const MOVE_ACTIONS: Array[StringName] = [&"move_left", &"move_right", &"move_forward", &"move_back"]
 
+## El de la partida (lo consultan el HUD y la pausa en cada cuadro).
+static var current: TouchControls
+
+func _enter_tree() -> void:
+	current = self
+
+func _exit_tree() -> void:
+	if current == self:
+		current = null
+
 func _ready() -> void:
 	layer = 12
 	# Siempre activo: en pausa reenvía los toques al menú y permite el editor.

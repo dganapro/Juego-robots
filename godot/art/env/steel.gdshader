@@ -24,6 +24,10 @@ void vertex() {
 	// real en metros en vez de estirarse con la caja unitaria.
 	lpos = VERTEX * vec3(length(MODEL_MATRIX[0].xyz), length(MODEL_MATRIX[1].xyz), length(MODEL_MATRIX[2].xyz));
 	lnorm = NORMAL;
+	if (CUSTOM0.w > 1.5) {   // pieza unida (StaticBatch): su posición y normal propias
+		lpos = CUSTOM0.xyz;
+		lnorm = CUSTOM1.xyz;
+	}
 }
 
 void fragment() {
