@@ -203,6 +203,44 @@ body.touch .tkeys{display:grid}
       }
       return blit.call(this, sx0, sy0, sx1, sy1, dx0, dy0, dx1, dy1, mask, filter);
     };
+    // El motor pregunta cada cuadro por estados que ya conoce, y cada pregunta obliga a la CPU a
+    // esperar a que el proceso de la GPU se ponga al día (medido en una Radeon 740M: 5 ms por
+    // cuadro). Se responde de memoria: interruptores, búferes ya comprobados y programas válidos.
+    const { enable, disable, getParameter, checkFramebufferStatus, bindFramebuffer, isProgram, deleteProgram } = proto;
+    const CAPS = [0x0B44, 0x0B71, 0x0B90, 0x0BE2, 0x0C11];   // CULL_FACE, DEPTH_TEST, STENCIL_TEST, BLEND, SCISSOR_TEST
+    const caps = new WeakMap();
+    const capsOf = (gl) => {
+      let m = caps.get(gl);
+      if (!m) { m = new Map(CAPS.map((k) => [k, getParameter.call(gl, k)])); caps.set(gl, m); }
+      return m;
+    };
+    proto.enable = function (k) { const m = capsOf(this); if (m.has(k)) m.set(k, true); enable.call(this, k); };
+    proto.disable = function (k) { const m = capsOf(this); if (m.has(k)) m.set(k, false); disable.call(this, k); };
+    proto.getParameter = function (k) {
+      const m = capsOf(this);
+      return m.has(k) ? m.get(k) : getParameter.call(this, k);
+    };
+    const COMPLETE = 0x8CD5;
+    const checked = new WeakSet();
+    const bound = new WeakMap();
+    proto.bindFramebuffer = function (t, f) { bound.set(this, f); bindFramebuffer.call(this, t, f); };
+    proto.checkFramebufferStatus = function (t) {
+      const f = bound.get(this);
+      if (f && checked.has(f)) return COMPLETE;
+      const s = checkFramebufferStatus.call(this, t);
+      if (f && s === COMPLETE) checked.add(f);
+      return s;
+    };
+    const live = new WeakSet();
+    proto.isProgram = function (p) {
+      if (p && live.has(p)) return true;
+      const ok = isProgram.call(this, p);
+      if (ok) live.add(p);
+      return ok;
+    };
+    proto.deleteProgram = function (p) { if (p) live.delete(p); deleteProgram.call(this, p); };
+    // Al recuperar un contexto perdido, los estados vuelven a los de fábrica.
+    window.addEventListener('webglcontextrestored', (e) => { const g = e.target.getContext && e.target.getContext('webgl2'); if (g) caps.delete(g); }, true);
   }
 }
 </script>
@@ -817,7 +855,16 @@ document.getElementById('canvas').addEventListener('webglcontextlost', (e) => {
       window.GV3_PCK_B64 = null;
       wasmPromise = null;
       // El arte tapa el congelamiento del arranque: se retira cuando el juego ya dibujó.
+      // Después el juego prepara horda, efectos y sonidos (HordeWarmup avisa en gavWarm): hasta
+      // entonces sigue la pantalla de carga, para que nada se cargue en plena partida.
       for (let i = 0; i < 3; i++) await new Promise((r) => { requestAnimationFrame(r); });
+      const t0 = performance.now();
+      while (window.gavWarm !== undefined && window.gavWarm < 1 && performance.now() - t0 < 60000) {
+        fill.style.transform = `scaleX(${window.gavWarm})`;
+        pct.textContent = Math.floor(window.gavWarm * 100) + ' %';
+        state.textContent = 'Preparando combate: horda, efectos y sonidos…';
+        await new Promise((r) => { requestAnimationFrame(r); });
+      }
       boot.classList.add('gone');
       setTimeout(() => { showcase.stop(); boot.style.display = 'none'; }, 600);
       document.body.classList.add('started');

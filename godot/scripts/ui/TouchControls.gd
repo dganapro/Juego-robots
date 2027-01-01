@@ -124,6 +124,16 @@ var _gui_touch: bool = false   # un dedo está usando la barra del editor (no in
 
 const MOVE_ACTIONS: Array[StringName] = [&"move_left", &"move_right", &"move_forward", &"move_back"]
 
+## El de la partida (lo consultan el HUD y la pausa en cada cuadro).
+static var current: TouchControls
+
+func _enter_tree() -> void:
+	current = self
+
+func _exit_tree() -> void:
+	if current == self:
+		current = null
+
 func _ready() -> void:
 	layer = 12
 	# Siempre activo: en pausa reenvía los toques al menú y permite el editor.
@@ -916,7 +926,23 @@ func _place_edit_bar() -> void:
 # =====================================================================
 # Dibujo
 # =====================================================================
+## Fondos y anillos van en `_base` (la capa); arcos, líneas e íconos en `_lines`, una capa hija: cada
+## una sale en una o dos llamadas de dibujo. En la guía y el editor todo va en la misma, en orden.
+var _base: RID
+var _lines: RID
+var _lines_item: RID
+
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_PREDELETE and _lines_item.is_valid():
+		RenderingServer.free_rid(_lines_item)
+
 func _on_draw() -> void:
+	_base = _draw_layer.get_canvas_item()
+	if not _lines_item.is_valid():
+		_lines_item = RenderingServer.canvas_item_create()
+		RenderingServer.canvas_item_set_parent(_lines_item, _base)
+	RenderingServer.canvas_item_clear(_lines_item)
+	_lines = _base if edit_mode or guide_open else _lines_item
 	if edit_mode:
 		_draw_editor()
 		return
@@ -931,19 +957,19 @@ func _on_draw() -> void:
 	if _joy_index >= 0:
 		var travel: float = joystick_radius / clampf(_layout_cfg().joy_sensitivity, 0.5, 2.0)
 		var jc := Color(1.0, 0.8, 0.3) if _sprinting else Color(0.5, 0.91, 1.0)
-		ci.draw_circle(_joy_origin, travel, Color(jc, 0.10 * op))
-		ci.draw_arc(_joy_origin, travel, 0.0, TAU, 48, Color(jc, (0.75 if _sprinting else 0.45) * op), 5.0 if _sprinting else 3.0, true)
+		HudDraw.round_shape(_base, HudDraw.DISC, _joy_origin, travel, Color(jc, 0.10 * op))
+		HudDraw.round_shape(_base, HudDraw.THICK if _sprinting else HudDraw.THIN, _joy_origin, travel, Color(jc, (0.75 if _sprinting else 0.45) * op))
 		var dz: float = _layout_cfg().deadzone * travel
 		if dz > 2.0:
-			ci.draw_arc(_joy_origin, dz, 0.0, TAU, 24, Color(jc, 0.25 * op), 1.5, true)
+			HudDraw.round_shape(_base, HudDraw.THIN, _joy_origin, dz, Color(jc, 0.25 * op))
 		var knob: Vector2 = _joy_origin + (_joy_pos - _joy_bias - _joy_origin).limit_length(travel)
-		ci.draw_circle(knob, travel * 0.42, Color(jc, 0.45 * op))
+		HudDraw.round_shape(_base, HudDraw.DISC, knob, travel * 0.42, Color(jc, 0.45 * op))
 		if _sprinting:
 			_text(ci, _joy_origin + Vector2(0, -travel - 18.0), "SPRINT", 18, Color(jc, 0.9 * op))
 	else:
 		var s: Vector2 = get_viewport().get_visible_rect().size
 		var hint: Vector2 = _layout_cfg().joystick_hint(s)
-		ci.draw_arc(hint, joystick_radius, 0.0, TAU, 48, Color(0.5, 0.91, 1.0, 0.18 * op), 2.0, true)
+		HudDraw.round_shape(_base, HudDraw.THIN, hint, joystick_radius, Color(0.5, 0.91, 1.0, 0.18 * op))
 		_text(ci, hint, "MOVER", 18, Color(0.5, 0.91, 1.0, 0.4 * op))
 	var held: Array = _button_touches.values()
 	for b: Dictionary in _buttons:
@@ -1099,20 +1125,20 @@ func _draw_button(ci: Control, b: Dictionary, pressed: bool, op: float) -> void:
 		if w.can_purge():
 			col = Color(1.0, 0.5, 0.15) if w.heat_zone() == 1 else Color(1.0, 0.25, 0.2)
 			if not pressed:
-				ci.draw_arc(c, r + 6.0 + 4.0 * sin(Time.get_ticks_msec() * 0.012), 0.0, TAU, 40, Color(col, 0.6 * op), 3.0, true)
+				HudDraw.round_shape(_base, HudDraw.THIN, c, r + 6.0 + 4.0 * sin(Time.get_ticks_msec() * 0.012), Color(col, 0.6 * op))
 		else:
 			ready_ratio = w.salvo_ready_ratio()
 	if b.id == &"burst" and not pressed:
-		ci.draw_arc(c, r + 6.0 + 4.0 * sin(Time.get_ticks_msec() * 0.008), 0.0, TAU, 40, Color(col, 0.5 * op), 3.0, true)
+		HudDraw.round_shape(_base, HudDraw.THIN, c, r + 6.0 + 4.0 * sin(Time.get_ticks_msec() * 0.008), Color(col, 0.5 * op))
 	if b.id == &"special" and mecha != null and not edit_mode:
 		ready_ratio = _special_ratio()
 		if _layout_cfg().is_moba():
 			# DEFINITIVA: anillo exterior = carga del Full Burst; dorado y latiendo al 100 %.
 			var br: float = clampf(mecha.burst / maxf(mecha.burst_max, 1.0), 0.0, 1.0)
 			var bc := Color(1.0, 0.85, 0.3)
-			ci.draw_arc(c, r + 7.0, -PI * 0.5, -PI * 0.5 + TAU * br, 40, Color(bc, 0.85 * op), 4.0, true)
+			HudDraw.arc(_lines, c, r + 7.0, -PI * 0.5, -PI * 0.5 + TAU * br, 24, Color(bc, 0.85 * op), 4.0)
 			if br >= 1.0 and not pressed:
-				ci.draw_arc(c, r + 12.0 + 3.0 * sin(Time.get_ticks_msec() * 0.008), 0.0, TAU, 40, Color(bc, 0.5 * op), 3.0, true)
+				HudDraw.round_shape(_base, HudDraw.THIN, c, r + 12.0 + 3.0 * sin(Time.get_ticks_msec() * 0.008), Color(bc, 0.5 * op))
 			if _ult_state_active():
 				col = Color(1.0, 0.35, 0.25)
 	if b.id == &"cannon" and w != null and not edit_mode and _layout_cfg().is_moba():
@@ -1124,12 +1150,12 @@ func _draw_button(ci: Control, b: Dictionary, pressed: bool, op: float) -> void:
 	if b.id == &"heavy" and _melee_heavy:
 		pressed = true
 	# Fondo + borde (más grueso y brillante al pulsar).
-	ci.draw_circle(c, r, Color(0.02, 0.06, 0.09, (0.55 if not pressed else 0.82) * dim))
+	HudDraw.round_shape(_base, HudDraw.DISC, c, r, Color(0.02, 0.06, 0.09, (0.55 if not pressed else 0.82) * dim))
 	if pressed:
-		ci.draw_circle(c, r * 0.82, Color(col, 0.18 * dim))
-	ci.draw_arc(c, r, 0.0, TAU, 40, Color(col, (0.95 if pressed else 0.6) * dim), 4.0 if pressed else 2.5, true)
+		HudDraw.round_shape(_base, HudDraw.DISC, c, r * 0.82, Color(col, 0.18 * dim))
+	HudDraw.round_shape(_base, HudDraw.THICK if pressed else HudDraw.THIN, c, r, Color(col, (0.95 if pressed else 0.6) * dim))
 	if ready_ratio < 1.0:
-		ci.draw_arc(c, r - 6.0, -PI * 0.5, -PI * 0.5 + TAU * ready_ratio, 40, Color(col, 0.9 * dim), 5.0, true)
+		HudDraw.arc(_lines, c, r - 6.0, -PI * 0.5, -PI * 0.5 + TAU * ready_ratio, 24, Color(col, 0.9 * dim), 5.0)
 	# Ícono arriba, nombre corto abajo.
 	var icol := Color(col, (1.0 if pressed else 0.85) * maxf(dim, 0.7))
 	_draw_icon(ci, b.id, c - Vector2(0, r * 0.16), r * 0.34, icol)
@@ -1150,75 +1176,75 @@ func _draw_icon(ci: Control, id: StringName, c: Vector2, s: float, col: Color) -
 	var w: float = maxf(s * 0.16, 2.0)
 	match id:
 		&"fire":   # retícula
-			ci.draw_arc(c, s * 0.7, 0.0, TAU, 24, col, w, true)
+			HudDraw.round_shape(_base, HudDraw.THICK, c, s * 0.7, col)
 			for d: Vector2 in [Vector2.UP, Vector2.DOWN, Vector2.LEFT, Vector2.RIGHT]:
-				ci.draw_line(c + d * s * 0.35, c + d * s * 1.05, col, w, true)
+				HudDraw.line(_lines, c + d * s * 0.35, c + d * s * 1.05, col, w)
 		&"melee":  # hoja diagonal con guarda
-			ci.draw_line(c + Vector2(-s, s), c + Vector2(s, -s), col, w * 1.3, true)
-			ci.draw_line(c + Vector2(-s * 0.85, s * 0.25), c + Vector2(-s * 0.25, s * 0.85), col, w, true)
+			HudDraw.line(_lines, c + Vector2(-s, s), c + Vector2(s, -s), col, w * 1.3)
+			HudDraw.line(_lines, c + Vector2(-s * 0.85, s * 0.25), c + Vector2(-s * 0.25, s * 0.85), col, w)
 		&"heavy":  # dos hojas cruzadas
-			ci.draw_line(c + Vector2(-s, s), c + Vector2(s, -s), col, w * 1.5, true)
-			ci.draw_line(c + Vector2(-s, -s), c + Vector2(s, s), col, w * 1.5, true)
+			HudDraw.line(_lines, c + Vector2(-s, s), c + Vector2(s, -s), col, w * 1.5)
+			HudDraw.line(_lines, c + Vector2(-s, -s), c + Vector2(s, s), col, w * 1.5)
 		&"boost":  # doble cheurón
 			for o: float in [-0.35, 0.35]:
-				ci.draw_polyline(PackedVector2Array([c + Vector2(o * s - s * 0.3, -s * 0.7), c + Vector2(o * s + s * 0.35, 0), c + Vector2(o * s - s * 0.3, s * 0.7)]), col, w, true)
+				HudDraw.path(_lines, PackedVector2Array([c + Vector2(o * s - s * 0.3, -s * 0.7), c + Vector2(o * s + s * 0.35, 0), c + Vector2(o * s - s * 0.3, s * 0.7)]), col, w)
 		&"jump", &"vertical":   # flecha arriba (SALTO / SUBIR)
-			ci.draw_line(c + Vector2(0, s), c + Vector2(0, -s * 0.8), col, w, true)
-			ci.draw_polyline(PackedVector2Array([c + Vector2(-s * 0.6, -s * 0.2), c + Vector2(0, -s * 0.85), c + Vector2(s * 0.6, -s * 0.2)]), col, w, true)
+			HudDraw.line(_lines, c + Vector2(0, s), c + Vector2(0, -s * 0.8), col, w)
+			HudDraw.path(_lines, PackedVector2Array([c + Vector2(-s * 0.6, -s * 0.2), c + Vector2(0, -s * 0.85), c + Vector2(s * 0.6, -s * 0.2)]), col, w)
 		&"swap" when _blade_mode():   # vuelve a las armas: rifle de perfil
-			ci.draw_line(c + Vector2(-s, -s * 0.2), c + Vector2(s, -s * 0.2), col, w * 1.5, true)
-			ci.draw_line(c + Vector2(-s * 0.35, -s * 0.2), c + Vector2(-s * 0.6, s * 0.6), col, w * 1.3, true)
-			ci.draw_line(c + Vector2(s * 0.15, -s * 0.2), c + Vector2(s * 0.15, s * 0.35), col, w, true)
+			HudDraw.line(_lines, c + Vector2(-s, -s * 0.2), c + Vector2(s, -s * 0.2), col, w * 1.5)
+			HudDraw.line(_lines, c + Vector2(-s * 0.35, -s * 0.2), c + Vector2(-s * 0.6, s * 0.6), col, w * 1.3)
+			HudDraw.line(_lines, c + Vector2(s * 0.15, -s * 0.2), c + Vector2(s * 0.15, s * 0.35), col, w)
 		&"swap":   # pasa a espada y escudo: hoja con guarda
-			ci.draw_line(c + Vector2(-s * 0.55, s * 0.55), c + Vector2(s, -s), col, w * 1.4, true)
-			ci.draw_line(c + Vector2(-s * 0.8, s * 0.1), c + Vector2(-s * 0.1, s * 0.8), col, w * 1.2, true)
-			ci.draw_line(c + Vector2(-s * 0.55, s * 0.55), c + Vector2(-s, s), col, w * 1.2, true)
+			HudDraw.line(_lines, c + Vector2(-s * 0.55, s * 0.55), c + Vector2(s, -s), col, w * 1.4)
+			HudDraw.line(_lines, c + Vector2(-s * 0.8, s * 0.1), c + Vector2(-s * 0.1, s * 0.8), col, w * 1.2)
+			HudDraw.line(_lines, c + Vector2(-s * 0.55, s * 0.55), c + Vector2(-s, s), col, w * 1.2)
 		&"shield":   # escudo alargado
 			var k: PackedVector2Array = [c + Vector2(0, -s), c + Vector2(s * 0.7, -s * 0.65), c + Vector2(s * 0.6, s * 0.3), c + Vector2(0, s),
 				c + Vector2(-s * 0.6, s * 0.3), c + Vector2(-s * 0.7, -s * 0.65), c + Vector2(0, -s)]
-			ci.draw_polyline(k, col, w, true)
-			ci.draw_colored_polygon(k.slice(0, 6), Color(col, col.a * 0.35))
+			HudDraw.path(_lines, k, col, w)
+			HudDraw.poly(_lines, k.slice(0, 6), Color(col, col.a * 0.35))
 		&"view":   # visor de cabina
-			ci.draw_polyline(PackedVector2Array([c + Vector2(-s, -s * 0.6), c + Vector2(s, -s * 0.6), c + Vector2(s * 0.8, s * 0.45), c + Vector2(-s * 0.8, s * 0.45), c + Vector2(-s, -s * 0.6)]), col, w, true)
-			ci.draw_line(c + Vector2(-s, s * 0.85), c + Vector2(s, s * 0.85), col, w, true)
+			HudDraw.path(_lines, PackedVector2Array([c + Vector2(-s, -s * 0.6), c + Vector2(s, -s * 0.6), c + Vector2(s * 0.8, s * 0.45), c + Vector2(-s * 0.8, s * 0.45), c + Vector2(-s, -s * 0.6)]), col, w)
+			HudDraw.line(_lines, c + Vector2(-s, s * 0.85), c + Vector2(s, s * 0.85), col, w)
 		&"descend":
-			ci.draw_line(c + Vector2(0, -s), c + Vector2(0, s * 0.8), col, w, true)
-			ci.draw_polyline(PackedVector2Array([c + Vector2(-s * 0.6, s * 0.2), c + Vector2(0, s * 0.85), c + Vector2(s * 0.6, s * 0.2)]), col, w, true)
+			HudDraw.line(_lines, c + Vector2(0, -s), c + Vector2(0, s * 0.8), col, w)
+			HudDraw.path(_lines, PackedVector2Array([c + Vector2(-s * 0.6, s * 0.2), c + Vector2(0, s * 0.85), c + Vector2(s * 0.6, s * 0.2)]), col, w)
 		&"cannon": # proyectil grande
-			ci.draw_circle(c + Vector2(-s * 0.25, 0), s * 0.45, col)
-			ci.draw_line(c + Vector2(s * 0.2, 0), c + Vector2(s, 0), col, w * 1.4, true)
+			HudDraw.round_shape(_base, HudDraw.DISC, c + Vector2(-s * 0.25, 0), s * 0.45, col)
+			HudDraw.line(_lines, c + Vector2(s * 0.2, 0), c + Vector2(s, 0), col, w * 1.4)
 		&"special":  # estrella de 4 puntas
 			var pts := PackedVector2Array()
 			for i: int in 8:
 				var a: float = TAU * i / 8.0 - PI * 0.5
 				pts.append(c + Vector2(cos(a), sin(a)) * (s if i % 2 == 0 else s * 0.35))
-			ci.draw_colored_polygon(pts, col)
+			HudDraw.shape(_lines, &"estrella", pts, col)
 		&"lock":   # corchetes de fijación
 			for sx: float in [-1.0, 1.0]:
 				for sy: float in [-1.0, 1.0]:
 					var k := c + Vector2(sx, sy) * s * 0.8
-					ci.draw_line(k, k - Vector2(sx, 0) * s * 0.45, col, w, true)
-					ci.draw_line(k, k - Vector2(0, sy) * s * 0.45, col, w, true)
-			ci.draw_circle(c, s * 0.15, col)
+					HudDraw.line(_lines, k, k - Vector2(sx, 0) * s * 0.45, col, w)
+					HudDraw.line(_lines, k, k - Vector2(0, sy) * s * 0.45, col, w)
+			HudDraw.round_shape(_base, HudDraw.DISC, c, s * 0.15, col)
 		&"transform":  # flechas en ciclo
-			ci.draw_arc(c, s * 0.75, -PI * 0.9, PI * 0.1, 16, col, w, true)
-			ci.draw_arc(c, s * 0.75, PI * 0.1 + PI * 0.1, PI * 1.0, 16, col, w, true)
-			ci.draw_line(c + Vector2(s * 0.75, 0), c + Vector2(s * 0.45, -s * 0.3), col, w, true)
+			HudDraw.arc(_lines, c, s * 0.75, -PI * 0.9, PI * 0.1, 16, col, w)
+			HudDraw.arc(_lines, c, s * 0.75, PI * 0.1 + PI * 0.1, PI * 1.0, 16, col, w)
+			HudDraw.line(_lines, c + Vector2(s * 0.75, 0), c + Vector2(s * 0.45, -s * 0.3), col, w)
 		&"guardian":  # escudo
-			ci.draw_polyline(PackedVector2Array([c + Vector2(-s * 0.75, -s * 0.7), c + Vector2(s * 0.75, -s * 0.7), c + Vector2(s * 0.65, s * 0.15),
-				c + Vector2(0, s), c + Vector2(-s * 0.65, s * 0.15), c + Vector2(-s * 0.75, -s * 0.7)]), col, w, true)
+			HudDraw.path(_lines, PackedVector2Array([c + Vector2(-s * 0.75, -s * 0.7), c + Vector2(s * 0.75, -s * 0.7), c + Vector2(s * 0.65, s * 0.15),
+				c + Vector2(0, s), c + Vector2(-s * 0.65, s * 0.15), c + Vector2(-s * 0.75, -s * 0.7)]), col, w)
 		&"salvo":  # tres misiles hacia arriba
 			for o: float in [-0.6, 0.0, 0.6]:
-				ci.draw_line(c + Vector2(o * s, s * 0.8), c + Vector2(o * s, -s * 0.4), col, w, true)
-				ci.draw_circle(c + Vector2(o * s, -s * 0.55), w * 0.9, col)
+				HudDraw.line(_lines, c + Vector2(o * s, s * 0.8), c + Vector2(o * s, -s * 0.4), col, w)
+				HudDraw.round_shape(_base, HudDraw.DISC, c + Vector2(o * s, -s * 0.55), w * 0.9, col)
 		&"burst":  # rayo
-			ci.draw_colored_polygon(PackedVector2Array([c + Vector2(s * 0.2, -s), c + Vector2(-s * 0.55, s * 0.15), c + Vector2(-s * 0.05, s * 0.15),
+			HudDraw.shape(_lines, &"rayo", PackedVector2Array([c + Vector2(s * 0.2, -s), c + Vector2(-s * 0.55, s * 0.15), c + Vector2(-s * 0.05, s * 0.15),
 				c + Vector2(-s * 0.2, s), c + Vector2(s * 0.55, -s * 0.15), c + Vector2(s * 0.05, -s * 0.15)]), col)
 		&"pause":
 			ci.draw_rect(Rect2(c + Vector2(-s * 0.5, -s * 0.6), Vector2(s * 0.3, s * 1.2)), col)
 			ci.draw_rect(Rect2(c + Vector2(s * 0.2, -s * 0.6), Vector2(s * 0.3, s * 1.2)), col)
 		&"hangar":  # casa/hangar
-			ci.draw_polyline(PackedVector2Array([c + Vector2(-s, s * 0.8), c + Vector2(-s, -s * 0.1), c + Vector2(0, -s * 0.8), c + Vector2(s, -s * 0.1), c + Vector2(s, s * 0.8)]), col, w, true)
+			HudDraw.path(_lines, PackedVector2Array([c + Vector2(-s, s * 0.8), c + Vector2(-s, -s * 0.1), c + Vector2(0, -s * 0.8), c + Vector2(s, -s * 0.1), c + Vector2(s, s * 0.8)]), col, w)
 
 func _text(ci: Control, center: Vector2, text: String, size: int, col: Color) -> void:
 	if text == "II":
@@ -1743,17 +1769,17 @@ func _draw_moba_overlay(ci: Control, op: float) -> void:
 		var v: Vector2 = aiming.aim_vector()
 		var knob: Vector2 = aiming.center + v * aiming.radius * 1.6
 		var col := Color(1.0, 0.35, 0.3) if aiming.over_cancel else Color(0.5, 0.91, 1.0)
-		ci.draw_arc(aiming.center, aiming.radius * 1.6, 0.0, TAU, 40, Color(col, 0.35 * op), 2.0, true)
-		ci.draw_line(aiming.center, knob, Color(col, 0.6 * op), 3.0, true)
-		ci.draw_circle(knob, aiming.radius * 0.45, Color(col, 0.55 * op))
+		HudDraw.round_shape(_base, HudDraw.THIN, aiming.center, aiming.radius * 1.6, Color(col, 0.35 * op))
+		HudDraw.line(_lines, aiming.center, knob, Color(col, 0.6 * op), 3.0)
+		HudDraw.round_shape(_base, HudDraw.DISC, knob, aiming.radius * 0.45, Color(col, 0.55 * op))
 		var cz: Dictionary = _layout_cfg().cancel_zone(s)
 		var cc := Color(1.0, 0.3, 0.25)
 		var cr: float = float(cz.r)
-		ci.draw_circle(cz.pos, cr, Color(cc, (0.45 if aiming.over_cancel else 0.18) * op))
-		ci.draw_arc(cz.pos, cr, 0.0, TAU, 40, Color(cc, 0.9 * op), 3.0, true)
+		HudDraw.round_shape(_base, HudDraw.DISC, cz.pos, cr, Color(cc, (0.45 if aiming.over_cancel else 0.18) * op))
+		HudDraw.round_shape(_base, HudDraw.THIN, cz.pos, cr, Color(cc, 0.9 * op))
 		var k: float = cr * 0.4
-		ci.draw_line(cz.pos + Vector2(-k, -k), cz.pos + Vector2(k, k), Color(cc, 0.95 * op), 5.0, true)
-		ci.draw_line(cz.pos + Vector2(-k, k), cz.pos + Vector2(k, -k), Color(cc, 0.95 * op), 5.0, true)
+		HudDraw.line(_lines, cz.pos + Vector2(-k, -k), cz.pos + Vector2(k, k), Color(cc, 0.95 * op), 5.0)
+		HudDraw.line(_lines, cz.pos + Vector2(-k, k), cz.pos + Vector2(k, -k), Color(cc, 0.95 * op), 5.0)
 		_text(ci, cz.pos + Vector2(0, cr + 18.0), "CANCELAR", 16, Color(cc, 0.9 * op))
 	if _form_radial and _form_index >= 0:
 		var pick: int = _radial_pick(_form_cur)
@@ -1761,6 +1787,6 @@ func _draw_moba_overlay(ci: Control, op: float) -> void:
 		for o: Dictionary in form_radial_positions():
 			var on: bool = o.form == pick
 			var fc := Color(1.0, 0.85, 0.3) if on else (Color(0.45, 1.0, 0.6) if o.form == cur else Color(0.5, 0.91, 1.0))
-			ci.draw_circle(o.pos, o.r, Color(0.02, 0.06, 0.09, 0.8 * op))
-			ci.draw_arc(o.pos, o.r, 0.0, TAU, 32, Color(fc, 0.95 * op), 4.0 if on else 2.0, true)
+			HudDraw.round_shape(_base, HudDraw.DISC, o.pos, o.r, Color(0.02, 0.06, 0.09, 0.8 * op))
+			HudDraw.round_shape(_base, HudDraw.THICK if on else HudDraw.THIN, o.pos, o.r, Color(fc, 0.95 * op))
 			_text(ci, o.pos, _form_name(o.form), int(clampf(float(o.r) * 0.3, 11.0, 18.0)), Color(fc, op))

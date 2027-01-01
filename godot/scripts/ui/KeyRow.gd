@@ -41,8 +41,14 @@ func _draw() -> void:
 static func measure(list: Array[Dictionary], dev: MoveList.Device, h: float) -> float:
 	return _run(null, Vector2.ZERO, list, dev, h)
 
-static func paint(ci: CanvasItem, pos: Vector2, list: Array[Dictionary], dev: MoveList.Device, h: float) -> float:
-	return _run(ci, pos, list, dev, h)
+## Con `ink` los textos se guardan ahí (los dibuja quien llama) y las teclas de PC van sin estilo:
+## todo el panel cabe en unas pocas llamadas de dibujo.
+static var _ink: HudDraw
+static func paint(ci: CanvasItem, pos: Vector2, list: Array[Dictionary], dev: MoveList.Device, h: float, ink: HudDraw = null) -> float:
+	_ink = ink
+	var w: float = _run(ci, pos, list, dev, h)
+	_ink = null
+	return w
 
 ## Recorre las fichas; con ci = null solo mide.
 static func _run(ci: CanvasItem, pos: Vector2, list: Array[Dictionary], dev: MoveList.Device, h: float) -> float:
@@ -76,6 +82,9 @@ static func _w(font: Font, s: String, fs: int) -> float:
 	return font.get_string_size(s, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x
 
 static func _string(ci: CanvasItem, font: Font, left_mid: Vector2, s: String, fs: int, col: Color) -> void:
+	if _ink != null:
+		_ink.text(font, left_mid + Vector2(0.0, fs * 0.36), s, fs, col)
+		return
 	ci.draw_string(font, left_mid + Vector2(0.0, fs * 0.36), s, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, col)
 
 ## Símbolo de PlayStation con trazos: nítido a cualquier tamaño (la textura se dentaba a 20 px).
@@ -120,6 +129,16 @@ static func _key(ci: CanvasItem, font: Font, p: Vector2, s: String, dev: MoveLis
 	if ci == null:
 		return w
 	var r := Rect2(p, Vector2(w, h))
+	if _ink != null and dev == MoveList.Device.PC:
+		var id: RID = ci.get_canvas_item()
+		var k: float = h * 0.16
+		for b: Array in [[r, Color(0.52, 0.64, 0.72)], [Rect2(p, Vector2(w, h * 0.88)), C_KEY]]:
+			var q: Rect2 = b[0]
+			HudDraw.poly(id, PackedVector2Array([q.position + Vector2(k, 0), Vector2(q.end.x - k, q.position.y), Vector2(q.end.x, q.position.y + k),
+				Vector2(q.end.x, q.end.y - k), Vector2(q.end.x - k, q.end.y), Vector2(q.position.x + k, q.end.y),
+				Vector2(q.position.x, q.end.y - k), Vector2(q.position.x, q.position.y + k)]), b[1])
+		_string(ci, font, p + Vector2((w - _w(font, s, fs)) * 0.5, h * 0.46), s, fs, C_INK)
+		return w
 	var sb := StyleBoxFlat.new()
 	sb.anti_aliasing = true
 	var ink: Color = C_INK

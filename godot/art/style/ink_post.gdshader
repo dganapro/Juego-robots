@@ -7,24 +7,27 @@ uniform vec3 ink : source_color = vec3(0.035, 0.022, 0.03);
 uniform float width = 1.3;
 uniform float far_fade = 130.0;
 void vertex() { POSITION = vec4(VERTEX.xy, 0.5, 1.0); }
-float lin(vec2 uv, mat4 ip) {
+// Inverso de la distancia: en profundidad de perspectiva es lineal, basta una multiplicación.
+float inv_z(vec2 uv, vec2 k) {
 	float d = texture(depth_t, uv).r;
 #if CURRENT_RENDERER == RENDERER_COMPATIBILITY
 	d = d * 2.0 - 1.0;
 #endif
-	vec4 v = ip * vec4(uv * 2.0 - 1.0, d, 1.0);
-	return -v.z / v.w;
+	return d * k.x + k.y;
 }
 void fragment() {
-	float z = lin(SCREEN_UV, INV_PROJECTION_MATRIX);
-	float w = width * VIEWPORT_SIZE.y / 900.0 * clamp(26.0 / z, 0.55, 1.35);
+	vec2 k = vec2(INV_PROJECTION_MATRIX[2].w, INV_PROJECTION_MATRIX[3].w);
+	float c = inv_z(SCREEN_UV, k);
+	float z = 1.0 / c;
+	if (z > far_fade) { discard; }
+	float w = width * VIEWPORT_SIZE.y / 900.0 * clamp(26.0 * c, 0.55, 1.35);
 	vec2 px = w / VIEWPORT_SIZE;
-	// Segunda derivada: un plano inclinado da 0; un borde o pliegue, no.
-	float l = lin(SCREEN_UV - vec2(px.x, 0.0), INV_PROJECTION_MATRIX);
-	float r = lin(SCREEN_UV + vec2(px.x, 0.0), INV_PROJECTION_MATRIX);
-	float u = lin(SCREEN_UV - vec2(0.0, px.y), INV_PROJECTION_MATRIX);
-	float d = lin(SCREEN_UV + vec2(0.0, px.y), INV_PROJECTION_MATRIX);
-	float e = max(1.0 / l + 1.0 / r - 2.0 / z, 1.0 / u + 1.0 / d - 2.0 / z) * z * z;  // en 1/z los planos son lineales
+	// Segunda derivada: un plano inclinado da 0; un borde o pliegue, no (en 1/z los planos son lineales).
+	float l = inv_z(SCREEN_UV - vec2(px.x, 0.0), k);
+	float r = inv_z(SCREEN_UV + vec2(px.x, 0.0), k);
+	float u = inv_z(SCREEN_UV - vec2(0.0, px.y), k);
+	float d = inv_z(SCREEN_UV + vec2(0.0, px.y), k);
+	float e = max(l + r - 2.0 * c, u + d - 2.0 * c) * z * z;
 	float t = 0.16 + z * 0.010;
 	float a = smoothstep(t, t * 1.6, e) * (1.0 - smoothstep(far_fade * 0.5, far_fade, z));
 	if (a < 0.02) { discard; }

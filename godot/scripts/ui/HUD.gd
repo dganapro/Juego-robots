@@ -1382,6 +1382,7 @@ func _process(delta: float) -> void:
 	var real_dt: float = minf(delta / maxf(Engine.time_scale, 0.001), 0.1)
 	_time += real_dt
 	_damage_flash.color.a = move_toward(_damage_flash.color.a, 0.0, real_dt * 0.8)
+	_damage_flash.visible = _damage_flash.color.a > 0.0   # transparente también pinta la pantalla entera
 	_banner_t -= real_dt
 	_banner.modulate.a = clampf(_banner_t / 0.6, 0.0, 1.0)
 	if mecha == null:
@@ -1444,8 +1445,7 @@ func _show_hint() -> void:
 	if not Settings.show_hints:
 		_hint_t = 0.0
 		return
-	if mecha == null or (get_tree().root.find_child("TouchControls", true, false) != null
-			and (get_tree().root.find_child("TouchControls", true, false) as TouchControls).enabled):
+	if mecha == null or (TouchControls.current != null and TouchControls.current.enabled):
 		return
 	_set_hint(_hint_text(uses_pad()), uses_pad())
 	_hint_t = HINT_TIME
@@ -1530,7 +1530,7 @@ func _maybe_touch_guide() -> void:
 	if not _touch_layout_on or Settings.touch_guide_seen or not Settings.show_hints \
 			or DisplayServer.get_name() == "headless":
 		return
-	var tc := get_tree().root.find_child("TouchControls", true, false) as TouchControls
+	var tc: TouchControls = TouchControls.current
 	if tc != null:
 		Settings.touch_guide_seen = true
 		Settings.save_settings()
@@ -1623,6 +1623,9 @@ class HudOverlay extends Control:
 	var _hit_t: float = 0.0
 	var _hit_heavy: bool = false
 
+	var _ink := HudDraw.new()
+	@onready var _ci: RID = get_canvas_item()
+
 	func add_damage_indicator(source: Vector3, strength: float) -> void:
 		_indicators.append({"source": source, "t": 0.0, "strength": strength})
 
@@ -1650,37 +1653,38 @@ class HudOverlay extends Control:
 		var spread: float = 14.0 + (w.heat * 0.12 if w != null else 0.0)
 		for a: float in [0.0, PI * 0.5, PI, PI * 1.5]:
 			var d := Vector2(cos(a), sin(a))
-			draw_line(center + d * spread, center + d * (spread + 12.0), col, 2.0, true)
-		draw_circle(center, 2.0, col)
+			HudDraw.line(_ci, center + d * spread, center + d * (spread + 12.0), col, 2.0)
+		HudDraw.disc(_ci, center, 2.0, col)
 		if _hit_t > 0.0:
 			var hc: Color = Color(1.0, 0.85, 0.4) if _hit_heavy else Color(1, 1, 1)
 			var r1: float = 18.0 if not _hit_heavy else 24.0
 			for a: float in [PI * 0.25, PI * 0.75, PI * 1.25, PI * 1.75]:
 				var d := Vector2(cos(a), sin(a))
-				draw_line(center + d * 8.0, center + d * r1, hc, 3.0, true)
+				HudDraw.line(_ci, center + d * 8.0, center + d * r1, hc, 3.0)
 		if w != null:
 			var heat_r: float = clampf(w.heat / 100.0, 0.0, 1.0)
-			draw_arc(center, 46.0, deg_to_rad(-40.0), deg_to_rad(40.0), 24, HUD.C_HUD_DIM, 2.0, true)
+			HudDraw.arc(_ci, center, 46.0, deg_to_rad(-40.0), deg_to_rad(40.0), 24, HUD.C_HUD_DIM, 2.0)
 			if heat_r > 0.0:
-				draw_arc(center, 46.0, deg_to_rad(40.0 - 80.0 * heat_r), deg_to_rad(40.0), 24, HUD.C_DANGER if w.overheated else HUD.C_WARN, 4.0, true)
+				HudDraw.arc(_ci, center, 46.0, deg_to_rad(40.0 - 80.0 * heat_r), deg_to_rad(40.0), 24, HUD.C_DANGER if w.overheated else HUD.C_WARN, 4.0)
 			# Marca del umbral de purga sobre el arco de Temperatura.
 			var pa: float = deg_to_rad(40.0 - 80.0 * w.purge_threshold / 100.0)
-			draw_line(center + Vector2(cos(pa), sin(pa)) * 41.0, center + Vector2(cos(pa), sin(pa)) * 52.0, Color(1, 1, 1, 0.8), 2.0, true)
+			HudDraw.line(_ci, center + Vector2(cos(pa), sin(pa)) * 41.0, center + Vector2(cos(pa), sin(pa)) * 52.0, Color(1, 1, 1, 0.8), 2.0)
 			_draw_purge_cue(center, w)
 			var cd: float = 1.0 - clampf(w._secondary_cd / maxf(w.secondary_cooldown * w.secondary_cooldown_mult, 0.01), 0.0, 1.0)
-			draw_arc(center, 46.0, deg_to_rad(140.0), deg_to_rad(220.0), 24, HUD.C_HUD_DIM, 2.0, true)
-			draw_arc(center, 46.0, deg_to_rad(220.0 - 80.0 * cd), deg_to_rad(220.0), 24, HUD.C_HUD if cd >= 1.0 else HUD.C_HUD_DIM, 4.0, true)
+			HudDraw.arc(_ci, center, 46.0, deg_to_rad(140.0), deg_to_rad(220.0), 24, HUD.C_HUD_DIM, 2.0)
+			HudDraw.arc(_ci, center, 46.0, deg_to_rad(220.0 - 80.0 * cd), deg_to_rad(220.0), 24, HUD.C_HUD if cd >= 1.0 else HUD.C_HUD_DIM, 4.0)
 			_draw_target(w)
 			_draw_marks(w)
 			_draw_gun_mark(w, center)
 		if hud._charge_ratio >= 0.0:
 			var cc: Color = [HUD.C_HUD, Color(1.0, 0.8, 0.3), Color(1.0, 0.45, 0.2)][clampi(hud._charge_level, 0, 2)]
-			draw_arc(center, 70.0, 0.0, TAU, 48, Color(cc, 0.25), 3.0, true)
-			draw_arc(center, 70.0, -PI * 0.5, -PI * 0.5 + TAU * hud._charge_ratio, 48, cc, 6.0, true)
+			HudDraw.arc(_ci, center, 70.0, 0.0, TAU, 48, Color(cc, 0.25), 3.0)
+			HudDraw.arc(_ci, center, 70.0, -PI * 0.5, -PI * 0.5 + TAU * hud._charge_ratio, 48, cc, 6.0)
 			for k: int in 2:
 				var a: float = -PI * 0.5 + TAU * [0.45, 1.0][k]
-				draw_circle(center + Vector2(cos(a), sin(a)) * 70.0, 4.0, cc if hud._charge_level > k else HUD.C_HUD_DIM)
+				HudDraw.disc(_ci, center + Vector2(cos(a), sin(a)) * 70.0, 4.0, cc if hud._charge_level > k else HUD.C_HUD_DIM)
 		_draw_damage_indicators(center)
+		_ink.flush(self)
 
 	## Aviso CENTRAL de la purga (donde mira el jugador en plena horda):
 	## zona ≥ 75 % → anillo naranja que late + «PURGA · X»; a 100 → rojo y rápido.
@@ -1692,7 +1696,7 @@ class HudOverlay extends Control:
 		var hot: bool = zone == 2
 		var pulse: float = 0.5 + 0.5 * sin(t * (16.0 if hot else 9.0))
 		var col: Color = HUD.C_DANGER if hot else Color(1.0, 0.55, 0.2)
-		draw_arc(center, 50.0 + 3.0 * pulse, deg_to_rad(-40.0), deg_to_rad(40.0), 24, Color(col, 0.35 + 0.5 * pulse), 3.0, true)
+		HudDraw.arc(_ci, center, 50.0 + 3.0 * pulse, deg_to_rad(-40.0), deg_to_rad(40.0), 24, Color(col, 0.35 + 0.5 * pulse), 3.0)
 		var font: Font = ThemeDB.fallback_font
 		var key: String = "CRUCETA ARRIBA" if not hud.mecha.input.uses_mouse() else "X"
 		var txt: String = ("SOBRECALENTADO · PURGA %s" if hot else "PURGA %s") % key
@@ -1700,8 +1704,7 @@ class HudOverlay extends Control:
 		var tw: float = font.get_string_size(txt, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x
 		# Sobre la mira (debajo suele estar el propio mecha/caza).
 		var pos: Vector2 = center + Vector2(-tw * 0.5, -62.0)
-		draw_string_outline(font, pos, txt, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, 5, Color(0, 0, 0, 0.75))
-		draw_string(font, pos, txt, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, Color(col, 0.6 + 0.4 * pulse))
+		_ink.text(font, pos, txt, fs, Color(col, 0.6 + 0.4 * pulse), HORIZONTAL_ALIGNMENT_LEFT, -1.0, 5, Color(0, 0, 0, 0.75))
 
 	## Vehículos: círculo donde apunta de verdad el cañón. Naranja si el soporte llegó a su tope:
 	## hay que girar el vehículo para tener ese blanco en el arma.
@@ -1718,13 +1721,13 @@ class HudOverlay extends Control:
 			var l: Vector3 = cam.global_basis.inverse() * ((g.point as Vector3) - cam.global_position)
 			var sd: float = 1.0 if l.x > 0.0 else -1.0
 			var tip: Vector2 = center + Vector2(sd * 108.0, 0.0)
-			draw_polyline(PackedVector2Array([tip + Vector2(-sd * 12.0, -10.0), tip, tip + Vector2(-sd * 12.0, 10.0)]), col, 3.0, true)
+			HudDraw.path(_ci, PackedVector2Array([tip + Vector2(-sd * 12.0, -10.0), tip, tip + Vector2(-sd * 12.0, 10.0)]), col, 3.0)
 			return
 		var p: Vector2 = cam.unproject_position(g.point)
 		if g.reach and p.distance_to(center) < 16.0:
 			return   # alineado con la mira: no estorba
-		draw_arc(p, 11.0, 0.0, TAU, 24, col, 2.5, true)
-		draw_circle(p, 2.5, col)
+		HudDraw.arc(_ci, p, 11.0, 0.0, TAU, 24, col, 2.5)
+		HudDraw.disc(_ci, p, 2.5, col)
 
 	## Fijación múltiple: rombo sobre cada enemigo marcado (la cuenta va en las flechas del visor).
 	func _draw_marks(w: WeaponSystem) -> void:
@@ -1742,9 +1745,9 @@ class HudOverlay extends Control:
 			var p: Vector2 = cam.unproject_position(point)
 			var s: float = clampf(1500.0 / maxf(cam.global_position.distance_to(point), 1.0), 15.0, 44.0)
 			var rhomb := PackedVector2Array([p + Vector2(0, -s), p + Vector2(s, 0), p + Vector2(0, s), p + Vector2(-s, 0), p + Vector2(0, -s)])
-			draw_polyline(rhomb, Color(0.0, 0.02, 0.05, 0.7), 5.0, true)
-			draw_polyline(rhomb, HUD.C_DANGER, 2.5, true)
-			draw_circle(p, 2.5, HUD.C_DANGER)
+			HudDraw.path(_ci, rhomb, Color(0.0, 0.02, 0.05, 0.7), 5.0)
+			HudDraw.path(_ci, rhomb, HUD.C_DANGER, 2.5)
+			HudDraw.disc(_ci, p, 2.5, HUD.C_DANGER)
 
 	func _draw_target(w: WeaponSystem) -> void:
 		if not is_instance_valid(w.target):
@@ -1760,15 +1763,15 @@ class HudOverlay extends Control:
 		var c: float = s * 0.35
 		for corner: Vector2 in [Vector2(-1, -1), Vector2(1, -1), Vector2(1, 1), Vector2(-1, 1)]:
 			var o: Vector2 = p + corner * s
-			draw_line(o, o - Vector2(corner.x * c, 0.0), col, 2.0, true)
-			draw_line(o, o - Vector2(0.0, corner.y * c), col, 2.0, true)
+			HudDraw.line(_ci, o, o - Vector2(corner.x * c, 0.0), col, 2.0)
+			HudDraw.line(_ci, o, o - Vector2(0.0, corner.y * c), col, 2.0)
 		if w.hard_lock:
 			var pts := PackedVector2Array()
 			for k: int in 5:
 				var a: float = _spin + k * PI * 0.5
 				pts.append(p + Vector2(cos(a), sin(a)) * (s * 0.55))
-			draw_polyline(pts, col, 2.0, true)
-		draw_string(get_theme_default_font(), p + Vector2(s + 6.0, -s + 14.0), "%d m" % int(dist), HORIZONTAL_ALIGNMENT_LEFT, -1, 14, col)
+			HudDraw.path(_ci, pts, col, 2.0)
+		_ink.text(get_theme_default_font(), p + Vector2(s + 6.0, -s + 14.0), "%d m" % int(dist), 14, col)
 
 	func _draw_damage_indicators(center: Vector2) -> void:
 		var cam: Camera3D = get_viewport().get_camera_3d()
@@ -1783,8 +1786,8 @@ class HudOverlay extends Control:
 			var alpha: float = clampf(1.0 - t / 1.6, 0.0, 1.0) * (ind.strength as float)
 			var col := Color(HUD.C_DANGER, alpha)
 			var r: float = 150.0
-			draw_arc(center, r, ang - 0.32, ang + 0.32, 20, col, 7.0, true)
+			HudDraw.arc(_ci, center, r, ang - 0.32, ang + 0.32, 20, col, 7.0)
 			var tip: Vector2 = center + Vector2(cos(ang), sin(ang)) * (r + 22.0)
 			var base_l: Vector2 = center + Vector2(cos(ang - 0.09), sin(ang - 0.09)) * (r + 8.0)
 			var base_r: Vector2 = center + Vector2(cos(ang + 0.09), sin(ang + 0.09)) * (r + 8.0)
-			draw_colored_polygon(PackedVector2Array([tip, base_l, base_r]), col)
+			HudDraw.poly(_ci, PackedVector2Array([tip, base_l, base_r]), col)

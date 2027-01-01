@@ -50,15 +50,18 @@ func row_text(id: StringName) -> String:
 
 func _draw() -> void:
 	var font: Font = ThemeDB.fallback_font
-	draw_rect(Rect2(Vector2.ZERO, size), Color(HUD.C_BG, 0.78))
-	draw_rect(Rect2(0.0, 0.0, size.x, 2.0), HUD.C_HUD)
-	draw_string(font, Vector2(PAD, 21.0), "CONTROLES · " + _title, HORIZONTAL_ALIGNMENT_LEFT, W - PAD * 2.0, 15, HUD.C_HUD)
+	var ci: RID = get_canvas_item()
+	var ink := HudDraw.new()
+	HudDraw.rect(ci, Rect2(Vector2.ZERO, size), Color(HUD.C_BG, 0.78))
+	HudDraw.rect(ci, Rect2(0.0, 0.0, size.x, 2.0), HUD.C_HUD)
+	ink.text(font, Vector2(PAD, 21.0), "CONTROLES · " + _title, 15, HUD.C_HUD, HORIZONTAL_ALIGNMENT_LEFT, W - PAD * 2.0)
 	for i: int in rows.size():
 		var y: float = TITLE_H + i * ROW
 		var hot: bool = _burst_ready and rows[i][2] == &"burst"
 		if hot:
-			draw_rect(Rect2(0.0, y, size.x, ROW), Color(1.0, 0.82, 0.35, 0.22))
-		KeyRow.paint(self, Vector2(PAD, y + (ROW - KEY_H) * 0.5), rows[i][0], device, KEY_H)
+			HudDraw.rect(ci, Rect2(0.0, y, size.x, ROW), Color(1.0, 0.82, 0.35, 0.22))
+		KeyRow.paint(self, Vector2(PAD, y + (ROW - KEY_H) * 0.5), rows[i][0], device, KEY_H, ink)
 		var tx: float = PAD + _col + 10.0
-		draw_string(font, Vector2(tx, y + 17.0), rows[i][1], HORIZONTAL_ALIGNMENT_LEFT, W - tx - 6.0, 14,
-			Color(1.0, 0.86, 0.45) if hot else Color(0.90, 0.96, 1.0))
+		ink.text(font, Vector2(tx, y + 17.0), rows[i][1], 14, Color(1.0, 0.86, 0.45) if hot else Color(0.90, 0.96, 1.0),
+			HORIZONTAL_ALIGNMENT_LEFT, W - tx - 6.0)
+	ink.flush(self)

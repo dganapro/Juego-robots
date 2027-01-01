@@ -388,6 +388,7 @@ func _refresh_own() -> void:
 			n.layers = 1
 	_hidden.clear()
 	rig.camera.set_cull_mask_value(19, not (_was_on or _veiled))
+	mecha.set_rigs_dissolved(_was_on or _veiled)
 	if not (_was_on or _veiled) or mecha.visual == null:
 		return
 	var roots: Array[Node] = []

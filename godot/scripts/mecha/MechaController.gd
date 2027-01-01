@@ -1009,6 +1009,35 @@ func _bind_visual() -> void:
 		zones.bind()
 	if loadout != null:
 		loadout.bind()
+	_build_rigs()
+
+## Cada forma en una sola malla articulada (RigMesh): de ~45 llamadas de dibujo a unas 6 por robot.
+var _rigs: Array[RigMesh] = []
+var _rigs_off: bool = false
+func _build_rigs() -> void:
+	_rigs.clear()
+	if not RigMesh.enabled:
+		return
+	var h: float = (chassis.height if chassis != null else 8.0) * 1.6
+	for form: Node3D in [robot_form, jet_form, heli_form]:
+		if form == null:
+			continue
+		var list: Array[MeshInstance3D] = []
+		for n: Node in form.find_children("*", "MeshInstance3D", true, false):
+			if RigMesh.mergeable(n as MeshInstance3D):
+				list.append(n as MeshInstance3D)
+		if list.size() >= 4:
+			var r := RigMesh.build(form, list, AABB(Vector3(-h, -h, -h), Vector3(h, h, h) * 2.0))
+			_rigs.append(r)
+			_hull_materials.append_array(r.hulls)   # calor, daño y destellos llegan también al casco unido
+	set_rigs_dissolved(_rigs_off)
+
+## La cabina esconde unas piezas sí y otras no: ahí se dibujan sueltas.
+func set_rigs_dissolved(on: bool) -> void:
+	_rigs_off = on
+	for r: RigMesh in _rigs:
+		if is_instance_valid(r):
+			r.dissolve(on)
 
 func hull_materials() -> Array[ShaderMaterial]:
 	return _hull_materials

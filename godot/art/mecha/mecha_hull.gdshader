@@ -55,6 +55,10 @@ uniform vec3 jet_color : source_color = vec3(1.0, 0.62, 0.26);
 uniform float gun_glow = 0.0;
 uniform vec3 gun_from = vec3(0.0);
 
+// Cuerpo unido (RigMesh): tres filas de matriz por pieza.
+#ifdef RIG
+uniform vec4 rig[RIG];
+#endif
 varying float v_dmg;
 varying float v_modeled;  // 1 = pieza de Blender: detalle real, sin rejilla de paneles
 varying float v_ao;
@@ -65,26 +69,27 @@ varying vec3 v_col;
 varying vec4 v_par;
 varying vec2 v_par2;
 
+#include "res://art/style/noise.gdshaderinc"
 float hash(vec3 p) {
 	p = fract(p * 0.3183099 + 0.1);
 	p *= 17.0;
 	return fract(p.x * p.y * p.z * (p.x + p.y + p.z));
 }
 
-float vnoise(vec3 x) {
-	vec3 i = floor(x);
-	vec3 f = fract(x);
-	f = f * f * (3.0 - 2.0 * f);
-	return mix(mix(mix(hash(i + vec3(0, 0, 0)), hash(i + vec3(1, 0, 0)), f.x),
-	               mix(hash(i + vec3(0, 1, 0)), hash(i + vec3(1, 1, 0)), f.x), f.y),
-	           mix(mix(hash(i + vec3(0, 0, 1)), hash(i + vec3(1, 0, 1)), f.x),
-	               mix(hash(i + vec3(0, 1, 1)), hash(i + vec3(1, 1, 1)), f.x), f.y), f.z);
-}
+float vnoise(vec3 x) { return gav_vn(x); }
 
 void vertex() {
 	v_dmg = 0.0;
 	v_modeled = 0.0;
 	v_ao = 1.0;
+#ifdef RIG
+	{
+		int b = int(CUSTOM2.x + 0.5) * 3;
+		vec4 rp = vec4(VERTEX, 1.0);
+		VERTEX = vec3(dot(rig[b], rp), dot(rig[b + 1], rp), dot(rig[b + 2], rp));
+		NORMAL = normalize(vec3(dot(rig[b].xyz, NORMAL), dot(rig[b + 1].xyz, NORMAL), dot(rig[b + 2].xyz, NORMAL)) + vec3(1e-6));
+	}
+#endif
 	wpos = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
 	if (use_role_table) {
 		lpos = CUSTOM0.xyz;

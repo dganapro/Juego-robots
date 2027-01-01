@@ -156,6 +156,7 @@ var touch_file_path: String = TouchLayout.DEFAULT_PATH
 func _ready() -> void:
 	process_mode = Node.PROCESS_MODE_ALWAYS
 	_ensure_buses()
+	NoiseTex.install()
 	# Valores por defecto según la plataforma antes de leer el archivo.
 	var det: Dictionary = classify(OS.has_feature("web"), OS.has_feature("web_android") or OS.has_feature("web_ios"),
 		OS.has_feature("mobile"), RenderingServer.get_video_adapter_type(), RenderingServer.get_video_adapter_name())
@@ -205,6 +206,9 @@ func _maybe_start_bench() -> void:
 		want = want or bool(JavaScriptBridge.eval("new URLSearchParams(location.search).has('bench')", true))
 	if OS.has_feature("web") and bool(JavaScriptBridge.eval("new URLSearchParams(location.search).has('soak')", true)):
 		get_tree().change_scene_to_file("res://tools/bench/SoakTest.tscn")
+		return
+	if OS.has_feature("web") and bool(JavaScriptBridge.eval("new URLSearchParams(location.search).has('perf')", true)):
+		get_tree().change_scene_to_file("res://tools/bench/PerfBench.tscn")
 		return
 	if want and get_tree().current_scene != null and get_tree().current_scene.scene_file_path != BENCH_SCENE:
 		get_tree().change_scene_to_file(BENCH_SCENE)

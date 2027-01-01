@@ -91,6 +91,12 @@ const WALL_GRIP := Vector2(0.27, 0.66)
 const WALL_ARM: float = 0.61
 ## Con menos vida que esto se le abren las heridas.
 const HURT_AT: float = 0.45
+## Nombres de pivote ya armados: componerlos en cada tick de cada zombi salía caro.
+const HIP: Dictionary = {"L": &"Hip_L", "R": &"Hip_R"}
+const KNEE: Dictionary = {"L": &"Knee_L", "R": &"Knee_R"}
+const ANKLE: Dictionary = {"L": &"Ankle_L", "R": &"Ankle_R"}
+const SHOULDER: Dictionary = {"L": &"Shoulder_L", "R": &"Shoulder_R"}
+const ELBOW: Dictionary = {"L": &"Elbow_L", "R": &"Elbow_R"}
 var _model: String = ""
 var _ms: float = 1.0   # escala del modelo (unidades de diseño → metros)
 var _power: float = 2.0
@@ -190,6 +196,8 @@ func activate(pos: Vector3) -> void:
 	_shape.set_deferred("disabled", false)
 	add_to_group(&"enemies")
 	reset_physics_interpolation()
+	if _rig != null:
+		_rig.sync()
 
 func deactivate() -> void:
 	active = false
@@ -235,6 +243,12 @@ func _physics_process(delta: float) -> void:
 		_net_step(delta)
 		return
 	_tick += 1
+	# Persiguiendo fuera de cuadro: un tick de cada dos, con el doble de paso. Llega igual y no se ve.
+	_twice = state == Z.CHASE and RigMesh.enabled and not data.boss and _off_screen()
+	if _twice:
+		if _tick & 1:
+			return
+		delta *= 2.0
 	_state_t += delta
 	_attack_cd -= delta
 	_leap_cd -= delta
@@ -295,9 +309,16 @@ func _physics_process(delta: float) -> void:
 					velocity = Vector3(velocity.x * 0.7, lift_speed(6.0, _mass, _gravity), velocity.z * 0.7)
 				else:
 					_set_state(Z.STAGGER)  # aterriza derribado y resbala
-	move_and_slide()
+	if _twice:
+		velocity *= 2.0
+		move_and_slide()
+		velocity *= 0.5
+	else:
+		move_and_slide()
 	# Lejos, la pose se actualiza cada 2 o 4 ticks (a esa distancia no se nota).
 	var every: int = _anim_interval()
+	if _twice:
+		delta *= 0.5   # `every` ya cuenta los ticks que se saltaron
 	if _tick % every == 0:
 		_animate(delta * every)
 	_update_halo(delta)
@@ -365,7 +386,25 @@ func _anim_interval() -> int:
 	if state == Z.AIRBORNE or not is_instance_valid(_target):
 		return 1
 	var d2: float = global_position.distance_squared_to(_target.global_position)
+	if RigMesh.enabled and _off_screen():
+		return 4   # detrás de la cámara o fuera de cuadro: solo queda su sombra
 	return 1 if d2 < ANIM_HALF_DIST * ANIM_HALF_DIST else (2 if d2 < ANIM_QUARTER_DIST * ANIM_QUARTER_DIST else 4)
+
+var _twice: bool = false
+## Fuera del cuadro según un cono amplio. La cámara se lee una vez por tick para toda la horda.
+static var _eye_frame: int = -1
+static var _eye: Vector3
+static var _eye_dir: Vector3
+func _off_screen() -> bool:
+	var f: int = Engine.get_physics_frames()
+	if f != _eye_frame:
+		_eye_frame = f
+		var cam: Camera3D = get_viewport().get_camera_3d()
+		_eye_dir = -cam.global_basis.z if cam != null else Vector3.ZERO
+		_eye = cam.global_position if cam != null else Vector3.ZERO
+	var to: Vector3 = global_position - _eye
+	var d: float = to.length()
+	return d > 14.0 and _eye_dir != Vector3.ZERO and to.dot(_eye_dir) < d * 0.45
 
 func _chase(delta: float) -> void:
 	if not _target_valid():
@@ -403,7 +442,7 @@ func _chase(delta: float) -> void:
 				_set_state(Z.WINDUP)
 				return
 	# Separación y esquiva escalonadas: cada zombi recalcula 1 de cada 3 ticks.
-	if _tick % 3 == 0:
+	if _tick % 3 == 0 or (_twice and _tick % 6 == 2):
 		_sep = _separation()
 		_avoid_n = _obstacle_normal(desired)
 	desired *= leg_speed()
@@ -627,7 +666,7 @@ func _restore_limbs() -> void:
 	_limb_dmg = Vector3.ZERO
 	if limbs_lost & 3:
 		for sn: String in ["L", "R"]:
-			var p := _pivots.get(StringName("Shoulder_" + sn)) as Node3D
+			var p := _pivots.get(SHOULDER[sn]) as Node3D
 			if p != null:
 				p.visible = true
 	for s: Node3D in _stumps.values():
@@ -670,13 +709,17 @@ func sever_arm(i: int, silent: bool = false) -> void:
 		return
 	limbs_lost |= 1 << i
 	var sn: String = "L" if i == 0 else "R"
-	var arm := _pivots[StringName("Shoulder_" + sn)] as Node3D
+	var arm := _pivots[SHOULDER[sn]] as Node3D
 	var out: Vector3 = global_basis.x.normalized() * (-1.0 if i == 0 else 1.0)
 	if _hit_from != Vector3.ZERO:
 		var away: Vector3 = global_position - _hit_from
 		away.y = 0.0
 		out = (out + away.normalized() * 0.7).normalized()
 	if visible:
+		if _rig != null:   # el trozo que vuela usa las piezas sueltas: que lleven el aspecto de ahora
+			var loose: Material = _body_material()
+			for mi: MeshInstance3D in _pieces:
+				mi.material_override = loose
 		PlateDebris.launch_limb(arm, global_position.y if is_on_floor() else 0.0, velocity, out)
 		FX.metal_sparks(arm.global_position, out, 0.5)
 		FX.gore(arm.global_position, out, true)
@@ -867,6 +910,8 @@ func _animate_death(delta: float) -> void:
 	velocity.y = maxf(velocity.y - _gravity * delta, -40.0) if global_position.y > _corpse_floor + 0.01 else 0.0
 	global_position += velocity * delta
 	global_position.y = maxf(global_position.y, _corpse_floor)
+	if _rig != null:
+		_rig.sync()
 	if _state_t >= 0.75:
 		deactivate()
 
@@ -879,6 +924,7 @@ func _flash(strong: bool = false) -> void:
 	_flash_a = 0.42 if strong else 0.16
 	_set_overlay(true)
 	_flash_mat.albedo_color = Color(1.0, 0.86, 0.66, _flash_a)
+	_push_flash()
 
 func _update_flash(delta: float) -> void:
 	if _flash_t <= 0.0:
@@ -887,20 +933,35 @@ func _update_flash(delta: float) -> void:
 			# Roto: pulso naranja sobre todo el cuerpo (se lee a distancia en la horda).
 			_set_overlay(true)
 			_flash_mat.albedo_color = Color(1.0, 0.45, 0.1, 0.18 + 0.14 * sin(_state_t * 14.0))
+			_push_flash()
 		elif break_ratio() >= NEAR_BREAK and not dying:
 			# A punto de romperse: parpadeo blanco-cálido corto (invita a rematar).
 			_set_overlay(true)
 			_flash_mat.albedo_color = Color(1.0, 0.85, 0.55, 0.06 + 0.1 * maxf(sin(_state_t * 22.0), 0.0))
-		elif _meshes[0].material_overlay != null:
+			_push_flash()
+		elif _overlay:
 			_set_overlay(false)
 		return
 	_flash_t -= delta
 	_flinch = maxf(_flinch - delta * 6.0, 0.0)
 	_flash_mat.albedo_color.a = clampf(_flash_t / 0.1, 0.0, 1.0) * _flash_a
+	_push_flash()
 	if _flash_t <= 0.0:
 		_set_overlay(false)
 
+## Con el cuerpo unido el destello va en su propio material: sin una segunda pasada encima.
+var _overlay: bool = false
+func _push_flash() -> void:
+	if _rig != null:
+		_rig.hulls[0].set_shader_parameter(&"flash", _flash_mat.albedo_color if _overlay else Color(1, 1, 1, 0))
+
 func _set_overlay(on: bool) -> void:
+	if _rig != null:
+		if _overlay != on:
+			_overlay = on
+			_push_flash()
+		return
+	_overlay = on
 	var m: Material = _flash_mat if on else null
 	if not _meshes.is_empty() and _meshes[0].material_overlay == m:
 		return
@@ -1103,7 +1164,7 @@ func _finish_build() -> void:
 	_flash_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 	_flash_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 	_flash_mat.albedo_color = Color(1, 1, 1, 0)
-	for n: Node in _visual.find_children("*", "MeshInstance3D", true, false):
+	for n: Node in ([_rig] if _rig != null else _visual.find_children("*", "MeshInstance3D", true, false)):
 		var mi := n as MeshInstance3D
 		mi.visibility_range_end = Settings.enemy_view_distance()
 		mi.visibility_range_end_margin = 10.0
@@ -1183,6 +1244,8 @@ static func _model_parts(model: String) -> Array:
 	return _model_cache[model]
 
 ## Los pivotes van en metros y sin escala (el Coloso cuelga de ellos sus partes); la malla, escalada.
+var _rig: RigMesh   # el cuerpo entero en una malla; las piezas sueltas quedan fuera del dibujo
+var _pieces: Array[MeshInstance3D] = []
 func _build_model(model: String, s: float) -> void:
 	_model = model
 	s *= float(STANCE[model].size)
@@ -1208,11 +1271,21 @@ func _build_model(model: String, s: float) -> void:
 			_sac = _pivots[&"Sac"]
 		if d.name == "Jaw" or d.name == "Sac":
 			mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		_body_meshes.append(mi)
+		_pieces.append(mi)
+	if not RigMesh.enabled:
+		_body_meshes = _pieces
+		return
+	if not data.boss:   # se mueven con la raíz, que sí se interpola: 30 nodos menos por cuerpo
+		for c: Node in _visual.get_children():
+			c.physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF
+	var b: float = data.height * 1.6
+	_rig = RigMesh.build(_visual, _pieces, AABB(Vector3(-b, -b, -b), Vector3(b, b, b) * 2.0), load("res://art/models/enemies/%s_rig.res" % model) as ArrayMesh, _body_material() as ShaderMaterial)
+	_rig.set_physics_process(false)   # lo copia quien lo anima, al ritmo de la distancia
+	_body_meshes = [_rig]
 
 ## Materiales compartidos por tipo: sano o malherido, con el brillo normal, cargando o roto.
 func _body_material() -> Material:
-	var k: String = "%s_body_%s_%d" % [data.id, _wounded, int(_power)]
+	var k := Vector3i(data.id.hash(), int(_wounded), int(_power))
 	if _skin_cache.has(k):
 		return _skin_cache[k]
 	var m := ShaderMaterial.new()
@@ -1236,6 +1309,10 @@ func _set_hurt(on: bool) -> void:
 func _sync_body() -> void:
 	if _body_meshes.is_empty():
 		return
+	if _rig != null:   # material propio (lleva su postura): basta con tocarlo
+		_rig.hulls[0].set_shader_parameter(&"hurt", 1.0 if _wounded else 0.0)
+		_rig.hulls[0].set_shader_parameter(&"power", _power)
+		return
 	var m: Material = _body_material()
 	for mi: MeshInstance3D in _body_meshes:
 		mi.material_override = m
@@ -1250,10 +1327,10 @@ func _aim_fall() -> void:
 
 func _limp(k: float) -> void:
 	for sn: String in ["L", "R"]:
-		_rx(StringName("Hip_" + sn), 0.9 if sn == "L" else 0.5, k)
-		_rx(StringName("Knee_" + sn), -1.5, k)
-		_rx(StringName("Shoulder_" + sn), 0.5, k)
-		_rx(StringName("Elbow_" + sn), 0.3, k)
+		_rx(HIP[sn], 0.9 if sn == "L" else 0.5, k)
+		_rx(KNEE[sn], -1.5, k)
+		_rx(SHOULDER[sn], 0.5, k)
+		_rx(ELBOW[sn], 0.3, k)
 	_rx(&"Head", -0.5, k)
 	_rx(&"Jaw", -0.7, k)
 
@@ -1292,11 +1369,11 @@ func _animate_model(delta: float) -> void:
 		elif state == Z.WINDUP:
 			hip += 0.22
 			knee -= 0.40
-		_rx(StringName("Hip_" + sn), hip, k)
-		_rx(StringName("Knee_" + sn), knee, k)
-		var a: float = (_pivots[StringName("Hip_" + sn)] as Node3D).rotation.x
-		var b: float = a + (_pivots[StringName("Knee_" + sn)] as Node3D).rotation.x
-		var ankle := _pivots.get(StringName("Ankle_" + sn)) as Node3D
+		_rx(HIP[sn], hip, k)
+		_rx(KNEE[sn], knee, k)
+		var a: float = (_pivots[HIP[sn]] as Node3D).rotation.x
+		var b: float = a + (_pivots[KNEE[sn]] as Node3D).rotation.x
+		var ankle := _pivots.get(ANKLE[sn]) as Node3D
 		var down: float = ln.z * cos(foot)
 		if ankle != null:
 			ankle.rotation.x = foot - b
@@ -1384,6 +1461,8 @@ func _animate_model(delta: float) -> void:
 	if _sac != null and _sac.visible:
 		_sac.scale = Vector3.ONE * (1.0 + sin(_state_t * (12.0 if state == Z.WINDUP else 4.0)) * 0.05 + (0.12 if state == Z.WINDUP else 0.0))
 	_lay_down(delta)
+	if _rig != null:
+		_rig.sync()
 
 ## Derribo: se inclina hacia donde lo empujaron, queda tendido y se levanta en los últimos 0,4 s.
 func _lay_down(delta: float) -> void:
@@ -1492,7 +1571,7 @@ func _runner_detail(torso: Node3D, s: float, bone: Material) -> void:
 		spike.mesh = HullMesh.shaped(Vector3(0.07, 0.24, 0.14) * s, {"top": Vector2(0.15, 0.2), "shift": Vector2(0.0, 0.06 * s)})
 		spike.rotation_degrees.x = 30.0
 	for sn: String in ["L", "R"]:
-		var el := _pivots.get(StringName("Elbow_" + sn)) as Node3D
+		var el := _pivots.get(ELBOW[sn]) as Node3D
 		if el == null:
 			continue
 		var arm_len: float = 1.3 * s

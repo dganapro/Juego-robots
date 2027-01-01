@@ -417,8 +417,7 @@ func _on_touch_edit_done() -> void:
 	_show_page("settings")
 
 func _touch_controls() -> TouchControls:
-	var root: Node = get_parent()
-	return root.find_child("TouchControls", true, false) as TouchControls if root != null else null
+	return TouchControls.current if is_instance_valid(TouchControls.current) else null
 
 func _hangar_allowed() -> bool:
 	return _hangar_block() == ""

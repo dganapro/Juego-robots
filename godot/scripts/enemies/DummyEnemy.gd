@@ -86,6 +86,8 @@ func _ready() -> void:
 	_flash_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 	_flash_mat.albedo_color = Color(1, 1, 1, 0)
 	_apply_variant_look()
+	if RigMesh.enabled:
+		_meshes = [RigMesh.build(visual, _meshes, AABB(Vector3(-8, -4, -8), Vector3(16, 16, 16)))]
 	if variant == Variant.PATROL and not patrol_points_path.is_empty():
 		var points := get_node_or_null(patrol_points_path)
 		if points != null:
@@ -97,10 +99,14 @@ func _ready() -> void:
 
 func _apply_variant_look() -> void:
 	var col: Color = [color_static, color_patrol, color_shooter][variant]
+	var painted: Dictionary = {}   # un material por color: las piezas iguales se dibujan juntas
 	for m: MeshInstance3D in _meshes:
 		if m.name.begins_with("Armor") and m.material_override is StandardMaterial3D:
-			var mat := (m.material_override as StandardMaterial3D).duplicate() as StandardMaterial3D
-			mat.albedo_color = col
+			if not painted.has(m.material_override):
+				var dup := (m.material_override as StandardMaterial3D).duplicate() as StandardMaterial3D
+				dup.albedo_color = col
+				painted[m.material_override] = dup
+			var mat: StandardMaterial3D = painted[m.material_override]
 			m.material_override = mat
 		elif m.name == "Eye" and m.material_override is StandardMaterial3D:
 			_eye_mat = (m.material_override as StandardMaterial3D).duplicate() as StandardMaterial3D

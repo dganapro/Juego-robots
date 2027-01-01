@@ -24,6 +24,10 @@ void vertex() {
 	// real en metros en vez de estirarse con la caja unitaria.
 	lpos = VERTEX * vec3(length(MODEL_MATRIX[0].xyz), length(MODEL_MATRIX[1].xyz), length(MODEL_MATRIX[2].xyz));
 	lnorm = NORMAL;
+	if (CUSTOM0.w > 1.5) {   // pieza unida (StaticBatch): su posición y normal propias
+		lpos = CUSTOM0.xyz;
+		lnorm = CUSTOM1.xyz;
+	}
 }
 
 void fragment() {
@@ -53,9 +57,9 @@ void fragment() {
 	col *= 1.0 - contact * 0.4;
 	col *= 1.0 + edge * 0.1;
 	// Suciedad que sube desde el suelo (con escurrimientos) y polvo en caras superiores.
-	float gn = fbm(vec3(uv.x * 0.8, wpos.y * 0.5, 5.0));
+	float gn = fbm2(vec3(uv.x * 0.8, wpos.y * 0.5, 5.0));
 	float dirt = base_grime(wpos.y, grime_height, lnorm, gn) * grime;
-	float dust = top_dust(normalize(lnorm), fbm(wpos * 0.7 + vec3(11.0))) * grime * (1.0 - hazard * 0.5);
+	float dust = top_dust(normalize(lnorm), lnorm.y < 0.7 ? 0.0 : fbm2(wpos * 0.7 + vec3(11.0))) * grime * (1.0 - hazard * 0.5);
 	col = mix(col, grime_color, clamp(dirt * 0.75 + dust * 0.45, 0.0, 0.9));
 	ALBEDO = col;
 	METALLIC = clamp(mix(0.15, 0.9, scratch + edge * 0.4 * (1.0 - r)) * (1.0 - dirt * 0.6), 0.0, 1.0);

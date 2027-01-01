@@ -235,6 +235,8 @@ func _animate(delta: float) -> void:
 		var curl: float = 0.55 if state == Z.WINDUP else 0.12 + sin(_state_t * 5.0 + _orbit) * 0.08 - goal.x * 0.9
 		_rx(&"Abdomen", curl, 1.0 - exp(-8.0 * delta))
 		_rx(&"Head", -_visual.rotation.x * 0.8 - (0.10 if state == Z.WINDUP else 0.0), 1.0 - exp(-10.0 * delta))
+		if _rig != null:
+			_rig.sync()
 		return
 	for i: int in _rotors.size():
 		_rotors[i].rotation.x = sin(_state_t * 30.0 + i) * 0.10

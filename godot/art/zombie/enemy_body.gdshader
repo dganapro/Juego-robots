@@ -15,25 +15,29 @@ uniform float detail = 1.0;
 uniform float relief = 1.0;
 // Brillo de ojos y núcleo: sube al preparar el golpe y al romperse.
 uniform float power = 2.0;
+// Cuerpo unido (RigMesh): tres filas de matriz por pieza.
+#ifdef RIG
+uniform vec4 rig[RIG];
+#endif
+// Fogonazo de un impacto, ruptura y aviso de ruptura (a = cuánto tapa).
+uniform vec4 flash : source_color = vec4(1.0, 1.0, 1.0, 0.0);
 
 varying vec3 opos;
 varying flat float kind;
 
-float h3(vec3 p) {
-	p = fract(p * 0.3183099 + 0.1);
-	p *= 17.0;
-	return fract(p.x * p.y * p.z * (p.x + p.y + p.z));
-}
-float vn(vec3 x) {
-	vec3 i = floor(x);
-	vec3 f = fract(x);
-	f = f * f * (3.0 - 2.0 * f);
-	return mix(mix(mix(h3(i), h3(i + vec3(1, 0, 0)), f.x), mix(h3(i + vec3(0, 1, 0)), h3(i + vec3(1, 1, 0)), f.x), f.y),
-	           mix(mix(h3(i + vec3(0, 0, 1)), h3(i + vec3(1, 0, 1)), f.x), mix(h3(i + vec3(0, 1, 1)), h3(i + vec3(1, 1, 1)), f.x), f.y), f.z);
-}
+#include "res://art/style/noise.gdshaderinc"
+float vn(vec3 x) { return gav_vn(x); }
 
 void vertex() {
 	opos = VERTEX * detail + vec3(7.0);
+#ifdef RIG
+	{
+		int b = int(CUSTOM0.x + 0.5) * 3;
+		vec4 rp = vec4(VERTEX, 1.0);
+		VERTEX = vec3(dot(rig[b], rp), dot(rig[b + 1], rp), dot(rig[b + 2], rp));
+		NORMAL = normalize(vec3(dot(rig[b].xyz, NORMAL), dot(rig[b + 1].xyz, NORMAL), dot(rig[b + 2].xyz, NORMAL)) + vec3(1e-6));
+	}
+#endif
 	kind = floor(UV.x + 0.5);
 }
 
@@ -110,7 +114,8 @@ void fragment() {
 	SPECULAR = 0.45;
 	// Filo del color de cada tipo: la silueta se lee en la horda.
 	float fres = pow(1.0 - clamp(dot(NORMAL, VIEW), 0.0, 1.0), 3.0);
-	EMISSION = emi + glow * fres * 0.10;
+	ALBEDO *= 1.0 - flash.a;
+	EMISSION = mix(emi + glow * fres * 0.10, flash.rgb, flash.a);
 	RIM = 0.4;
 	RIM_TINT = 0.8;
 }

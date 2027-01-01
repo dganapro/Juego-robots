@@ -1059,3 +1059,17 @@ Pedido: "que se podría mejorar, que el escenario sea más grande". El mapa sigu
 - `windows-build.yml` la exporta, comprueba misiones y WebRTC, la abre en un emulador (`tools/android/probar_emulador.sh`; las capturas van en base64 al registro) y la suma a la Release.
 - Firma: secretos `ANDROID_KEYSTORE_B64` y `ANDROID_KEYSTORE_PASS`. Sin ellos, clave de un solo uso: actualizar exige desinstalar y se pierde el progreso.
 - "Atrás" = Esc (`PauseMenu._notification`). Pantalla completa siempre en móvil (`Settings._apply_display`).
+
+## Rendimiento · 60 FPS estables (2027-01-01)
+Medido en la laptop "ganadev" (Radeon 740M, web, 1536×1152, calidad Media, `?bench=1`): 48 → 60 FPS, CPU por cuadro 17,9 → 5,2 ms, cuadros de más de 20 ms 199 → 0 de 600. El freno era la CPU: ~1.100 llamadas de dibujo por cuadro (hoy ~250–350) y shaders que se compilaban en plena partida (tirones de hasta 0,9 s).
+- **`RigMesh`**: cada robot y enemigo es UNA malla; las piezas las mueve el shader de vértices (`#define RIG`, `uniform vec4 rig[]`). Las piezas sueltas siguen existiendo como nodos sin dibujar: poses, sockets y pruebas las usan igual. El esqueleto del motor no sirve aquí: en WebGL cuesta ~0,5 ms de GPU por cuerpo. Apagado sin pantalla (`RigMesh.enabled`).
+- **Enemigos horneados**: `art/models/enemies/*_rig.res`. Tras tocar un modelo de enemigo: `godot --headless --path godot res://tools/bake_rigs.tscn`.
+- **`StaticBatch`**: une lo fijo de la arena por material y zona. Lo que se mueve o se rompe queda fuera.
+- **`SparkFX`**: chispas y fogonazos en 2 MultiMesh calculados en la GPU, solo en estilo cómic.
+- **`NoiseTex`** + `art/style/noise.gdshaderinc`: el ruido sale de una textura 3D de 32³ en vez de calcularse por píxel.
+- **`HudDraw`**: HUD y controles táctiles en lotes. No usar `draw_arc`/`draw_line` suavizados en algo que se redibuja cada cuadro: cada uno es una llamada.
+- **`HordeWarmup`**: bajo el velo "PREPARANDO COMBATE N %" carga audio, modelos y datos, y dibuja una vez cada efecto, proyectil, forma y pieza rota. Todo efecto o shader nuevo debe pasar por ahí. En web avisa con `window.gavWarm`.
+- **`shell.html`** guarda en caché las consultas de estado de WebGL (`getParameter`, `enable`, `isProgram`…).
+- Enemigos fuera de cámara: animación a media frecuencia. Con el hangar abierto no se dibuja la arena.
+- Medir: `tools/bench/PerfBench.tscn` (`--frames --wave --quality --phone --static --shot --census --hitch`) o en la web `?perf=1&quality=medium&frames=600`.
+- Pruebas: grupo `rendimiento` (3); total 272. Pendiente: celular físico y apps nativas.

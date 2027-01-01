@@ -30,11 +30,11 @@ void fragment() {
 	float joint = smoothstep(0.47, 0.495, max(g.x, g.y)) * (1.0 - step(0.6, an.y));
 	col *= 1.0 - joint * 0.45;
 	// Manchas que escurren (más largas en vertical)
-	float drip = fbm(vec3(uv.x * 1.6, wpos.y * 0.12, 3.0));
+	float drip = fbm2(vec3(uv.x * 1.6, wpos.y * 0.12, 3.0));
 	float stains = smoothstep(0.52, 0.8, drip) * (1.0 - step(0.6, an.y));
 	col = mix(col, stain_color, stains * 0.6);
 	// Quemaduras de combate
-	float sc = smoothstep(1.0 - scorch * 0.5, 1.0, fbm(wpos * 0.15 + vec3(4.0)));
+	float sc = smoothstep(1.0 - scorch * 0.5, 1.0, fbm2(wpos * 0.15 + vec3(4.0)));
 	col = mix(col, vec3(0.05), sc * 0.8);
 	// Aristas desconchadas y bien definidas: el bisel capta luz, el borde interior se oscurece.
 	float edge = bevel_edge(COLOR);
@@ -47,7 +47,7 @@ void fragment() {
 	float scuff = smoothstep(0.78, 0.92, vnoise(vec3(uv.x * 0.6, wpos.y * 4.0, 2.0))) * step(1.0, wpos.y) * (1.0 - step(0.6, an.y));
 	col *= 1.0 - scuff * 0.25;
 	// Polvo sobre cornisas/losas y suciedad acumulada al pie del muro (más alta que el contacto).
-	float dust = top_dust(wnorm, fbm(wpos * 0.6 + vec3(7.0)));
+	float dust = top_dust(wnorm, wnorm.y < 0.75 ? 0.0 : fbm2(wpos * 0.6 + vec3(7.0)));
 	col = mix(col, vec3(0.42, 0.39, 0.34), dust * 0.35);
 	float dirt = base_grime(wpos.y, 3.5, wnorm, drip);
 	col = mix(col, stain_color * 0.6, dirt * 0.35);

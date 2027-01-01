@@ -31,13 +31,16 @@ static func _build_grid(tree: SceneTree) -> void:
 	if f == _grid_frame:
 		return
 	_grid_frame = f
-	for k: Vector2i in _grid:
-		(_grid[k] as Array).clear()
+	# Solo las celdas usadas: en el mapa grande las visitadas pasaban de mil y vaciarlas todas
+	# en cada tick costaba más que llenarlas.
+	_grid.clear()
 	for e: Node3D in all(tree):
 		var c: Vector2i = _cell(e.global_position)
-		if not _grid.has(c):
-			_grid[c] = []
-		(_grid[c] as Array).append(e)
+		var cell: Variant = _grid.get(c)
+		if cell == null:
+			_grid[c] = [e]
+		else:
+			(cell as Array).append(e)
 
 ## Llama a 'out' con los enemigos de las celdas que tocan el radio.
 ## Devuelve un Array reutilizado (no guardarlo entre ticks).
