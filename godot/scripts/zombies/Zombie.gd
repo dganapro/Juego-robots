@@ -308,8 +308,6 @@ func _physics_process(delta: float) -> void:
 	var every: int = _anim_interval()
 	if _tick % every == 0:
 		_animate(delta * every)
-		if _rig != null:
-			_rig.sync()
 	_update_halo(delta)
 
 # E11 · Peso: nada flota. La altura de saltos y lanzamientos se fija en metros (no en m/s) y los
@@ -705,7 +703,7 @@ func sever_arm(i: int, silent: bool = false) -> void:
 		out = (out + away.normalized() * 0.7).normalized()
 	if visible:
 		if _rig != null:   # el trozo que vuela usa las piezas sueltas: que lleven el aspecto de ahora
-			var loose: Material = _body_material(true)
+			var loose: Material = _body_material()
 			for mi: MeshInstance3D in _pieces:
 				mi.material_override = loose
 		PlateDebris.launch_limb(arm, global_position.y if is_on_floor() else 0.0, velocity, out)
@@ -863,8 +861,6 @@ func _net_step(delta: float) -> void:
 	_break = float(t.brk) * data.break_gauge
 	_update_flash(delta)
 	_animate(delta)
-	if _rig != null:
-		_rig.sync()
 	_update_halo(delta)
 
 ## El anfitrión dejó de mandarlo: muere aquí con el mismo efecto (sin botín ni señal).
@@ -914,6 +910,7 @@ func _flash(strong: bool = false) -> void:
 	_flash_a = 0.42 if strong else 0.16
 	_set_overlay(true)
 	_flash_mat.albedo_color = Color(1.0, 0.86, 0.66, _flash_a)
+	_push_flash()
 
 func _update_flash(delta: float) -> void:
 	if _flash_t <= 0.0:
@@ -922,20 +919,35 @@ func _update_flash(delta: float) -> void:
 			# Roto: pulso naranja sobre todo el cuerpo (se lee a distancia en la horda).
 			_set_overlay(true)
 			_flash_mat.albedo_color = Color(1.0, 0.45, 0.1, 0.18 + 0.14 * sin(_state_t * 14.0))
+			_push_flash()
 		elif break_ratio() >= NEAR_BREAK and not dying:
 			# A punto de romperse: parpadeo blanco-cálido corto (invita a rematar).
 			_set_overlay(true)
 			_flash_mat.albedo_color = Color(1.0, 0.85, 0.55, 0.06 + 0.1 * maxf(sin(_state_t * 22.0), 0.0))
-		elif _meshes[0].material_overlay != null:
+			_push_flash()
+		elif _overlay:
 			_set_overlay(false)
 		return
 	_flash_t -= delta
 	_flinch = maxf(_flinch - delta * 6.0, 0.0)
 	_flash_mat.albedo_color.a = clampf(_flash_t / 0.1, 0.0, 1.0) * _flash_a
+	_push_flash()
 	if _flash_t <= 0.0:
 		_set_overlay(false)
 
+## Con el cuerpo unido el destello va en su propio material: sin una segunda pasada encima.
+var _overlay: bool = false
+func _push_flash() -> void:
+	if _rig != null:
+		_rig.hulls[0].set_shader_parameter(&"flash", _flash_mat.albedo_color if _overlay else Color(1, 1, 1, 0))
+
 func _set_overlay(on: bool) -> void:
+	if _rig != null:
+		if _overlay != on:
+			_overlay = on
+			_push_flash()
+		return
+	_overlay = on
 	var m: Material = _flash_mat if on else null
 	if not _meshes.is_empty() and _meshes[0].material_overlay == m:
 		return
@@ -1253,15 +1265,13 @@ func _build_model(model: String, s: float) -> void:
 		for c: Node in _visual.get_children():
 			c.physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF
 	var b: float = data.height * 1.6
-	_rig = RigMesh.build(_visual, _pieces, AABB(Vector3(-b, -b, -b), Vector3(b, b, b) * 2.0), load("res://art/models/enemies/%s_rig.res" % model) as ArrayMesh)
+	_rig = RigMesh.build(_visual, _pieces, AABB(Vector3(-b, -b, -b), Vector3(b, b, b) * 2.0), load("res://art/models/enemies/%s_rig.res" % model) as ArrayMesh, _body_material() as ShaderMaterial)
 	_rig.set_physics_process(false)   # lo copia quien lo anima, al ritmo de la distancia
-	_rig.material_override = _body_material()
 	_body_meshes = [_rig]
 
 ## Materiales compartidos por tipo: sano o malherido, con el brillo normal, cargando o roto.
-func _body_material(loose: bool = false) -> Material:
-	var rigged: bool = _rig != null and not loose
-	var k := Vector4i(data.id.hash(), int(_wounded), int(_power), int(rigged))
+func _body_material() -> Material:
+	var k := Vector3i(data.id.hash(), int(_wounded), int(_power))
 	if _skin_cache.has(k):
 		return _skin_cache[k]
 	var m := ShaderMaterial.new()
@@ -1274,7 +1284,6 @@ func _body_material(loose: bool = false) -> Material:
 	m.set_shader_parameter(&"detail", sqrt(_ms))
 	m.set_shader_parameter(&"relief", _ms)
 	m.set_shader_parameter(&"power", _power)
-	m.set_shader_parameter(&"rigged", rigged)
 	_skin_cache[k] = m
 	return m
 
@@ -1285,6 +1294,10 @@ func _set_hurt(on: bool) -> void:
 
 func _sync_body() -> void:
 	if _body_meshes.is_empty():
+		return
+	if _rig != null:   # material propio (lleva su postura): basta con tocarlo
+		_rig.hulls[0].set_shader_parameter(&"hurt", 1.0 if _wounded else 0.0)
+		_rig.hulls[0].set_shader_parameter(&"power", _power)
 		return
 	var m: Material = _body_material()
 	for mi: MeshInstance3D in _body_meshes:
@@ -1434,6 +1447,8 @@ func _animate_model(delta: float) -> void:
 	if _sac != null and _sac.visible:
 		_sac.scale = Vector3.ONE * (1.0 + sin(_state_t * (12.0 if state == Z.WINDUP else 4.0)) * 0.05 + (0.12 if state == Z.WINDUP else 0.0))
 	_lay_down(delta)
+	if _rig != null:
+		_rig.sync()
 
 ## Derribo: se inclina hacia donde lo empujaron, queda tendido y se levanta en los últimos 0,4 s.
 func _lay_down(delta: float) -> void:

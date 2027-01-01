@@ -109,6 +109,7 @@ static func set_style(s: int, tool: bool = true) -> void:
 				recipe[3] = "ROUGHNESS = 0.9; SPECULAR = 0.0;" + ("METALLIC = 0.0;" if path.contains("steel") else "")
 			recipe[3] = String(recipe[3]) + NEON_COMMON + String(NEON_EXTRA[path])
 		sh.code = _painted_code(_orig[path], recipe) if is_painted() else String(_orig[path])
+	RigMesh.refresh_shaders()
 
 static func _painted_code(src: String, p: Array) -> String:
 	var end: int = src.rfind("}")

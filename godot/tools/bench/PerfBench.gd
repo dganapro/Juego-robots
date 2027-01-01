@@ -57,16 +57,17 @@ func _ready() -> void:
 	_gv3 = _main.get_node("GV3") as MechaController
 	_dir = _main.get_node("WaveDirector") as WaveDirector
 	var hud := _main.get_node_or_null("HUD") as HUD
+	if not _static:
+		var squad := SquadController.new()
+		squad.leader = _gv3
+		_main.add_child(squad)
+		await squad.set_count(1 if Settings.is_phone() else 2)
 	_dir.prewarm()
 	while _dir.get_node_or_null("HordeWarmup") != null:
 		await get_tree().process_frame
 	if hud != null and hud.hangar_screen != null and hud.hangar_screen.is_open():
 		hud.hangar_screen.close(true)
 	if not _static:
-		var squad := SquadController.new()
-		squad.leader = _gv3
-		_main.add_child(squad)
-		await squad.set_count(1 if Settings.is_phone() else 2)
 		_dir.first_delay = 0.1
 		_dir.start()
 		_dir.wave = _wave - 1

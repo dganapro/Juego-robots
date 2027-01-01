@@ -26,6 +26,11 @@ static func _hash(x: float, y: float, z: float) -> float:
 static var _tex: ImageTexture3D
 static var _keep: Array[Shader] = []   # cargados una vez: el valor por defecto no se pierde
 
+## Shader creado en marcha (RigMesh.variant).
+static func attach(sh: Shader) -> void:
+	if _tex != null:
+		sh.set_default_texture_parameter(&"gav_noise", _tex)
+
 static func install() -> void:
 	if _tex != null or DisplayServer.get_name() == "headless":
 		return

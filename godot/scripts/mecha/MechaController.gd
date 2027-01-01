@@ -1027,7 +1027,9 @@ func _build_rigs() -> void:
 			if RigMesh.mergeable(n as MeshInstance3D):
 				list.append(n as MeshInstance3D)
 		if list.size() >= 4:
-			_rigs.append(RigMesh.build(form, list, AABB(Vector3(-h, -h, -h), Vector3(h, h, h) * 2.0)))
+			var r := RigMesh.build(form, list, AABB(Vector3(-h, -h, -h), Vector3(h, h, h) * 2.0))
+			_rigs.append(r)
+			_hull_materials.append_array(r.hulls)   # calor, daño y destellos llegan también al casco unido
 	set_rigs_dissolved(_rigs_off)
 
 ## La cabina esconde unas piezas sí y otras no: ahí se dibujan sueltas.

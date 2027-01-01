@@ -15,8 +15,12 @@ uniform float detail = 1.0;
 uniform float relief = 1.0;
 // Brillo de ojos y núcleo: sube al preparar el golpe y al romperse.
 uniform float power = 2.0;
-// Cuerpo unido (RigMesh): la posición de cada pieza viaja en CUSTOM0.
-uniform bool rigged = false;
+// Cuerpo unido (RigMesh): tres filas de matriz por pieza.
+#ifdef RIG
+uniform vec4 rig[RIG];
+#endif
+// Fogonazo de un impacto, ruptura y aviso de ruptura (a = cuánto tapa).
+uniform vec4 flash : source_color = vec4(1.0, 1.0, 1.0, 0.0);
 
 varying vec3 opos;
 varying flat float kind;
@@ -25,7 +29,15 @@ varying flat float kind;
 float vn(vec3 x) { return gav_vn(x); }
 
 void vertex() {
-	opos = (rigged ? CUSTOM0.xyz : VERTEX) * detail + vec3(7.0);
+	opos = VERTEX * detail + vec3(7.0);
+#ifdef RIG
+	{
+		int b = int(CUSTOM0.x + 0.5) * 3;
+		vec4 rp = vec4(VERTEX, 1.0);
+		VERTEX = vec3(dot(rig[b], rp), dot(rig[b + 1], rp), dot(rig[b + 2], rp));
+		NORMAL = normalize(vec3(dot(rig[b].xyz, NORMAL), dot(rig[b + 1].xyz, NORMAL), dot(rig[b + 2].xyz, NORMAL)) + vec3(1e-6));
+	}
+#endif
 	kind = floor(UV.x + 0.5);
 }
 
@@ -102,7 +114,8 @@ void fragment() {
 	SPECULAR = 0.45;
 	// Filo del color de cada tipo: la silueta se lee en la horda.
 	float fres = pow(1.0 - clamp(dot(NORMAL, VIEW), 0.0, 1.0), 3.0);
-	EMISSION = emi + glow * fres * 0.10;
+	ALBEDO *= 1.0 - flash.a;
+	EMISSION = mix(emi + glow * fres * 0.10, flash.rgb, flash.a);
 	RIM = 0.4;
 	RIM_TINT = 0.8;
 }
