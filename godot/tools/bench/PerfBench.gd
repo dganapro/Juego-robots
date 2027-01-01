@@ -19,6 +19,7 @@ var _frames: int = 1500
 var _wave: int = 11
 var _shot: String = ""
 var _static: bool = false
+var _hitch: float = 0.0
 var _n: int = 0
 var _last: int = 0
 var _ms: PackedFloat32Array = []
@@ -46,6 +47,7 @@ func _ready() -> void:
 		_wave = int(_arg("wave"))
 	_shot = _arg("shot")
 	_static = _arg("static") != ""
+	_hitch = float(_arg("hitch"))
 	_main = (load("res://scenes/Main.tscn") as PackedScene).instantiate()
 	add_child(_main)
 	await get_tree().process_frame
@@ -105,6 +107,8 @@ func _process(_d: float) -> void:
 	_n += 1
 	if _n > WARM:
 		_ms.append((now - _last) / 1000.0)
+		if _ms[-1] > maxf(_hitch, 1.0) and _hitch > 0.0:   # --hitch=<ms>: qué estaba pasando en cada tirón
+			print("TIRÓN cuadro %d · %.0f ms · oleada %d · vivos %d · bajas %d · forma %s" % [_n, _ms[-1], _dir.wave, _dir.alive_count(), _dir.kills, _gv3.mode])
 		_dc.append(int(Performance.get_monitor(Performance.RENDER_TOTAL_DRAW_CALLS_IN_FRAME)))
 		_pr.append(int(Performance.get_monitor(Performance.RENDER_TOTAL_PRIMITIVES_IN_FRAME)))
 		_alive.append(_dir.alive_count())

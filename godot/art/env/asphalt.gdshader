@@ -60,10 +60,13 @@ void fragment() {
 	vec3 col = base_color * (0.8 + 0.4 * grain);
 	float patchm = smoothstep(0.62, 0.66, big);
 	col = mix(col, patch_color, patchm);
-	float cr = cracks(p * crack_scale);
-	// Grietas solo en zonas dañadas (máscara de ruido grande): no se lee como baldosa.
+	// Grietas solo en zonas dañadas (máscara de ruido grande): no se lee como baldosa. Fuera de
+	// ellas y de lejos no se calculan (9 celdas por píxel).
 	float damage = smoothstep(0.56, 0.72, fbm(vec3(p * 0.045, 9.0)));
-	float crack = (1.0 - smoothstep(0.012, 0.04, cr)) * damage;
+	float crack = 0.0;
+	if (damage > 0.01 && length(VERTEX) < 90.0) {
+		crack = (1.0 - smoothstep(0.012, 0.04, cracks(p * crack_scale))) * damage;
+	}
 	col *= 1.0 - crack * 0.6;
 	float lines = road_lines(p) * (0.55 + 0.45 * smoothstep(0.25, 0.7, grain + big * 0.5));
 	col = mix(col, line_color, lines * (1.0 - crack));
